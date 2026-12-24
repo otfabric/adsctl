@@ -2,7 +2,7 @@
 
 ## What this is
 
-The command-line tool on go-ads, for ADS, the protocol of Beckhoff TwinCAT devices. Not released yet. Profile: **cli**.
+The command-line tool on go-ads, for ADS, the protocol of Beckhoff TwinCAT devices. Profile: **cli**.
 
 ## Organisation standards
 
