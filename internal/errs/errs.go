@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: MIT
+
+// Package errs maps failures to a kind, a stable code and the exit code of the
+// process (docs/exitcodes.md).
+package errs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+
+	"github.com/otfabric/go-ads/adscodec"
+	"github.com/otfabric/go-ads/ams"
+	"github.com/otfabric/go-ads/client"
+	"github.com/otfabric/go-ads/server"
+)
+
+// Process exit codes (docs/exitcodes.md).
+const (
+	ExitOK           = 0
+	ExitUsage        = 2
+	ExitInvalidInput = 3
+	ExitTransport    = 4
+	ExitTimeout      = 5
+	ExitProtocol     = 6
+	ExitPartial      = 7
+	ExitUnsupported  = 8
+	ExitPermission   = 9
+	ExitInternal     = 10
+	ExitInterrupted  = 130
+)
+
+// Kind is a category of failure. It selects the exit code.
+type Kind string
+
+// Kinds.
+const (
+	Usage        Kind = "usage"
+	InvalidInput Kind = "invalid_input"
+	Transport    Kind = "transport"
+	Timeout      Kind = "timeout"
+	Protocol     Kind = "protocol"
+	Unsupported  Kind = "unsupported"
+	Permission   Kind = "permission"
+	Internal     Kind = "internal"
+	Interrupted  Kind = "interrupted"
+)
+
+var exitCodes = map[Kind]int{
+	Usage: ExitUsage, InvalidInput: ExitInvalidInput, Transport: ExitTransport, Timeout: ExitTimeout, Protocol: ExitProtocol,
+	Unsupported: ExitUnsupported, Permission: ExitPermission, Internal: ExitInternal, Interrupted: ExitInterrupted,
+}
+
+// ErrPartial ends a command that wrote a result in which some items failed.
+var ErrPartial = errors.New("some items failed")
+
+// What happened to the request that failed.
+const (
+	NotSent = "not_sent" // the device did not get it
+	Unknown = "unknown"  // the device may have carried it out
+	Refused = "refused"  // the device answered with an error
+)
+
+// Error is a failure as adsctl reports it.
+type Error struct {
+	Kind     Kind    `json:"kind"`
+	Code     string  `json:"code"`
+	Message  string  `json:"message"`
+	Outcome  string  `json:"outcome,omitempty"`
+	ADSError *uint32 `json:"adsError,omitempty"` // the return code of the device
+	cause    error
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// Unwrap returns the cause.
+func (e *Error) Unwrap() error { return e.cause }
+
+// ExitCode returns the exit code of the process for e.
+func (e *Error) ExitCode() int { return exitCodes[e.Kind] }
+
+// New returns an error of a kind.
+func New(kind Kind, code, format string, args ...any) *Error {
+	err := fmt.Errorf(format, args...)
+	return &Error{Kind: kind, Code: code, Message: err.Error(), cause: errors.Unwrap(err)}
+}
+
+// Invalid is an error in a value the user gave.
+func Invalid(format string, args ...any) *Error {
+	return New(InvalidInput, "invalid_value", format, args...)
+}
+
+// Classify turns any error into an [*Error].
+func Classify(err error) *Error {
+	if e, ok := errors.AsType[*Error](err); ok {
+		return e
+	}
+	e := &Error{Kind: Internal, Code: "internal", Message: err.Error(), cause: err}
+	set := func(k Kind, code string) { e.Kind, e.Code = k, code }
+	switch {
+	case errors.Is(err, client.ErrOutcomeUnknown):
+		e.Outcome = Unknown
+	case errors.Is(err, client.ErrNotSent):
+		e.Outcome = NotSent
+	}
+	if code, ok := errors.AsType[adscodec.ReturnCode](err); ok {
+		n := uint32(code)
+		e.ADSError, e.Outcome = &n, Refused
+		switch code {
+		case adscodec.CodeSymbolNotFound:
+			set(Protocol, "symbol_not_found")
+		case adscodec.CodeServiceNotSupported:
+			set(Unsupported, "unsupported")
+		case adscodec.CodeAccessDenied:
+			set(Permission, "access_denied")
+		default:
+			set(Protocol, "ads_error")
+		}
+		return e
+	}
+	netErr, isNet := errors.AsType[net.Error](err)
+	switch {
+	case errors.Is(err, context.Canceled):
+		set(Interrupted, "interrupted")
+	case errors.Is(err, client.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+		set(Timeout, "timeout")
+	case errors.Is(err, client.ErrConnectionLost), errors.Is(err, client.ErrClosed):
+		set(Transport, "connection_lost")
+	case errors.Is(err, client.ErrInvalidAnswer), errors.Is(err, adscodec.ErrMalformed):
+		set(Protocol, "invalid_answer")
+	case errors.Is(err, adscodec.ErrUnsupportedType):
+		set(Unsupported, "unsupported_type")
+	case errors.Is(err, client.ErrLimit):
+		set(Unsupported, "limit")
+	case errors.Is(err, adscodec.ErrValue), errors.Is(err, ams.ErrInvalidAddress), errors.Is(err, server.ErrSymbol):
+		set(InvalidInput, "invalid_value")
+	case isNet && netErr.Timeout():
+		set(Timeout, "timeout")
+	case isNet:
+		set(Transport, "network")
+	}
+	return e
+}

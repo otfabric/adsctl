@@ -3,7 +3,7 @@
     {
       "name": "adsctl",
       "manifest": "./cmd",
-      "exit_codes": "cmd"
+      "exit_codes": "internal/errs"
     }
   ]
 }

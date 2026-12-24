@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: MIT
+
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/otfabric/adsctl/internal/errs"
+)
+
+func rawCommands(root *cobra.Command) []*cobra.Command {
+	raw, _, _ := root.Find([]string{"raw"})
+	return raw.Commands()
+}
+
+func TestDevice(t *testing.T) {
+	conn, stop := device(t, "--name", "sim", "--allow-control")
+	for _, c := range []struct {
+		code int
+		want string // in stdout, or in stderr when the code is not 0 or 7
+		args []string
+	}{
+		{0, "Name          sim\n", []string{"info"}},
+		{0, `"version": "0.0.0"`, []string{"info", "--format=json"}},
+		{0, "Run (device state 0)\n", []string{"state"}},
+		{0, "Main.on   BOOL", []string{"symbols"}},
+		{0, "NAME    TYPE  SIZE  GROUP   OFFSET  COMMENT\nMain.x  INT   2     0x4020  0x0\n", []string{"symbols", "MAIN.X"}},
+		{0, `"symbols": []`, []string{"symbols", "nothing", "--format=json"}},
+		{0, "Main.x = 5 (INT)\nMain.s = \"a=b:c\" (STRING(20))\nMain.r = 0.1 (REAL)\n", []string{"read", "Main.x", "main.s", "Main.r"}},
+		{0, `"value": 0.1,`, []string{"read", "Main.r", "--format=json"}},
+		{0, `"value": false,`, []string{"read", "Main.on", "--format=json"}},
+		{7, "Main.nope: symbol", []string{"read", "Main.nope", "Main.x"}},
+		{7, `"adsError": 1808`, []string{"read", "Main.nope", "Main.x", "--format=json"}},
+		{6, "symbol not found", []string{"read", "Main.nope"}},
+		{6, "symbol not found", []string{"read", "Main.nope", "Main.no"}},
+		{0, "wrote Main.x = -5 (INT)\n", []string{"write", "--yes", "--", "Main.x", "-5"}},
+		{0, "wrote Main.x = 10 (INT)\n", []string{"write", "Main.x", "010", "--yes"}},
+		{0, "wrote Main.x = 255 (INT)\n", []string{"write", "Main.x", "0xff", "--yes"}},
+		{0, "wrote Main.x = 513 (INT)\n", []string{"write", "Main.x", "01 02", "--hex", "--yes"}},
+		{0, "Main.x = 513", []string{"read", "Main.x"}},
+		{0, "= true", []string{"write", "Main.on", "TRUE", "--yes"}},
+		{0, "= false", []string{"write", "Main.on", "off", "--yes"}},
+		{0, "= 1.5", []string{"write", "Main.f", "1.5", "--yes"}},
+		{0, `"value": 18446744073709551615,`, []string{"write", "Main.big", "18446744073709551615", "--yes", "--format=json"}},
+		{0, "Main.f = NaN (LREAL)\n", []string{"write", "Main.f", "000000000000f87f", "--hex", "--yes"}},
+		{0, `"value": "NaN"`, []string{"read", "Main.f", "--format=json"}},
+		{0, `= "\x1b[2J"`, []string{"write", "Main.s", "\x1b[2J", "--yes"}},
+		{0, "wrote", []string{"write", "Main.s", "", "--yes"}},
+		{3, "has 2 bytes, the value has 1", []string{"write", "Main.x", "01", "--hex", "--yes"}},
+		{3, "does not fit", []string{"write", "Main.x", "40000", "--yes"}},
+		{3, "want a number", []string{"write", "Main.x", "1.5", "--yes"}},
+		{3, "want an integer", []string{"write", "--yes", "--", "Main.x", "-x"}},
+		{3, "want true or false", []string{"write", "Main.on", "2", "--yes"}},
+		{3, "want a decimal number", []string{"write", "Main.f", "1e400", "--yes"}},
+		{3, "want a decimal number", []string{"write", "Main.f", "nan", "--yes"}},
+		{6, "not permitted", []string{"write", "Main.r", "1", "--yes"}},
+		{6, "symbol not found", []string{"write", "Main.nope", "1", "--yes"}},
+		{0, "0102\n", []string{"raw", "read", "-g", "0x4020", "-o", "0", "-l", "2"}},
+		{0, "wrote 2 bytes\n", []string{"raw", "write", "-g", "16416", "-o", "0", "-d", "0700", "--yes"}},
+		{0, `"hex": "0700"`, []string{"raw", "read", "-g", "0x4020", "-o", "0", "-l", "2", "--format=json"}},
+		{0, "01000000\n", []string{"raw", "readwrite", "-g", "0xf003", "-o", "0", "-l", "4", "-d", "4d61696e2e7800", "--yes"}},
+		{6, "index group", []string{"raw", "read", "-g", "1", "-o", "0", "-l", "2"}},
+		{6, "index group", []string{"raw", "write", "-g", "1", "-o", "0", "-d", "00", "--yes"}},
+		{8, "not supported", []string{"raw", "readwrite", "-g", "0xf080", "-o", "0", "-l", "2", "-d", "00", "--yes"}},
+		{0, "accepted Stop\n", []string{"control", "stop", "--yes", "--device-state", "3"}},
+		{0, "Stop (device state 3)\n", []string{"state"}},
+		{0, "Main.x = 7 (INT)\n", []string{"watch", "Main.x", "--count", "1"}},
+		{0, "", []string{"watch", "Main.x", "--duration", "50ms"}},
+		{0, `"record":{"time":`, []string{"watch", "Main.x", "Main.on", "--count", "4", "--cyclic", "--cycle", "10ms", "--format=json"}},
+		{5, "of 9 samples in", []string{"watch", "Main.x", "--count", "9", "--duration", "50ms"}},
+		{6, "symbol not found", []string{"watch", "Main.x", "Main.nope"}},
+	} {
+		code, out, errOut := run(t, append(append([]string{}, conn...), c.args...)...)
+		got := out
+		if c.code != 0 && c.code != 7 {
+			got = errOut
+		}
+		if code != c.code || !strings.Contains(got, c.want) {
+			t.Errorf("%v: exit %d, want %d; stdout %q, stderr %q", c.args, code, c.code, out, errOut)
+		}
+	}
+	events := stop()
+	for _, want := range []string{`"event":"ConnectionAccepted"`, `"event":"ChangeDone"`, `"event":"ChangeRefused"`, `"adsError":1796`} {
+		if !strings.Contains(events, want) {
+			t.Errorf("events have no %s", want)
+		}
+	}
+}
+
+func TestControlRefused(t *testing.T) {
+	conn, _ := device(t)
+	if code, _, errOut := run(t, append([]string{"control", "stop", "--yes"}, conn...)...); code != errs.ExitUnsupported {
+		t.Errorf("exit %d, %q", code, errOut)
+	}
+}
+
+// The connection flags come from the environment too.
+func TestEnvironment(t *testing.T) {
+	conn, _ := device(t)
+	t.Setenv("ADSCTL_HOST", conn[1])
+	t.Setenv("ADSCTL_TARGET", conn[3])
+	if code, out, errOut := run(t, "-v", "state"); code != 0 || out != "Run (device state 0)\n" || !strings.Contains(errOut, "connected") {
+		t.Errorf("exit %d, %q, %q", code, out, errOut)
+	}
+	if code, _, errOut := run(t, "-v", "-q", "state"); code != 0 || errOut != "" {
+		t.Errorf("--quiet: exit %d, %q", code, errOut)
+	}
+	t.Setenv("ADSCTL_SOURCE", "192.0.2.9.1.1")
+	if code, _, errOut := run(t, "state"); code != errs.ExitTransport || !strings.Contains(errOut, "a route to 192.0.2.9.1.1:33000?") {
+		t.Errorf("without a route: exit %d, %q", code, errOut)
+	}
+}
+
+// silent accepts connections and answers nothing.
+func silent(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _, _ = io.Copy(io.Discard, c); _ = c.Close() }()
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func TestNoAnswer(t *testing.T) {
+	conn := []string{"-H", silent(t), "-t", "127.0.0.1.1.1", "--timeout", "100ms", "--format=json"}
+	for _, c := range []struct {
+		outcome string
+		args    []string
+	}{
+		{"unknown", []string{"state"}},
+		{"unknown", []string{"raw", "write", "-g", "1", "-o", "1", "-d", "00", "--yes"}},
+		{"not_sent", []string{"write", "Main.x", "1", "--yes"}}, // the symbol could not be opened
+	} {
+		code, out, _ := run(t, append(c.args, conn...)...)
+		var doc struct {
+			Error struct{ Kind, Outcome, Message string }
+		}
+		if err := json.Unmarshal([]byte(out), &doc); err != nil || code != errs.ExitTimeout || doc.Error.Kind != "timeout" || doc.Error.Outcome != c.outcome || !strings.Contains(doc.Error.Message, "have a route to") {
+			t.Errorf("%v: exit %d, %q", c.args, code, out)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	var out, errOut bytes.Buffer
+	if code := Run(ctx, []string{"state", "-H", conn[1], "-t", "127.0.0.1.1.1"}, &out, &errOut); code != errs.ExitInterrupted {
+		t.Errorf("interrupted: exit %d, %q", code, &errOut)
+	}
+}
+
+func TestWatchEnds(t *testing.T) {
+	conn, stop := device(t)
+	for _, c := range []struct {
+		code int
+		args []string
+	}{{errs.ExitOK, nil}, {errs.ExitInterrupted, []string{"--count", "100"}}} {
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(200*time.Millisecond, cancel)
+		var out, errOut bytes.Buffer
+		if code := Run(ctx, append(append([]string{"watch", "Main.x"}, conn...), c.args...), &out, &errOut); code != c.code || !strings.Contains(out.String(), "Main.x = 5") {
+			t.Errorf("%v: exit %d, %q, %q", c.args, code, &out, &errOut)
+		}
+	}
+	time.AfterFunc(200*time.Millisecond, func() { stop() })
+	if code, _, errOut := run(t, append([]string{"watch", "Main.x"}, conn...)...); code != errs.ExitTransport {
+		t.Errorf("connection lost: exit %d, %q", code, errOut)
+	}
+}
+
+func TestServeConfig(t *testing.T) {
+	dir := t.TempDir()
+	file := func(text string) string {
+		name := filepath.Join(dir, "device.json")
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	address, _ := serve(t, "--config", file(`{"address":"192.0.2.1.1.1:852","name":"plc","version":{"major":3,"minor":1,"build":4024},
+		"routes":[{"netId":"127.0.0.1.1.1","ip":"127.0.0.1"}],
+		"symbols":[{"name":"a","type":"INT","value":"-3","comment":"tab\there"},{"name":"b","type":"ST_Motor","hex":"0102","writable":true}]}`), "--symbol", "c:BOOL=on")
+	conn := []string{"-H", address, "-t", "192.0.2.1.1.1:852"}
+	if _, out, _ := run(t, append([]string{"info"}, conn...)...); !strings.Contains(out, "plc") || !strings.Contains(out, "3.1.4024") {
+		t.Error(out)
+	}
+	if _, out, _ := run(t, append([]string{"read", "a", "b", "c"}, conn...)...); out != "a = -3 (INT)\nb = 0x0102 (ST_Motor)\nc = true (BOOL)\n" {
+		t.Error(out)
+	}
+	if _, out, _ := run(t, append([]string{"symbols", "a"}, conn...)...); !strings.Contains(out, `tab\there`) {
+		t.Error(out)
+	}
+	if code, _, errOut := run(t, append([]string{"write", "b", "1", "--yes"}, conn...)...); code != errs.ExitUnsupported || !strings.Contains(errOut, "--hex") {
+		t.Errorf("exit %d, %q", code, errOut)
+	}
+	if code, out, _ := run(t, append([]string{"write", "b", "0304", "--hex", "--yes"}, conn...)...); code != 0 || out != "wrote b = 0x0304 (ST_Motor)\n" {
+		t.Errorf("exit %d, %q", code, out)
+	}
+	for _, text := range []string{"", "{} {}", `{"nope":1}`, `{"symbols":[{"name":"a","type":"INT","value":"1","hex":"01"}]}`, `{"symbols":[{"name":"a","type":"X","hex":"0"}]}`} {
+		if code, _, errOut := run(t, "serve", "--route", route, "--config", file(text)); code != errs.ExitInvalidInput {
+			t.Errorf("%s: exit %d, %q", text, code, errOut)
+		}
+	}
+	if code, _, _ := run(t, "serve", "--route", route, "--config", file(strings.Repeat(" ", maxConfig+1))); code != errs.ExitInvalidInput {
+		t.Errorf("a large file: exit %d", code)
+	}
+}
