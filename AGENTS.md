@@ -2,7 +2,7 @@
 
 ## What this is
 
-The command-line tool on go-ads, for ADS, the protocol of Beckhoff TwinCAT devices. Not released: only `version` exists, and go-ads is not a dependency yet. Profile: **cli**.
+The command-line tool on go-ads, for ADS, the protocol of Beckhoff TwinCAT devices. Not released yet. Profile: **cli**.
 
 ## Organisation standards
 
@@ -12,7 +12,9 @@ This repository follows **otfabric/engineering policy 1.11**, profile **cli** (`
 
 | Question | Source |
 |---|---|
-| Exit codes | docs/exitcodes.md, checked against `cmd` by docsync |
+| Exit codes and error codes | docs/exitcodes.md, checked against `internal/errs` by docsync |
+| Commands and flags | docs/commands.md, docs/serve.md, docs/troubleshooting.md |
+| JSON documents | docs/json-output.md |
 | What is missing | LIMITATIONS.md |
 | How to test | TESTING.md |
 
@@ -22,7 +24,8 @@ This repository follows **otfabric/engineering policy 1.11**, profile **cli** (`
 2. Protocol logic belongs in go-ads.
 3. Exit codes follow the organisation's CLI table; never reuse a code for something else.
 4. A command that changes a device needs `--yes`, and is never retried implicitly.
-5. Every new command reaches README.md and the documents in the same change.
+5. Every new command reaches README.md, docs/commands.md with its table of contents, and a recipe in the same change.
+6. What comes from a device goes through `output.Safe` or a quoted string before it reaches a terminal.
 
 ## Commands
 
@@ -30,6 +33,7 @@ This repository follows **otfabric/engineering policy 1.11**, profile **cli** (`
 |---|---|
 | anything | `make check` |
 | build settings | `make build build-all` |
+| what goes over the wire, or `serve` | `make interop` (Docker) |
 
 ## Git and releases
 

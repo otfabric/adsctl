@@ -1,7 +1,7 @@
 # Makefile of adsctl (otfabric/engineering GO-006, GO-013, TEST-012).
 # Local binaries go in root bin/, cross-compiled packaging in root release/ (GO-013).
 .DEFAULT_GOAL := help
-.PHONY: help check build build-all install fmt fmt-check vet lint lint-ci vuln test coverage coverage-pkg-check clean docs-check
+.PHONY: help check build build-all install fmt fmt-check vet lint lint-ci vuln test coverage coverage-pkg-check clean docs-check fuzz e2e interop
 
 export GOWORK := off
 BIN := adsctl
@@ -12,6 +12,7 @@ COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 DATE    ?= $(shell git log -1 --format=%cI 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.tag=$(VERSION) -X main.commit=$(COMMIT) -X main.buildDate=$(DATE)
 COVER_MIN := 85
+FUZZTIME ?= 10s
 # Per-package floor (TEST-012).
 COVER_PKG_MIN := 70
 # docsync release of docs-check (DOC-008).
@@ -38,6 +39,7 @@ fmt-check: ## Fail if gofmt would change a file
 	@out="$$(gofmt -l .)"; [ -z "$$out" ] || { echo "$$out"; exit 1; }
 vet: ## go vet
 	@go vet ./...
+	@go vet -tags interop ./interop
 lint: lint-ci ## Alias
 lint-ci: ## golangci-lint
 	@golangci-lint run ./...
@@ -45,6 +47,18 @@ vuln: ## govulncheck
 	@govulncheck ./...
 test: ## Tests (race), including cmd/
 	@go test -count=1 -race ./...
+fuzz: ## Run every Fuzz target for FUZZTIME (targets discovered, never listed)
+	@for pkg in $$(go list ./...); do \
+		for t in $$(go test -list '^Fuzz' $$pkg | grep '^Fuzz'); do \
+			echo "fuzz $$pkg $$t"; \
+			go test -run '^$$' -fuzz "^$$t$$" -fuzztime $(FUZZTIME) $$pkg || exit 1; \
+		done; \
+	done
+e2e: ## The binary itself: processes, signals, exit codes
+	@go test -count=1 ./e2e
+# Against the reference images of otfabric/ads-interop, pinned in interop/interop_test.go.
+interop: ## Interoperability tests (Docker)
+	@INTEROP_REQUIRED=1 go test -tags interop -count=1 -timeout 5m ./interop
 coverage-pkg-check: coverage ## Fail when a package is below COVER_PKG_MIN
 	@awk -v m="$(COVER_PKG_MIN)" 'NR > 1 { n[$$1] = $$2; if ($$3 > 0) h[$$1] = 1 } \
 	END { for (k in n) { p = k; sub(/\/[^\/]*$$/, "", p); s[p] += n[k]; if (k in h) c[p] += n[k] } \

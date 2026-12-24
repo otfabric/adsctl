@@ -1,0 +1,528 @@
+// SPDX-License-Identifier: MIT
+
+package cmd
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/otfabric/go-ads/adscodec"
+	"github.com/otfabric/go-ads/client"
+
+	"github.com/otfabric/adsctl/internal/errs"
+	"github.com/otfabric/adsctl/internal/output"
+)
+
+const (
+	plcPort    = 851   // the first PLC runtime of TwinCAT 3
+	sourcePort = 33000 // the default of go-ads
+)
+
+// target holds the flags that name a device.
+type target struct {
+	host, target, source string
+	compat               []string
+}
+
+func (t *target) flags(cmd *cobra.Command) {
+	f := cmd.PersistentFlags()
+	f.StringVarP(&t.host, "host", "H", env("ADSCTL_HOST", ""), "TCP `address` of the AMS router, with an optional port (env ADSCTL_HOST)")
+	f.StringVarP(&t.target, "target", "t", env("ADSCTL_TARGET", ""), "AMS `address` of the device, NetID[:port]; port 851 by default (env ADSCTL_TARGET)")
+	f.StringVar(&t.source, "source", env("ADSCTL_SOURCE", ""), "AMS `address` of adsctl, NetID[:port], to which the device needs a route; the local IPv4 address with .1.1 by default (env ADSCTL_SOURCE)")
+	f.StringSliceVar(&t.compat, "compat", nil, "Accept a known `deviation`: dotnet-notification-length")
+	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-notification-length"}, cobra.ShellCompDirectiveNoFileComp))
+	for _, name := range []string{"host", "target", "source"} {
+		_ = cmd.RegisterFlagCompletionFunc(name, cobra.NoFileCompletions)
+	}
+}
+
+// connect opens the connection and calls do with the device.
+func (a *app) connect(ctx context.Context, t *target, do func(context.Context, *client.Client, *client.Device) error) error {
+	if t.host == "" || t.target == "" {
+		return errs.New(errs.Usage, "usage", "--host and --target are needed: the TCP address of the AMS router and the AMS address of the device")
+	}
+	addr, err := parseAddr("--target", t.target, plcPort)
+	if err != nil {
+		return err
+	}
+	opts := []client.Option{client.WithRequestTimeout(a.timeout), client.WithLogger(a.logger)}
+	if t.source != "" {
+		source, err := parseAddr("--source", t.source, sourcePort)
+		if err != nil {
+			return err
+		}
+		opts = append(opts, client.WithLocalAddr(source))
+	}
+	for _, c := range t.compat {
+		if c != "dotnet-notification-length" {
+			return errs.New(errs.Usage, "usage", "--compat %q: want dotnet-notification-length", c)
+		}
+		opts = append(opts, client.WithCompatibility(client.DotNetNotificationLength))
+	}
+	dialing, cancel := context.WithTimeout(ctx, a.timeout)
+	defer cancel()
+	c, err := client.Dial(dialing, t.host, opts...)
+	if err != nil {
+		e := *errs.Classify(err)
+		if e.Kind == errs.Timeout || e.Kind == errs.Transport {
+			e.Hint = "no TCP connection to the AMS router: check --host, the network, and a firewall on port 48898"
+		}
+		return &e
+	}
+	defer func() {
+		_ = c.Close()
+		flushed, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = c.Wait(flushed) // for the last log records
+	}()
+	err = do(ctx, c, c.Device(addr))
+	if err != nil && c.Stats().Answers == 0 {
+		if e := errs.Classify(err); e.Kind == errs.Timeout || e.Kind == errs.Transport {
+			hinted := *e
+			hinted.Hint = fmt.Sprintf("connected, but there was no answer at all: does the device have a route to %s at the IP address of this machine? --source sets another AMS address", c.LocalAddr())
+			return &hinted
+		}
+	}
+	return err
+}
+
+func newInfoCmd(a *app) *cobra.Command {
+	var t target
+	cmd := &cobra.Command{
+		Use:     "info",
+		Short:   "Read the name, version and state of a device, and how it is reached",
+		Example: "  adsctl info -H 192.0.2.10 -t 192.0.2.10.1.1",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return a.connect(cmd.Context(), &t, func(ctx context.Context, c *client.Client, d *client.Device) error {
+				i, err := d.Info(ctx)
+				if err != nil {
+					return err
+				}
+				start := time.Now()
+				s, err := d.State(ctx)
+				if err != nil {
+					return err
+				}
+				took := time.Since(start).Round(time.Microsecond)
+				version := fmt.Sprintf("%d.%d.%d", i.Major, i.Minor, i.Build)
+				return a.result("info", output.Table([][]string{{"Device", d.Addr().String()}, {"Name", output.Safe(i.Name)}, {"Version", version}, {"State", s.ADS.String()}, {"Device state", strconv.Itoa(int(s.Device))},
+					{"Router", t.host}, {"Source", c.LocalAddr().String()}, {"Response time", took.String()}}),
+					struct {
+						Target  string `json:"target"`
+						Name    string `json:"name"`
+						Version string `json:"version"`
+						state
+						Router       string  `json:"router"`
+						Source       string  `json:"source"`
+						ResponseTime float64 `json:"responseTimeMs"`
+					}{d.Addr().String(), i.Name, version, newState(s), t.host, c.LocalAddr().String(), float64(took.Microseconds()) / 1000})
+			})
+		},
+	}
+	t.flags(cmd)
+	return cmd
+}
+
+type state struct {
+	ADSState     uint16 `json:"adsState"`
+	ADSStateName string `json:"adsStateName"`
+	DeviceState  uint16 `json:"deviceState"`
+}
+
+func newState(s adscodec.DeviceState) state { return state{uint16(s.ADS), s.ADS.String(), s.Device} }
+
+func newStateCmd(a *app) *cobra.Command {
+	var t target
+	cmd := &cobra.Command{
+		Use:     "state",
+		Short:   "Read the ADS state of a device",
+		Example: "  adsctl state -H 192.0.2.10 -t 192.0.2.10.1.1:851",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+				s, err := d.State(ctx)
+				if err != nil {
+					return err
+				}
+				return a.result("state", fmt.Sprintf("%s (device state %d)", s.ADS, s.Device), newState(s))
+			})
+		},
+	}
+	t.flags(cmd)
+	return cmd
+}
+
+// controlStates are the states a device can be asked for.
+func controlStates() map[string]adscodec.State {
+	m := map[string]adscodec.State{}
+	for _, s := range []adscodec.State{adscodec.StateRun, adscodec.StateStop, adscodec.StateReset, adscodec.StateConfig, adscodec.StateReconfig} {
+		m[strings.ToLower(s.String())] = s
+	}
+	return m
+}
+
+func newControlCmd(a *app) *cobra.Command {
+	var t target
+	var yes bool
+	var deviceState uint16
+	cmd := &cobra.Command{
+		Use:   "control run|stop|reset|config|reconfig",
+		Short: "Ask a device to change its ADS state",
+		Long: `Send a WriteControl request, which asks the device to change its ADS state.
+It can stop a machine. A device that accepts the request may take a while to
+reach the state: read it with adsctl state.`,
+		Example:   "  adsctl control stop --yes -H 192.0.2.10 -t 192.0.2.10.1.1:851",
+		Args:      cobra.ExactArgs(1),
+		ValidArgs: []string{"run", "stop", "reset", "config", "reconfig"},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return change(func(sent *bool) error {
+				s, ok := controlStates()[strings.ToLower(args[0])]
+				if !ok {
+					return errs.New(errs.Usage, "usage", "state %q: want run, stop, reset, config or reconfig", args[0])
+				}
+				if err := confirmed(yes, "control "+args[0]); err != nil {
+					return err
+				}
+				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+					*sent = true
+					if err := d.WriteControl(ctx, s, deviceState, nil); err != nil {
+						return errs.Changed(err)
+					}
+					return a.accepted("control", fmt.Sprintf("%s accepted the request for %s; adsctl state shows whether it got there", d.Addr(), s), struct {
+						State       uint16 `json:"requestedAdsState"`
+						StateName   string `json:"requestedAdsStateName"`
+						DeviceState uint16 `json:"requestedDeviceState"`
+						Outcome     string `json:"outcome"`
+					}{uint16(s), s.String(), deviceState, errs.Accepted})
+				})
+			})
+		},
+	}
+	t.flags(cmd)
+	cmd.Flags().BoolVar(&yes, "yes", false, "Do it: without this flag nothing is sent")
+	cmd.Flags().Uint16Var(&deviceState, "device-state", 0, "Device state to send with it")
+	return cmd
+}
+
+type symbol struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Size        uint32 `json:"size"`
+	IndexGroup  uint32 `json:"indexGroup"`
+	IndexOffset uint32 `json:"indexOffset"`
+	ReadOnly    bool   `json:"readOnly"`
+	Persistent  bool   `json:"persistent"`
+	Flags       uint32 `json:"flags"`
+	Comment     string `json:"comment"`
+}
+
+func newSymbolsCmd(a *app) *cobra.Command {
+	var t target
+	cmd := &cobra.Command{
+		Use:     "symbols [text]",
+		Short:   "List the symbols of a device",
+		Long:    "List the symbols of a device: all, or those with the text in their name, in upper or lower case.",
+		Example: "  adsctl symbols motor -H 192.0.2.10 -t 192.0.2.10.1.1",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+				all, err := d.Symbols(ctx)
+				if err != nil {
+					return err
+				}
+				found := []symbol{}
+				rows := [][]string{{"NAME", "TYPE", "SIZE", "GROUP", "OFFSET", "FLAGS", "COMMENT"}}
+				for _, s := range all {
+					if len(args) == 1 && !strings.Contains(strings.ToLower(s.Name), strings.ToLower(args[0])) {
+						continue
+					}
+					readOnly, persistent := s.Flags&adscodec.SymbolFlagReadOnly != 0, s.Flags&adscodec.SymbolFlagPersistent != 0
+					flags := "-"
+					switch {
+					case readOnly && persistent:
+						flags = "read-only,persistent"
+					case readOnly:
+						flags = "read-only"
+					case persistent:
+						flags = "persistent"
+					}
+					found = append(found, symbol{s.Name, s.Type, s.Size, s.Group, s.Offset, readOnly, persistent, s.Flags, s.Comment})
+					rows = append(rows, []string{output.Safe(s.Name), output.Safe(s.Type), strconv.Itoa(int(s.Size)), fmt.Sprintf("%#x", s.Group), fmt.Sprintf("%#x", s.Offset), flags, output.Safe(s.Comment)})
+				}
+				return a.result("symbols", output.Table(rows), struct {
+					Symbols []symbol `json:"symbols"`
+				}{found})
+			})
+		},
+	}
+	t.flags(cmd)
+	return cmd
+}
+
+type readItem struct {
+	Name string `json:"name"`
+	*value
+	Error *errs.Error `json:"error,omitempty"`
+}
+
+// location is an index group and offset, in place of a name.
+type location struct{ group, offset, typ string }
+
+func (l *location) flags(cmd *cobra.Command) {
+	f := cmd.Flags()
+	f.StringVarP(&l.group, "group", "g", "", "Index group, decimal or 0x, instead of a name")
+	f.StringVarP(&l.offset, "offset", "o", "", "Index offset, decimal or 0x")
+	f.StringVar(&l.typ, "type", "", "Type of the value at the offset, such as INT or STRING(80)")
+	for _, name := range []string{"group", "offset"} {
+		_ = cmd.RegisterFlagCompletionFunc(name, cobra.NoFileCompletions)
+	}
+	_ = cmd.RegisterFlagCompletionFunc("type", cobra.FixedCompletions([]string{"BOOL", "BYTE", "WORD", "DWORD", "LWORD", "SINT", "USINT", "INT", "UINT", "DINT", "UDINT", "LINT", "ULINT", "REAL", "LREAL"}, cobra.ShellCompDirectiveNoFileComp))
+}
+
+func (l *location) used() bool { return l.group != "" || l.offset != "" || l.typ != "" }
+
+func (l *location) parse() (group, offset uint32, err error) {
+	if l.group == "" || l.offset == "" {
+		return 0, 0, errs.New(errs.Usage, "usage", "--group and --offset go together")
+	}
+	g, err := parseUint("--group", l.group, 32)
+	if err != nil {
+		return 0, 0, err
+	}
+	o, err := parseUint("--offset", l.offset, 32)
+	return uint32(g), uint32(o), err
+}
+
+// located is the value at an index group and offset.
+type located struct {
+	Group  uint32 `json:"indexGroup"`
+	Offset uint32 `json:"indexOffset"`
+	value
+}
+
+func newLocated(group, offset uint32, typ string, b []byte) located {
+	v := newValue(adscodec.Symbol{Name: fmt.Sprintf("%#x:%#x", group, offset), Type: typ}, b)
+	return located{group, offset, v}
+}
+
+func (a *app) readLocation(cmd *cobra.Command, t *target, l *location, length string) error {
+	group, offset, err := l.parse()
+	if err != nil {
+		return err
+	}
+	if (l.typ == "") == (length == "") {
+		return errs.New(errs.Usage, "usage", "--group and --offset need --type or --length, not both")
+	}
+	var n int
+	if l.typ != "" {
+		if n, err = adscodec.SizeOf(l.typ); err != nil {
+			return errs.New(errs.Unsupported, "unsupported_type", "%w: read the bytes with --length", err)
+		}
+	} else {
+		u, err := parseUint("--length", length, 31)
+		if err != nil {
+			return err
+		}
+		n = int(u)
+	}
+	return a.connect(cmd.Context(), t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+		b, err := d.Read(ctx, group, offset, n)
+		if err != nil {
+			return err
+		}
+		if l.typ != "" && len(b) != n {
+			return errs.New(errs.Protocol, "invalid_answer", "%s has %d bytes, the device sent %d", l.typ, n, len(b))
+		}
+		v := newLocated(group, offset, l.typ, b)
+		return a.result("read", v.line(), struct {
+			Symbols []located `json:"symbols"`
+		}{[]located{v}})
+	})
+}
+
+func newReadCmd(a *app) *cobra.Command {
+	var t target
+	var l location
+	var length string
+	cmd := &cobra.Command{
+		Use:   "read [name...]",
+		Short: "Read symbols by name, or a value by index group and offset",
+		Long: `Read the values of symbols. Elementary types and strings are decoded; of
+structures, arrays and other types you get the bytes in hex.
+
+With several names, a symbol that the device refuses does not stop the others:
+the exit code is then 7.
+
+Without a name, --group and --offset say where to read, and --type or --length
+how much.`,
+		Example: "  adsctl read Main.counter Main.speed -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl read --group 0x4020 --offset 0 --type INT -H 192.0.2.10 -t 192.0.2.10.1.1",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			byLocation := l.used() || length != ""
+			if byLocation == (len(args) > 0) {
+				return errs.New(errs.Usage, "usage", "want names, or --group and --offset")
+			}
+			if byLocation {
+				return a.readLocation(cmd, &t, &l, length)
+			}
+			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+				var lines []string
+				var items []readItem
+				var first error
+				failed := 0
+				for _, name := range args {
+					v, err := a.read(ctx, d, name)
+					if err != nil {
+						e := errs.Classify(err)
+						if e.ADSError == nil { // the connection, not the symbol
+							return err
+						}
+						if failed++; first == nil {
+							first = err
+						}
+						items = append(items, readItem{Name: name, Error: e})
+						lines = append(lines, output.Safe(name)+": "+output.Safe(e.Message))
+						continue
+					}
+					items = append(items, readItem{Name: v.Name, value: &v})
+					lines = append(lines, v.line())
+				}
+				if failed == len(args) {
+					return first
+				}
+				if err := a.result("read", strings.Join(lines, "\n"), struct {
+					Symbols []readItem `json:"symbols"`
+				}{items}); err != nil {
+					return err
+				}
+				if failed > 0 {
+					return errs.ErrPartial
+				}
+				return nil
+			})
+		},
+	}
+	t.flags(cmd)
+	l.flags(cmd)
+	cmd.Flags().StringVarP(&length, "length", "l", "", "Bytes to read at most at the offset, decimal or 0x")
+	_ = cmd.RegisterFlagCompletionFunc("length", cobra.NoFileCompletions)
+	return cmd
+}
+
+func (a *app) read(ctx context.Context, d *client.Device, name string) (value, error) {
+	h, err := d.Open(ctx, name)
+	if err != nil {
+		return value{}, err
+	}
+	defer a.release(context.WithoutCancel(ctx), h)
+	b, err := h.Read(ctx)
+	if err != nil {
+		return value{}, fmt.Errorf("symbol %q: %w", name, err)
+	}
+	return newValue(h.Symbol(), b), nil
+}
+
+// release closes a handle. ctx must not have ended.
+func (a *app) release(ctx context.Context, h *client.Handle) {
+	if err := h.Close(ctx); err != nil {
+		a.logger.Info("symbol handle not released", "symbol", h.Symbol().Name, "error", err)
+	}
+}
+
+func newWriteCmd(a *app) *cobra.Command {
+	var t target
+	var l location
+	var yes, asHex bool
+	cmd := &cobra.Command{
+		Use:   "write [name] value",
+		Short: "Write a symbol by name, or a value by index group and offset",
+		Long: `Write the value of a symbol. adsctl reads the type of the symbol and converts
+the value: true or false for BOOL, a decimal or 0x number for integers, a decimal
+number for REAL and LREAL, and the text itself for STRING. With --hex the value is
+the bytes of the symbol, of any type.
+
+Without a name, --group and --offset say where to write, and --type what the value
+is. Nothing checks that such a value fits the variable that is there.
+
+A timeout does not prove that nothing was written: the error says whether the
+request was sent. Read the symbol before you repeat it.`,
+		Example: "  adsctl write Main.setpoint 21.5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write --yes -H 192.0.2.10 -t 192.0.2.10.1.1 -- Main.offset -5\n  adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
+		Args:    cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return change(func(sent *bool) error {
+				text := args[len(args)-1]
+				if l.used() != (len(args) == 1) {
+					return errs.New(errs.Usage, "usage", "want a name and a value, or a value with --group and --offset")
+				}
+				if l.used() && (l.typ != "") == asHex {
+					return errs.New(errs.Usage, "usage", "--group and --offset need --type or --hex, not both")
+				}
+				if err := confirmed(yes, "write"); err != nil {
+					return err
+				}
+				var data []byte
+				var err error
+				if asHex {
+					data, err = parseHex("value", text)
+				} else if l.used() {
+					data, err = encodeText(l.typ, text)
+				}
+				if err != nil {
+					return err
+				}
+				if l.used() {
+					group, offset, err := l.parse()
+					if err != nil {
+						return err
+					}
+					return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+						*sent = true
+						if err := d.Write(ctx, group, offset, data); err != nil {
+							return errs.Changed(err)
+						}
+						v := newLocated(group, offset, l.typ, data)
+						return a.accepted("write", "wrote "+v.line(), struct {
+							located
+							Outcome string `json:"outcome"`
+						}{v, errs.Accepted})
+					})
+				}
+				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+					h, err := d.Open(ctx, args[0])
+					if err != nil {
+						return err
+					}
+					defer a.release(context.WithoutCancel(ctx), h)
+					s := h.Symbol()
+					if !asHex {
+						if data, err = encodeText(s.Type, text); err != nil {
+							return err
+						}
+					}
+					if uint64(len(data)) != uint64(s.Size) {
+						return errs.Invalid("%s has %d bytes, the value has %d", s.Name, s.Size, len(data))
+					}
+					*sent = true
+					if err := h.Write(ctx, data); err != nil {
+						return errs.Changed(fmt.Errorf("symbol %q: %w", s.Name, err))
+					}
+					v := newValue(s, data)
+					return a.accepted("write", "wrote "+v.line(), struct {
+						value
+						Outcome string `json:"outcome"`
+					}{v, errs.Accepted})
+				})
+			})
+		},
+	}
+	t.flags(cmd)
+	l.flags(cmd)
+	cmd.Flags().BoolVar(&yes, "yes", false, "Do it: without this flag nothing is sent")
+	cmd.Flags().BoolVar(&asHex, "hex", false, "The value is the bytes of the symbol in hex")
+	return cmd
+}

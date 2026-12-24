@@ -1,30 +1,91 @@
 # adsctl
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8?style=flat&logo=go)](https://go.dev/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI Status](https://github.com/otfabric/adsctl/actions/workflows/ci.yml/badge.svg)](https://github.com/otfabric/adsctl/actions/workflows/ci.yml)
 
-A command-line tool for ADS, the protocol of Beckhoff TwinCAT devices, to be built on [go-ads](https://github.com/otfabric/go-ads).
+A command-line tool for ADS, the protocol of Beckhoff TwinCAT devices: read the state and the symbols of a device, read, write and watch variables, and simulate a device. Built on [go-ads](https://github.com/otfabric/go-ads); pure Go, one static binary, no TwinCAT installation needed.
 
-**Status: at the start, not released.** `adsctl` prints its version and cannot talk to a device yet. Planned commands: discover devices, read their state and symbols, read, write and watch variables, manage routes, and simulate a device.
+```sh
+export ADSCTL_HOST=192.0.2.10 ADSCTL_TARGET=192.0.2.10.1.1:851
+adsctl info                                    # name, version and state
+adsctl symbols motor                           # the symbols with "motor" in their name
+adsctl read Main.counter Main.speed            # values, by name
+adsctl watch Main.counter                      # a line for every change
+adsctl write Main.setpoint 21.5 --yes          # change a variable
+adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # a simulated device
+```
 
-## Build
+## Install
 
-```bash
+adsctl has no release yet. Build it from source with Go 1.26 or later:
+
+```sh
+git clone https://github.com/otfabric/adsctl && cd adsctl
 make build
 ./bin/adsctl version
 ```
 
+### Shell completion
+
+```sh
+# bash (needs the bash-completion package)
+mkdir -p ~/.local/share/bash-completion/completions
+adsctl completion bash > ~/.local/share/bash-completion/completions/adsctl
+
+# zsh: a directory on your fpath, then restart the shell
+mkdir -p ~/.zsh/completions && adsctl completion zsh > ~/.zsh/completions/_adsctl
+# and once in ~/.zshrc:  fpath=(~/.zsh/completions $fpath); autoload -U compinit && compinit
+
+# fish
+mkdir -p ~/.config/fish/completions && adsctl completion fish > ~/.config/fish/completions/adsctl.fish
+```
+
+```powershell
+# PowerShell: add this line to your profile ($PROFILE)
+adsctl completion powershell | Out-String | Invoke-Expression
+```
+
+## Before you connect
+
+- **Two addresses.** `--host` is the TCP address of the AMS router (port 48898 by default). `--target` is the AMS address of the device behind it: a NetID and a port, 851 for the first PLC runtime of TwinCAT 3. Without a port, adsctl uses 851.
+- **A route.** A TwinCAT router answers only clients it has a route to. Add one on the device, for the AMS NetID and the IP address of your machine. adsctl uses the local IPv4 address followed by `.1.1` as its NetID; `--source` sets another one. Without a route you get a timeout or a closed connection. adsctl cannot add routes.
+- **One connection for each IP address.** A TwinCAT router keeps one connection for an IP address. Running adsctl on a machine that has a TwinCAT router of its own, or twice at the same time, can break the other connection.
+- **No protection.** ADS has no encryption and no authentication. Use it on protected networks only ([SECURITY.md](SECURITY.md)).
+
 ## Commands
 
-| Command | What it does |
-|---|---|
-| `adsctl version` | Prints the version; `--json` prints it as one JSON object |
-| `adsctl completion` | Generates a shell completion script |
+| Command | What it does | Changes the device? |
+|---|---|:-:|
+| `adsctl info` | Name, version and state of a device, and how it is reached | no |
+| `adsctl state` | ADS state of a device | no |
+| `adsctl control run\|stop\|reset\|config\|reconfig` | Asks the device to change its state | **yes** |
+| `adsctl symbols [text]` | Lists the symbols with type, size, address and flags | no |
+| `adsctl read [name...]` | Reads symbols by name, or a value by index group and offset | no, but [vendor-specific index groups can have side effects](docs/commands.md#read) |
+| `adsctl write [name] value` | Writes a typed value or bytes, by name or by index group and offset | **yes** |
+| `adsctl watch name...` | Prints values as they change, and counts lost samples | no |
+| `adsctl serve` | Simulates a device | its own symbols |
+| `adsctl version` | Prints the version | |
+| `adsctl completion` | Generates a shell completion script | |
 
-Exit codes: [docs/exitcodes.md](docs/exitcodes.md). JSON output: [docs/json-output.md](docs/json-output.md).
+A command that can change a device sends nothing without `--yes`. adsctl never repeats a request: after a failed write, the error says whether the change was not sent, refused, accepted or possibly made ([docs/exitcodes.md](docs/exitcodes.md#did-the-write-happen)).
+
+## When it does not work
+
+Many errors come with a `hint:` line, which tells apart a router that cannot be reached, a missing route, a wrong NetID, a wrong port and a wrong symbol. [Troubleshooting](docs/troubleshooting.md) goes through them step by step.
 
 ## Documentation
 
-[CONTRIBUTING.md](CONTRIBUTING.md) · [LIMITATIONS.md](LIMITATIONS.md) · [TESTING.md](TESTING.md) · [SECURITY.md](SECURITY.md) · [RELEASE.md](RELEASE.md)
+| Document | Contents |
+|---|---|
+| [docs/commands.md](docs/commands.md) | Every command and flag, with recipes |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | From "no answer" to a value, step by step |
+| [docs/serve.md](docs/serve.md) | The simulator and its configuration file |
+| [docs/exitcodes.md](docs/exitcodes.md) | Exit codes and errors |
+| [docs/json-output.md](docs/json-output.md) | JSON documents |
+| [LIMITATIONS.md](LIMITATIONS.md) | What adsctl cannot do |
+| [TESTING.md](TESTING.md) | Tests, and the implementations adsctl is tested against |
+| [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [RELEASE.md](RELEASE.md) | |
 
 ## License
 

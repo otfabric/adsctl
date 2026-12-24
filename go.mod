@@ -3,6 +3,7 @@ module github.com/otfabric/adsctl
 go 1.26
 
 require (
+	github.com/otfabric/go-ads v0.1.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9
 )

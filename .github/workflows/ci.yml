@@ -20,6 +20,7 @@ jobs:
       run-govulncheck: true
       coverage-min: "85"
       codecov-name: adsctl
+      fuzz-time: 10s
       go-versions: '["1.26", "1.27"]'
       # Test the cmd packages as well (the shared default skips /cmd) and attribute
       # coverage across the whole module, matching `make coverage`.

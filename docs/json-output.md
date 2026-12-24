@@ -1,6 +1,101 @@
 # JSON output
 
-`adsctl version --json` prints one object on one line:
+`--format json`, or `ADSCTL_FORMAT=json`. Stdout has only JSON; warnings and the log go to stderr. `schemaVersion` is `1.0`. New keys can come without a new version, so ignore those you do not know.
+
+- [Results](#results)
+- [Values](#values)
+- [Streams: watch and serve](#streams)
+- [Errors](#errors)
+- [version](#version)
+
+## Results
+
+A command that ends by itself writes one document:
+
+```json
+{
+  "schemaVersion": "1.0",
+  "command": "state",
+  "result": {
+    "adsState": 5,
+    "adsStateName": "Run",
+    "deviceState": 0
+  }
+}
+```
+
+| Command | `result` |
+|---|---|
+| `info` | `target`, `name`, `version`, the keys of `state`, `router`, `source` (the AMS address of adsctl) and `responseTimeMs` |
+| `state` | `adsState`, `adsStateName`, `deviceState` |
+| `control` | `requestedAdsState`, `requestedAdsStateName`, `requestedDeviceState`, `outcome`: what was asked for, not what `state` would read |
+| `symbols` | `symbols`: a list of `name`, `type`, `size`, `indexGroup`, `indexOffset`, `readOnly`, `persistent`, `flags` (all of them, as a number), `comment` |
+| `read` | `symbols`: a list of [values](#values), in the order of the arguments. One that the device refused has `name` and `error` instead. Read by index group and offset, it is one value with `indexGroup` and `indexOffset` |
+| `write` | The [value](#values) that was written, and `outcome`; by index group and offset, with `indexGroup` and `indexOffset` |
+
+## Values
+
+| Key | |
+|---|---|
+| `name`, `type` | As the device gives them. By index group and offset, `name` is `<group>:<offset>` and `type` is that of `--type`, or not present |
+| `value` | A boolean, a number or a string. Not present for a type adsctl does not decode |
+| `hex` | The bytes, always |
+
+`LINT` and `ULINT` go beyond the 53 bits that JavaScript and jq keep exactly: use `hex` where that matters. `NaN`, `+Inf` and `-Inf` are strings, because JSON has no number for them.
+
+## Streams
+
+`watch` and `serve` write one document on each line (JSON Lines), with a `type` and a `record`:
+
+```json
+{"schemaVersion":"1.0","type":"sample","record":{"time":"2026-12-24T17:20:52.393635Z","name":"Main.x","type":"INT","value":1,"hex":"0100"}}
+```
+
+### watch
+
+`type` is `sample`; the record is a [value](#values) with `time`, the time of the device, and `lost`, the number of samples of this symbol dropped before this one, when there are any.
+
+The last record has the `type` `summary`, also when the command failed after it connected; an error document follows it then.
+
+| Key | |
+|---|---|
+| `samples` | Samples written |
+| `lost` | Samples adsctl received and dropped |
+| `malformed` | Frames that were not valid ADS |
+| `compatibility` | Frames accepted because of `--compat` |
+| `subscriptions` | For each symbol that was subscribed: `name`, `samples`, `lost`, and `error` when the subscription ended by itself. `lost` also counts losses after the last sample |
+
+### serve
+
+| `type` | `record` |
+|---|---|
+| `listening` | The first line: `address`, `target`, `symbols` (their number) |
+| `event` | `time`, `event`, `connection`, `remote`, and `reason` when there is one |
+
+An `event` is `ConnectionAccepted`, `ConnectionRefused`, `ConnectionClosed`, `ChangeDone` or `ChangeRefused`. The last two are about a request that writes, and also have `source` (the AMS address of the client), `command` (the ADS command), `indexGroup`, `indexOffset` and, when refused, `adsError`.
+
+## Errors
+
+A failure writes one document to stdout. When stdout itself fails, it goes to stderr on one line. In a stream it is the last line.
+
+```json
+{
+  "schemaVersion": "1.0",
+  "error": {
+    "kind": "protocol",
+    "code": "symbol_not_found",
+    "message": "symbol \"Main.nope\": read-write 127.0.0.1.1.1:851: ads: symbol not found (0x710)",
+    "adsError": 1808,
+    "hint": "adsctl symbols with a part of the name finds it; a program that is not loaded has no symbols"
+  }
+}
+```
+
+`kind`, `code` and `outcome` are in [exitcodes.md](exitcodes.md). `outcome` is there for `write` and `control`, `adsError` when the device answered with an error, and `hint`, a text for people, when adsctl knows the usual cause. The texts of `message` and `hint` can change.
+
+## version
+
+`adsctl version --format json` and `adsctl version --json` print one object on one line, without `schemaVersion`:
 
 | Key | Value |
 |---|---|
@@ -12,5 +107,3 @@
 | `libraries` | The OT Fabric libraries in the binary, each with `name` and `version` |
 | `go` | The Go version |
 | `platform` | `<os>/<architecture>` |
-
-Errors are text on stderr, also with `--json`.

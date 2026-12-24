@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: MIT
+
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/otfabric/go-ads/adscodec"
+	"github.com/otfabric/go-ads/ams"
+	"github.com/otfabric/go-ads/server"
+
+	"github.com/otfabric/adsctl/internal/errs"
+	"github.com/otfabric/adsctl/internal/output"
+)
+
+// maxConfig bounds the configuration file.
+const maxConfig = 16 << 20
+
+// serveConfig is the file of --config (docs/serve.md).
+type serveConfig struct {
+	Address string        `json:"address"`
+	Name    string        `json:"name"`
+	Symbols []serveSymbol `json:"symbols"`
+	Routes  []serveRoute  `json:"routes"`
+	Version *serveVersion `json:"version"`
+}
+
+type serveVersion struct {
+	Major uint8  `json:"major"`
+	Minor uint8  `json:"minor"`
+	Build uint16 `json:"build"`
+}
+
+type serveRoute struct {
+	NetID string `json:"netId"`
+	IP    string `json:"ip"`
+}
+
+type serveSymbol struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Value    string `json:"value"`
+	Hex      string `json:"hex"` // for types adsctl cannot encode
+	Writable bool   `json:"writable"`
+	Comment  string `json:"comment"`
+}
+
+// parseSymbol takes name:type[:rw][=value].
+func parseSymbol(s string) (serveSymbol, error) {
+	spec, value, _ := strings.Cut(s, "=")
+	p := strings.Split(spec, ":")
+	if len(p) < 2 || len(p) > 3 || len(p) == 3 && p[2] != "rw" {
+		return serveSymbol{}, errs.Invalid("--symbol %q: want name:type[:rw][=value]", s)
+	}
+	return serveSymbol{Name: p[0], Type: p[1], Writable: len(p) == 3, Value: value}, nil
+}
+
+func (s serveSymbol) symbol() (server.Symbol, error) {
+	out := server.Symbol{Name: s.Name, Type: s.Type, Comment: s.Comment, Writable: s.Writable}
+	var err error
+	switch {
+	case s.Hex != "" && s.Value != "":
+		err = errs.Invalid("value and hex exclude each other")
+	case s.Hex != "":
+		out.Data, err = parseHex("hex", s.Hex)
+		out.Size = len(out.Data)
+	case s.Value != "":
+		out.Data, err = encodeText(s.Type, s.Value)
+	}
+	if err != nil {
+		return out, errs.Invalid("symbol %q: %w", s.Name, err)
+	}
+	return out, nil
+}
+
+func readConfig(name string) (c serveConfig, err error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return c, errs.Invalid("--config: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, maxConfig+1))
+	if err != nil {
+		return c, errs.Invalid("--config: %w", err)
+	}
+	if len(b) > maxConfig {
+		return c, errs.Invalid("--config %s: more than %d bytes", name, maxConfig)
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&c); err != nil {
+		return c, errs.Invalid("--config %s: %w", name, err)
+	}
+	if _, err := d.Token(); !errors.Is(err, io.EOF) {
+		return c, errs.Invalid("--config %s: text after the document", name)
+	}
+	return c, nil
+}
+
+type eventRecord struct {
+	Time        string  `json:"time"`
+	Event       string  `json:"event"`
+	Connection  uint64  `json:"connection"`
+	Remote      string  `json:"remote"`
+	Reason      string  `json:"reason,omitempty"`
+	Source      string  `json:"source,omitempty"`
+	Command     uint16  `json:"command,omitempty"`
+	IndexGroup  *uint32 `json:"indexGroup,omitempty"`
+	IndexOffset *uint32 `json:"indexOffset,omitempty"`
+	ADSError    uint32  `json:"adsError,omitempty"`
+}
+
+func newEvent(e server.Event) (eventRecord, string) {
+	r := eventRecord{Time: e.Time.UTC().Format(time.RFC3339Nano), Event: e.Kind.String(), Connection: e.ConnID, Remote: e.Remote.String(), Reason: e.Reason}
+	text := fmt.Sprintf("%s %s #%d %s", r.Time, r.Event, r.Connection, r.Remote)
+	if e.Kind == server.ChangeDone || e.Kind == server.ChangeRefused {
+		r.Source, r.Command, r.IndexGroup, r.IndexOffset, r.ADSError = e.Source.String(), e.Command, &e.Group, &e.Offset, uint32(e.Code)
+		text += fmt.Sprintf(" from %s: command %d, group %#x, offset %#x", r.Source, e.Command, e.Group, e.Offset)
+		if e.Code != adscodec.CodeOK {
+			text += ": " + e.Code.Error()
+		}
+	}
+	if e.Reason != "" {
+		text += ": " + output.Safe(e.Reason)
+	}
+	return r, text
+}
+
+func newServeCmd(a *app) *cobra.Command {
+	var listen, address, name, config string
+	var symbols, routes, compat []string
+	var anyClient, allowControl bool
+	cmd := &cobra.Command{
+		Use:   "serve",
+		Short: "Play an ADS device with virtual symbols",
+		Long: `Run an ADS device for development and tests, and print its connections and the
+changes clients make. A signal ends it. It is a simulator: it runs no PLC program.
+
+It lets in only the clients named with --route: an AMS NetID and the IP address it
+connects from. ADS cannot prove either. Clients can write symbols with rw only, and
+change the ADS state with --allow-control only.
+
+Symbols come from --symbol name:type[:rw][=value], or from the JSON file of
+--config (docs/serve.md).`,
+		Example: `  adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5
+  adsctl serve --config device.json --listen 192.0.2.10:48898`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c := serveConfig{}
+			if config != "" {
+				var err error
+				if c, err = readConfig(config); err != nil {
+					return err
+				}
+			}
+			if c.Address == "" || cmd.Flags().Changed("address") {
+				c.Address = address
+			}
+			if c.Name == "" || cmd.Flags().Changed("name") {
+				c.Name = name
+			}
+			for _, s := range symbols {
+				sym, err := parseSymbol(s)
+				if err != nil {
+					return err
+				}
+				c.Symbols = append(c.Symbols, sym)
+			}
+			for _, s := range routes {
+				id, ip, _ := strings.Cut(s, "=")
+				c.Routes = append(c.Routes, serveRoute{id, ip})
+			}
+			if len(c.Routes) == 0 && !anyClient {
+				return errs.New(errs.Usage, "usage", "nobody could connect: name the clients with --route netid=ip, or use --insecure-allow-any-client")
+			}
+			var opts []server.Option
+			if anyClient {
+				opts = append(opts, server.InsecureAllowAnyClient())
+			}
+			for _, s := range compat {
+				if s != "dotnet-add-notification" {
+					return errs.New(errs.Usage, "usage", "--compat %q: want dotnet-add-notification", s)
+				}
+				opts = append(opts, server.WithCompatibility(server.DotNetAddNotification))
+			}
+			return a.serve(cmd.Context(), listen, c, opts, allowControl)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&listen, "listen", server.DefaultAddress, "TCP `address` to listen on")
+	f.StringVar(&address, "address", "127.0.0.1.1.1:851", "AMS `address` of the device, NetID[:port]")
+	f.StringVar(&name, "name", "adsctl", "Name of the device, at most 16 bytes")
+	f.StringVar(&config, "config", "", "JSON `file` with the device")
+	f.StringArrayVar(&symbols, "symbol", nil, "Symbol `name:type[:rw][=value]`; repeatable")
+	f.StringArrayVar(&routes, "route", nil, "Client to let in, `netid=ip`; repeatable")
+	f.StringSliceVar(&compat, "compat", nil, "Accept a known `deviation`: dotnet-add-notification")
+	f.BoolVar(&anyClient, "insecure-allow-any-client", false, "Let every client in that can reach the server")
+	f.BoolVar(&allowControl, "allow-control", false, "Let clients change the ADS state")
+	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-add-notification"}, cobra.ShellCompDirectiveNoFileComp))
+	_ = cmd.RegisterFlagCompletionFunc("config", cobra.FixedCompletions([]string{"json"}, cobra.ShellCompDirectiveFilterFileExt))
+	for _, n := range []string{"listen", "address", "name", "symbol", "route"} {
+		_ = cmd.RegisterFlagCompletionFunc(n, cobra.NoFileCompletions)
+	}
+	return cmd
+}
+
+func (a *app) serve(ctx context.Context, listen string, c serveConfig, opts []server.Option, control bool) error {
+	addr, err := parseAddr("address", c.Address, plcPort)
+	if err != nil {
+		return err
+	}
+	for _, r := range c.Routes {
+		id, err := ams.ParseNetID(r.NetID)
+		if err != nil {
+			return errs.Invalid("route: %w", err)
+		}
+		ip, err := netip.ParseAddr(r.IP)
+		if err != nil {
+			return errs.Invalid("route of %s: %w", r.NetID, err)
+		}
+		opts = append(opts, server.WithRoute(id, ip.Unmap()))
+	}
+	info := adscodec.DeviceInfo{Name: c.Name}
+	if v := c.Version; v != nil {
+		info.Major, info.Minor, info.Build = v.Major, v.Minor, v.Build
+	}
+	// The first failed write to stdout ends the server.
+	failed := make(chan error, 1)
+	opts = append(opts, server.WithInfo(info), server.WithEvents(func(e server.Event) {
+		r, text := newEvent(e)
+		if err := a.record("event", text, r); err != nil {
+			select {
+			case failed <- err:
+			default:
+			}
+		}
+	}))
+	s, err := server.New(addr, opts...)
+	if err != nil {
+		return errs.Invalid("%w", err)
+	}
+	defer func() { _ = s.Close(); <-s.Done() }()
+	for _, sym := range c.Symbols {
+		v, err := sym.symbol()
+		if err != nil {
+			return err
+		}
+		if err := s.AddSymbol(v); err != nil {
+			return errs.Invalid("%w", err)
+		}
+	}
+	if control {
+		s.HandleControl(func(_ context.Context, r server.Request) ([]byte, error) {
+			s.SetState(adscodec.DeviceState{ADS: r.ADSState, Device: r.DeviceState})
+			return nil, nil
+		})
+	}
+	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", listen)
+	if err != nil {
+		return err
+	}
+	a.stream = true
+	if err := a.record("listening", fmt.Sprintf("listening on %s as %s", ln.Addr(), addr), struct {
+		Address string `json:"address"`
+		Target  string `json:"target"`
+		Symbols int    `json:"symbols"`
+	}{ln.Addr().String(), addr.String(), len(c.Symbols)}); err != nil {
+		_ = ln.Close()
+		return err
+	}
+	served := make(chan error, 1)
+	go func() { served <- s.Serve(ln) }()
+	select {
+	case <-ctx.Done():
+		_ = s.Close()
+		<-s.Done()
+		select {
+		case err := <-failed:
+			return err
+		default:
+		}
+		if n := s.Stats().EventsDropped; n > 0 {
+			a.warn("%d events were not printed", n)
+		}
+		return nil
+	case err := <-failed:
+		return err
+	case err := <-served:
+		return err
+	}
+}
