@@ -48,7 +48,7 @@ vuln: ## govulncheck
 test: ## Tests (race), including cmd/
 	@go test -count=1 -race ./...
 fuzz: ## Run every Fuzz target for FUZZTIME (targets discovered, never listed)
-	@for pkg in $(TEST_PKGS); do \
+	@for pkg in $$(go list ./...); do \
 		for t in $$(go test -list '^Fuzz' $$pkg | grep '^Fuzz'); do \
 			echo "fuzz $$pkg $$t"; \
 			go test -run '^$$' -fuzz "^$$t$$" -fuzztime $(FUZZTIME) $$pkg || exit 1; \
