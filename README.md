@@ -18,13 +18,9 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # 
 
 ## Install
 
-adsctl has no release yet. Build it from source with Go 1.26 or later:
+Download the archive for Linux (amd64, arm64, armv7), macOS (Intel, Apple silicon) or Windows (amd64, arm64) from [Releases](https://github.com/otfabric/adsctl/releases), check it against the checksums file next to it, and put `adsctl` on your PATH.
 
-```sh
-git clone https://github.com/otfabric/adsctl && cd adsctl
-make build
-./bin/adsctl version
-```
+From source (Go 1.26+): `go install github.com/otfabric/adsctl@latest`
 
 ### Shell completion
 
