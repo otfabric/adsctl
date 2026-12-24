@@ -51,6 +51,6 @@ A timeout or a lost connection does not prove that nothing was written. Every er
 | `refused` | The device answered with another ADS error. ADS does not promise that a refused request had no effect at all |
 | `accepted` | The device answered with success. In an error: only the output failed. Do not repeat it |
 
-A result of `write` and `control` has the `outcome` `accepted` too. For `control` it means that the device took the request, not that it reached the state.
+A result of `write` and `control` has the `outcome` `accepted` too. It means that the device accepted the request. For `control` it does not mean that the device reached the state.
 
 adsctl never repeats a request by itself.
