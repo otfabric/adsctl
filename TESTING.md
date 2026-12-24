@@ -5,6 +5,7 @@
 | `make check` | Everything the pull request gate runs, except the release platforms and the interoperability tests |
 | `make test` | Tests with the race detector, `e2e` among them |
 | `make e2e` | Builds the binary and tests processes, signals and exit codes |
+| `make fuzz` | Runs the fuzz targets for 10 s each (`FUZZTIME`) |
 | `make interop` | Interoperability tests; needs Docker |
 | `make coverage coverage-pkg-check` | The coverage gates: 85 % in total, 70 % per package |
 | `make build-all` | Compiles for every release platform into `release/` |
