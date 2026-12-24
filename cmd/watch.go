@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -27,6 +28,14 @@ type sampleRecord struct {
 	Lost uint64 `json:"lost,omitempty"`
 }
 
+// summary ends the output of watch: whether the samples are complete.
+type summary struct {
+	Samples       uint64 `json:"samples"`
+	Lost          uint64 `json:"lost"`
+	Malformed     uint64 `json:"malformed"`
+	Compatibility uint64 `json:"compatibility"`
+}
+
 func newWatchCmd(a *app) *cobra.Command {
 	var t target
 	var cycle, maxDelay, duration time.Duration
@@ -39,7 +48,8 @@ func newWatchCmd(a *app) *cobra.Command {
 A device usually sends the current value first.
 
 The time is that of the device. When adsctl cannot keep up, the oldest samples of
-a symbol are dropped, and the next line says how many.`,
+a symbol are dropped, and the next line says how many. A summary at the end counts
+the samples printed, those lost, and the malformed frames.`,
 		Example: "  adsctl watch Main.counter --cycle 50ms -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl watch Main.speed --count 10 --duration 1m --format json -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -52,9 +62,21 @@ a symbol are dropped, and the next line says how many.`,
 			}
 			a.stream = true
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, c *client.Client, d *client.Device) error {
-				err := a.watch(ctx, c, d, args, r, count, duration)
-				if n := c.Stats().Malformed; n > 0 && len(t.compat) == 0 {
-					a.warn("%d malformed frames were dropped. The .NET server of Beckhoff needs --compat dotnet-notification-length", n)
+				n, err := a.watch(ctx, c, d, args, r, count, duration)
+				if e, ok := errors.AsType[*errs.Error](err); ok && e.Code == "output" {
+					return err
+				}
+				stats := c.Stats()
+				s := summary{n, stats.SamplesLost, stats.Malformed, stats.Compatibility}
+				if a.json {
+					if err := a.record("summary", "", s); err != nil {
+						return err
+					}
+				} else {
+					_, _ = fmt.Fprintf(a.errOut, "%d samples, %d lost, %d malformed frames, %d accepted with --compat\n", s.Samples, s.Lost, s.Malformed, s.Compatibility)
+				}
+				if s.Malformed > 0 && len(t.compat) == 0 {
+					a.warn("malformed frames were dropped. The .NET server of Beckhoff needs --compat dotnet-notification-length")
 				}
 				return err
 			})
@@ -70,13 +92,13 @@ a symbol are dropped, and the next line says how many.`,
 	return cmd
 }
 
-func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, names []string, r client.SubscribeRequest, count uint64, duration time.Duration) error {
+func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, names []string, r client.SubscribeRequest, count uint64, duration time.Duration) (n uint64, err error) {
 	samples, ended := make(chan sampled), make(chan struct{})
 	defer close(ended) // before the client closes, so that no handler waits
 	for _, name := range names {
 		h, err := d.Open(ctx, name)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		defer a.release(ctx, h)
 		s := h.Symbol()
@@ -87,7 +109,7 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 			}
 		})
 		if err != nil {
-			return fmt.Errorf("symbol %q: %w", name, err)
+			return 0, fmt.Errorf("symbol %q: %w", name, err)
 		}
 		defer func() {
 			if err := sub.Unsubscribe(context.WithoutCancel(ctx)); err != nil {
@@ -101,7 +123,7 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 		defer timer.Stop()
 		over = timer.C
 	}
-	for n := uint64(0); count == 0 || n < count; n++ {
+	for ; count == 0 || n < count; n++ {
 		select {
 		case got := <-samples:
 			rec := sampleRecord{got.Time.Format(time.RFC3339Nano), newValue(got.symbol, got.Data), got.Lost}
@@ -110,21 +132,21 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 				line += fmt.Sprintf(" [%d lost]", got.Lost)
 			}
 			if err := a.record("sample", line, rec); err != nil {
-				return err
+				return n, err
 			}
 		case <-c.Disconnected():
-			return c.Err()
+			return n, c.Err()
 		case <-over:
 			if count > 0 {
-				return errs.New(errs.Timeout, "timeout", "%d of %d samples in %v", n, count, duration)
+				return n, errs.New(errs.Timeout, "timeout", "%d of %d samples in %v", n, count, duration)
 			}
-			return nil
+			return n, nil
 		case <-ctx.Done():
 			if count > 0 {
-				return fmt.Errorf("%d of %d samples: %w", n, count, ctx.Err())
+				return n, fmt.Errorf("%d of %d samples: %w", n, count, ctx.Err())
 			}
-			return nil // the usual end
+			return n, nil // the usual end
 		}
 	}
-	return nil
+	return n, nil
 }

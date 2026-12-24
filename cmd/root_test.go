@@ -119,18 +119,25 @@ func TestUsage(t *testing.T) {
 		{2, append([]string{"write", "Main.x", "-1", "--yes"}, conn...)},
 		{2, append([]string{"control", "stop"}, conn...)},
 		{2, append([]string{"control", "fly", "--yes"}, conn...)},
-		{2, append([]string{"raw", "write", "-g", "1", "-o", "1", "-d", "00"}, conn...)},
-		{2, append([]string{"raw", "readwrite", "-g", "1", "-o", "1", "-l", "1", "-d", "00"}, conn...)},
-		{2, append([]string{"raw", "read", "-g", "1", "-o", "1"}, conn...)},
-		{2, append([]string{"raw", "readwrite", "-g", "1", "-o", "1", "-d", "00", "--yes"}, conn...)},
+		{2, append([]string{"write", "00", "--hex", "-g", "1", "-o", "1"}, conn...)},
+		{2, append([]string{"write", "1", "-g", "1", "-o", "1", "--yes"}, conn...)},
+		{2, append([]string{"write", "00", "--hex", "-g", "1", "--yes"}, conn...)},
+		{2, append([]string{"write", "a", "1", "-g", "1", "-o", "1", "--type", "INT", "--yes"}, conn...)},
+		{2, append([]string{"write", "1", "--yes"}, conn...)},
+		{2, append([]string{"read"}, conn...)},
+		{2, append([]string{"read", "a", "-g", "1"}, conn...)},
+		{2, append([]string{"read", "-g", "1", "-l", "1"}, conn...)},
+		{2, append([]string{"read", "-g", "1", "-o", "1"}, conn...)},
+		{2, append([]string{"read", "-g", "1", "-o", "1", "-l", "1", "--type", "INT"}, conn...)},
+		{3, append([]string{"read", "-g", "x", "-o", "1", "-l", "1"}, conn...)},
+		{3, append([]string{"read", "-g", "1", "-o", "0x100000000", "-l", "1"}, conn...)},
+		{3, append([]string{"read", "-g", "1", "-o", "1", "-l", "x"}, conn...)},
+		{3, append([]string{"write", "x", "-g", "1", "-o", "1", "--type", "INT", "--yes"}, conn...)},
+		{8, append([]string{"read", "-g", "1", "-o", "1", "--type", "ST_X"}, conn...)},
 		{2, append([]string{"watch", "a", "--cycle", "0s"}, conn...)},
 		{2, append([]string{"state", "--compat", "nope"}, conn...)},
 		{2, []string{"serve"}},
 		{2, []string{"serve", "--route", route, "--compat", "nope"}},
-		{3, append([]string{"raw", "read", "-g", "x", "-o", "1", "-l", "1"}, conn...)},
-		{3, append([]string{"raw", "write", "-g", "1", "-o", "1", "-d", "0", "--yes"}, conn...)},
-		{3, append([]string{"raw", "write", "-g", "0x100000000", "-o", "1", "-d", "00", "--yes"}, conn...)},
-		{3, append([]string{"raw", "readwrite", "-g", "1", "-o", "1", "-l", "1", "--yes"}, conn...)},
 		{3, append([]string{"write", "--hex", "--yes", "a", "xyz"}, conn...)},
 		{3, []string{"state", "-H", "x", "-t", "1.2.3"}},
 		{3, []string{"state", "-H", "x", "-t", "1.2.3.4.5.6:x"}},
@@ -206,8 +213,8 @@ func TestCommandsAreDocumented(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := newRootCmd()
-	for _, c := range append(root.Commands(), rawCommands(root)...) {
-		if c.Name() == "raw" || c.Name() == "help" {
+	for _, c := range root.Commands() {
+		if c.Name() == "help" {
 			continue
 		}
 		if c.Short == "" || c.Example == "" && c.Name() != "version" {

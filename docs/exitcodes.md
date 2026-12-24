@@ -14,7 +14,7 @@
 | 10 | `internal` | The output could not be written, or a bug (`ExitInternal`) |
 | 130 | `interrupted` | Ctrl-C or SIGTERM ended the command before it was done (`ExitInterrupted`). For `watch` without `--count`, and `serve`, that is the normal end: 0 |
 
-An error is one `error:` line on stderr. With `--format json` it is a document on stdout ([json-output.md](json-output.md#errors)).
+An error is an `error:` line on stderr, and often a `hint:` line with the usual cause ([troubleshooting.md](troubleshooting.md)). With `--format json` it is a document on stdout ([json-output.md](json-output.md#errors)).
 
 ## Error codes
 

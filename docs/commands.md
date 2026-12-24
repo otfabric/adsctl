@@ -4,7 +4,6 @@
 - [Flags of the commands that connect](#flags-of-the-commands-that-connect)
 - [info](#info), [state](#state), [control](#control)
 - [symbols](#symbols), [read](#read), [write](#write), [watch](#watch)
-- [raw read, raw write, raw readwrite](#raw)
 - [serve](#serve)
 - [version](#version), [completion](#completion)
 - [Recipes](#recipes)
@@ -31,7 +30,7 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 
 ## info
 
-`adsctl info` reads the name and version of the device, and its state.
+`adsctl info` reads the name, version and state of the device. It also shows how the device is reached: the router, the AMS address adsctl uses for itself (the one the device needs a route to), and how long the state request took.
 
 ## state
 
@@ -45,16 +44,22 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 
 ## symbols
 
-`adsctl symbols [text]` lists name, type, size, index group, index offset and comment. With a text, only the symbols that have it in their name; upper and lower case are the same.
+`adsctl symbols [text]` lists name, type, size, index group, index offset, flags (`read-only`, `persistent`) and comment. A device need not flag everything that it refuses to write. With a text, only the symbols that have it in their name; upper and lower case are the same.
 
 ## read
 
-`adsctl read name...` reads symbols by name.
+`adsctl read name...` reads symbols by name. `adsctl read --group 0x4020 --offset 0 --type INT` reads a value by its address.
 
 - Elementary types (`BOOL`, the integers, `REAL`, `LREAL`) and `STRING` are decoded. A string is shown in quotes, with control characters escaped.
 - Of every other type, such as a structure, an array or a `TIME`, you get the bytes in hex.
 - When the device refuses some of the symbols, the others are still printed and the exit code is 7. When it refuses all, the exit code is that of the first.
 - The symbols are read one after the other, so the values are not from one PLC cycle.
+
+| Flag | Meaning |
+|---|---|
+| `-g`, `--group` and `-o`, `--offset` | Index group and offset, instead of a name |
+| `--type` | Type of the value there, such as `INT` or `STRING(80)` |
+| `-l`, `--length` | Bytes to read at most, instead of `--type`; shown in hex |
 
 ## write
 
@@ -67,6 +72,8 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 | `REAL`, `LREAL` | Decimal, such as `21.5` or `1e-3`. `REAL` takes the nearest value it has |
 | `STRING(n)` | The text itself, at most n characters of Windows-1252 |
 | Any type | With `--hex`: the bytes of the symbol, all of them, little-endian |
+
+`adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes` writes by address, with `--type` or `--hex`. **Nothing checks that such a value fits the variable that is there**: a wrong offset or type overwrites something else. Use the name when there is one.
 
 A negative value looks like a flag. Put `--` in front of the arguments: `adsctl write --yes -- Main.offset -5`.
 
@@ -88,20 +95,7 @@ A value that does not fit is refused before anything is written.
 - When adsctl cannot keep up, the oldest samples of a symbol are dropped and its next line ends with `[n lost]`.
 - With `--count`, ending before that many samples is an error: 5 after `--duration`, 130 after Ctrl-C. Without it, both are a normal end.
 - A lost connection ends the command with exit code 4. It does not reconnect.
-
-## raw
-
-For index groups and offsets, without symbols. `-g`, `--group` and `-o`, `--offset` are needed.
-
-| Command | Flags |
-|---|---|
-| `adsctl raw read` | `-l`, `--length`: bytes to read at most |
-| `adsctl raw write` | `-d`, `--data`: bytes in hex; `--yes` |
-| `adsctl raw readwrite` | `--length`, `--data` and `--yes` |
-
-`raw readwrite` always needs `--yes`: some index groups only look something up, others change the device, and adsctl cannot tell.
-
-Each command has a connection of its own. A symbol handle from index group `0xf003` may end with it, so do not use it in the next command.
+- At the end, a line on stderr counts the samples printed, the samples lost by adsctl, the malformed frames, and the frames accepted because of `--compat`. With `--format json` it is a `summary` record on stdout. A device can also leave out samples of its own; ADS does not report those.
 
 ## serve
 
@@ -158,7 +152,7 @@ adsctl watch Main.done --count 2 --duration 10m
 
 ```sh
 adsctl symbols Main.counter                    # GROUP 0x4020, OFFSET 0x0, SIZE 2
-adsctl raw read -g 0x4020 -o 0x0 -l 2          # prints 0600
+adsctl read -g 0x4020 -o 0x0 --type INT        # 0x4020:0x0 = 6 (INT)
 ```
 
 The address of a symbol can change when the PLC program does.

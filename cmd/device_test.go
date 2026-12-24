@@ -14,15 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spf13/cobra"
-
 	"github.com/otfabric/adsctl/internal/errs"
 )
-
-func rawCommands(root *cobra.Command) []*cobra.Command {
-	raw, _, _ := root.Find([]string{"raw"})
-	return raw.Commands()
-}
 
 func TestDevice(t *testing.T) {
 	conn, stop := device(t, "--name", "sim", "--allow-control")
@@ -31,11 +24,16 @@ func TestDevice(t *testing.T) {
 		want string // in stdout, or in stderr when the code is not 0 or 7
 		args []string
 	}{
-		{0, "Name          sim\n", []string{"info"}},
+		{0, "Name           sim\n", []string{"info"}},
 		{0, `"version": "0.0.0"`, []string{"info", "--format=json"}},
 		{0, "Run (device state 0)\n", []string{"state"}},
 		{0, "Main.on   BOOL", []string{"symbols"}},
-		{0, "NAME    TYPE  SIZE  GROUP   OFFSET  COMMENT\nMain.x  INT   2     0x4020  0x0\n", []string{"symbols", "MAIN.X"}},
+		{0, "NAME    TYPE  SIZE  GROUP   OFFSET  FLAGS  COMMENT\nMain.x  INT   2     0x4020  0x0     -\n", []string{"symbols", "MAIN.X"}},
+		{0, "read-only", []string{"symbols", "Main.r"}},
+		{0, `"readOnly": true`, []string{"symbols", "Main.r", "--format=json"}},
+		{0, `"responseTimeMs": `, []string{"info", "--format=json"}},
+		{0, "Source         127.0.0.1.1.1:33000\n", []string{"info"}},
+		{0, `"type":"summary","record":{"samples":1,"lost":0,"malformed":0,"compatibility":0}`, []string{"watch", "Main.x", "--count", "1", "--format=json"}},
 		{0, `"symbols": []`, []string{"symbols", "nothing", "--format=json"}},
 		{0, "Main.x = 5 (INT)\nMain.s = \"a=b:c\" (STRING(20))\nMain.r = 0.1 (REAL)\n", []string{"read", "Main.x", "main.s", "Main.r"}},
 		{0, `"value": 0.1,`, []string{"read", "Main.r", "--format=json"}},
@@ -66,13 +64,14 @@ func TestDevice(t *testing.T) {
 		{3, "want a decimal number", []string{"write", "Main.f", "nan", "--yes"}},
 		{6, "not permitted", []string{"write", "Main.r", "1", "--yes"}},
 		{6, "symbol not found", []string{"write", "Main.nope", "1", "--yes"}},
-		{0, "0102\n", []string{"raw", "read", "-g", "0x4020", "-o", "0", "-l", "2"}},
-		{0, "wrote 2 bytes\n", []string{"raw", "write", "-g", "16416", "-o", "0", "-d", "0700", "--yes"}},
-		{0, `"hex": "0700"`, []string{"raw", "read", "-g", "0x4020", "-o", "0", "-l", "2", "--format=json"}},
-		{0, "01000000\n", []string{"raw", "readwrite", "-g", "0xf003", "-o", "0", "-l", "4", "-d", "4d61696e2e7800", "--yes"}},
-		{6, "index group", []string{"raw", "read", "-g", "1", "-o", "0", "-l", "2"}},
-		{6, "index group", []string{"raw", "write", "-g", "1", "-o", "0", "-d", "00", "--yes"}},
-		{8, "not supported", []string{"raw", "readwrite", "-g", "0xf080", "-o", "0", "-l", "2", "-d", "00", "--yes"}},
+		{0, "0x4020:0x0 = 0x0102 (2 bytes)\n", []string{"read", "-g", "0x4020", "-o", "0", "-l", "2"}},
+		{0, "wrote 0x4020:0x0 = 0x0700 (2 bytes)\n", []string{"write", "0700", "--hex", "-g", "16416", "-o", "0", "--yes"}},
+		{0, "0x4020:0x0 = 7 (INT)\n", []string{"read", "-g", "0x4020", "-o", "0", "--type", "INT"}},
+		{0, `"indexOffset": 0,`, []string{"read", "-g", "0x4020", "-o", "0", "-l", "2", "--format=json"}},
+		{0, "wrote 0x4020:0x0 = 7 (INT)\n", []string{"write", "7", "-g", "0x4020", "-o", "0", "--type", "INT", "--yes"}},
+		{6, "hint: this ADS port does not have the index group", []string{"read", "-g", "1", "-o", "0", "-l", "2"}},
+		{6, "index group", []string{"write", "00", "--hex", "-g", "1", "-o", "0", "--yes"}},
+		{6, "hint: the variable is read-only", []string{"write", "Main.r", "1", "--yes"}},
 		{0, "accepted Stop\n", []string{"control", "stop", "--yes", "--device-state", "3"}},
 		{0, "Stop (device state 3)\n", []string{"state"}},
 		{0, "Main.x = 7 (INT)\n", []string{"watch", "Main.x", "--count", "1"}},
@@ -117,7 +116,7 @@ func TestEnvironment(t *testing.T) {
 		t.Errorf("--quiet: exit %d, %q", code, errOut)
 	}
 	t.Setenv("ADSCTL_SOURCE", "192.0.2.9.1.1")
-	if code, _, errOut := run(t, "state"); code != errs.ExitTransport || !strings.Contains(errOut, "a route to 192.0.2.9.1.1:33000?") {
+	if code, _, errOut := run(t, "state"); code != errs.ExitTransport || !strings.Contains(errOut, "a route to 192.0.2.9.1.1:33000 ") {
 		t.Errorf("without a route: exit %d, %q", code, errOut)
 	}
 }
@@ -149,14 +148,14 @@ func TestNoAnswer(t *testing.T) {
 		args    []string
 	}{
 		{"unknown", []string{"state"}},
-		{"unknown", []string{"raw", "write", "-g", "1", "-o", "1", "-d", "00", "--yes"}},
+		{"unknown", []string{"write", "00", "--hex", "-g", "1", "-o", "1", "--yes"}},
 		{"not_sent", []string{"write", "Main.x", "1", "--yes"}}, // the symbol could not be opened
 	} {
 		code, out, _ := run(t, append(c.args, conn...)...)
 		var doc struct {
-			Error struct{ Kind, Outcome, Message string }
+			Error struct{ Kind, Outcome, Hint string }
 		}
-		if err := json.Unmarshal([]byte(out), &doc); err != nil || code != errs.ExitTimeout || doc.Error.Kind != "timeout" || doc.Error.Outcome != c.outcome || !strings.Contains(doc.Error.Message, "have a route to") {
+		if err := json.Unmarshal([]byte(out), &doc); err != nil || code != errs.ExitTimeout || doc.Error.Kind != "timeout" || doc.Error.Outcome != c.outcome || !strings.Contains(doc.Error.Hint, "have a route to") {
 			t.Errorf("%v: exit %d, %q", c.args, code, out)
 		}
 	}
@@ -184,6 +183,51 @@ func TestWatchEnds(t *testing.T) {
 	time.AfterFunc(200*time.Millisecond, func() { stop() })
 	if code, _, errOut := run(t, append([]string{"watch", "Main.x"}, conn...)...); code != errs.ExitTransport {
 		t.Errorf("connection lost: exit %d, %q", code, errOut)
+	}
+}
+
+// slowWriter stops at the first sample until its time is over.
+type slowWriter struct {
+	bytes.Buffer
+	stop time.Duration
+}
+
+func (w *slowWriter) Write(b []byte) (int, error) {
+	time.Sleep(w.stop)
+	w.stop = 0
+	return w.Buffer.Write(b)
+}
+
+// The queue of go-ads has 256 samples, less than 3 s of the shortest cycle.
+// Samples lost to a slow output are on the line after the gap and in the summary.
+func TestWatchLost(t *testing.T) {
+	conn, _ := device(t)
+	out := &slowWriter{stop: 4 * time.Second}
+	var errOut bytes.Buffer
+	args := append([]string{"watch", "Main.x", "--cyclic", "--cycle", "10ms", "--count", "280", "--format=json"}, conn...)
+	if code := Run(t.Context(), args, out, &errOut); code != errs.ExitOK {
+		t.Fatalf("exit %d, %q", code, &errOut)
+	}
+	var inLines, inSummary uint64
+	for line := range strings.Lines(out.String()) {
+		var doc struct {
+			Type   string
+			Record struct{ Samples, Lost uint64 }
+		}
+		if err := json.Unmarshal([]byte(line), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.Type == "summary" {
+			inSummary = doc.Record.Lost
+			if doc.Record.Samples != 280 {
+				t.Errorf("%d samples", doc.Record.Samples)
+			}
+		} else {
+			inLines += doc.Record.Lost
+		}
+	}
+	if inLines == 0 || inSummary < inLines {
+		t.Errorf("lost: %d on the lines, %d in the summary", inLines, inSummary)
 	}
 }
 

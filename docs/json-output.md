@@ -26,19 +26,18 @@ A command that ends by itself writes one document:
 
 | Command | `result` |
 |---|---|
-| `info` | `target`, `name`, `version`, and the keys of `state` |
+| `info` | `target`, `name`, `version`, the keys of `state`, `router`, `source` (the AMS address of adsctl) and `responseTimeMs` |
 | `state` | `adsState`, `adsStateName`, `deviceState` |
 | `control` | The same: the state that was asked for |
-| `symbols` | `symbols`: a list of `name`, `type`, `size`, `indexGroup`, `indexOffset`, `comment` |
-| `read` | `symbols`: a list of [values](#values), in the order of the arguments. One that the device refused has `name` and `error` instead |
-| `write` | The [value](#values) that was written |
-| `raw read`, `raw write`, `raw readwrite` | `indexGroup`, `indexOffset`, `length`, `hex`: the bytes read, or written by `raw write` |
+| `symbols` | `symbols`: a list of `name`, `type`, `size`, `indexGroup`, `indexOffset`, `readOnly`, `persistent`, `flags` (all of them, as a number), `comment` |
+| `read` | `symbols`: a list of [values](#values), in the order of the arguments. One that the device refused has `name` and `error` instead. Read by index group and offset, it is one value with `indexGroup` and `indexOffset` |
+| `write` | The [value](#values) that was written; by index group and offset, with `indexGroup` and `indexOffset` |
 
 ## Values
 
 | Key | |
 |---|---|
-| `name`, `type` | As the device gives them |
+| `name`, `type` | As the device gives them. By index group and offset, `name` is `<group>:<offset>` and `type` is that of `--type`, or not present |
 | `value` | A boolean, a number or a string. Not present for a type adsctl does not decode |
 | `hex` | The bytes, always |
 
@@ -55,6 +54,15 @@ A command that ends by itself writes one document:
 ### watch
 
 `type` is `sample`; the record is a [value](#values) with `time`, the time of the device, and `lost`, the number of samples of this symbol dropped before this one, when there are any.
+
+The last record has the `type` `summary`, also when the command failed after it connected; an error document follows it then.
+
+| Key | |
+|---|---|
+| `samples` | Samples written |
+| `lost` | Samples adsctl received and dropped |
+| `malformed` | Frames that were not valid ADS |
+| `compatibility` | Frames accepted because of `--compat` |
 
 ### serve
 
@@ -77,12 +85,13 @@ A failure writes one document to stdout and nothing to stderr. In a stream it is
     "code": "symbol_not_found",
     "message": "symbol \"Main.nope\": read-write 127.0.0.1.1.1:851: ads: symbol not found (0x710)",
     "outcome": "refused",
-    "adsError": 1808
+    "adsError": 1808,
+    "hint": "adsctl symbols with a part of the name finds it; a program that is not loaded has no symbols"
   }
 }
 ```
 
-`kind`, `code` and `outcome` are in [exitcodes.md](exitcodes.md). `outcome` is there when a request failed, `adsError` when the device answered with an error. The text of `message` can change.
+`kind`, `code` and `outcome` are in [exitcodes.md](exitcodes.md). `outcome` is there when a request failed, `adsError` when the device answered with an error, and `hint`, a text for people, when adsctl knows the usual cause. The texts of `message` and `hint` can change.
 
 ## version
 

@@ -69,6 +69,7 @@ type Error struct {
 	Message  string  `json:"message"`
 	Outcome  string  `json:"outcome,omitempty"`
 	ADSError *uint32 `json:"adsError,omitempty"` // the return code of the device
+	Hint     string  `json:"hint,omitempty"`     // what to look at first
 	cause    error
 }
 
@@ -91,6 +92,22 @@ func Invalid(format string, args ...any) *Error {
 	return New(InvalidInput, "invalid_value", format, args...)
 }
 
+// hints say what an answer of a device usually means in the field.
+var hints = map[adscodec.ReturnCode]string{
+	adscodec.CodeTargetPortNotFound:    "the router answers, but nothing runs on this ADS port: is the PLC runtime started, and is it port 851 (TwinCAT 3) or 801 (TwinCAT 2)?",
+	adscodec.CodeTargetMachineNotFound: "the router answers, but does not know this AMS NetID: compare --target with the NetID of the device",
+	adscodec.CodeServiceNotSupported:   "this ADS port does not have the service: a PLC runtime has symbols, other ports often do not",
+	adscodec.CodeInvalidIndexGroup:     "this ADS port does not have the index group",
+	adscodec.CodeInvalidIndexOffset:    "the index group ends before this offset",
+	adscodec.CodeInvalidAccess:         "the variable is read-only, or cannot be read: adsctl symbols shows its flags",
+	adscodec.CodeInvalidSize:           "the size does not fit the variable: adsctl symbols shows it",
+	adscodec.CodeNotReady:              "adsctl state shows whether the PLC runs",
+	adscodec.CodeSymbolNotFound:        "adsctl symbols with a part of the name finds it; a program that is not loaded has no symbols",
+	adscodec.CodeSymbolVersionInvalid:  "the PLC program changed: run the command again",
+	adscodec.CodeInvalidState:          "adsctl state shows the state of the device",
+	adscodec.CodeDeviceTimeout:         "the router answers, but the device behind it does not",
+}
+
 // Classify turns any error into an [*Error].
 func Classify(err error) *Error {
 	if e, ok := errors.AsType[*Error](err); ok {
@@ -106,7 +123,7 @@ func Classify(err error) *Error {
 	}
 	if code, ok := errors.AsType[adscodec.ReturnCode](err); ok {
 		n := uint32(code)
-		e.ADSError, e.Outcome = &n, Refused
+		e.ADSError, e.Outcome, e.Hint = &n, Refused, hints[code]
 		switch code {
 		case adscodec.CodeSymbolNotFound:
 			set(Protocol, "symbol_not_found")

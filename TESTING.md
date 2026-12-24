@@ -18,11 +18,11 @@ The tests of `cmd` run whole commands in the process, against `adsctl serve` on 
 
 | Implementation | adsctl as client | `adsctl serve` |
 |---|---|---|
-| Beckhoff.TwinCAT.Ads (.NET, Beckhoff) | `info`, `state`, `symbols`, `read`, `write`, `watch` with `--compat dotnet-notification-length` | yes, with `--compat dotnet-add-notification` |
+| Beckhoff.TwinCAT.Ads (.NET, Beckhoff) | `info`, `state`, `symbols`, `read` by name and by address, `write`, `watch` with `--compat dotnet-notification-length` | yes, with `--compat dotnet-add-notification` |
 | AdsLib (C++, Beckhoff) | it has no server | yes |
 | ads (Rust) | it has no server | yes |
 | ads-client (Node.js) | it has no server | yes |
 
 Every client reads the state, reads and writes symbols, is refused a write to a read-only symbol, and gets a notification.
 
-`control` and `raw` are tested against `adsctl serve` only.
+`control` is tested against `adsctl serve` only.

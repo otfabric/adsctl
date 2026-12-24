@@ -13,7 +13,7 @@ This repository follows **otfabric/engineering policy 1.11**, profile **cli** (`
 | Question | Source |
 |---|---|
 | Exit codes and error codes | docs/exitcodes.md, checked against `internal/errs` by docsync |
-| Commands and flags | docs/commands.md, docs/serve.md |
+| Commands and flags | docs/commands.md, docs/serve.md, docs/troubleshooting.md |
 | JSON documents | docs/json-output.md |
 | What is missing | LIMITATIONS.md |
 | How to test | TESTING.md |

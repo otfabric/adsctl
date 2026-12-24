@@ -91,7 +91,7 @@ ADS has no encryption and no authentication: use it on protected networks.`,
 	f.CountVarP(&a.verbose, "verbose", "v", "Log connections to stderr")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "Write no warnings or log to stderr")
 	_ = root.RegisterFlagCompletionFunc("format", cobra.FixedCompletions([]string{"text", "json"}, cobra.ShellCompDirectiveNoFileComp))
-	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newRawCmd(a), newServeCmd(a), newVersionCmd(a))
+	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newServeCmd(a), newVersionCmd(a))
 	return root
 }
 
@@ -177,6 +177,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	_, _ = fmt.Fprintln(stderr, "error:", output.Safe(e.Message))
+	if e.Hint != "" {
+		_, _ = fmt.Fprintln(stderr, "hint:", e.Hint)
+	}
 	if !a.started && strings.Contains(e.Message, "shorthand") {
 		_, _ = fmt.Fprintln(stderr, "A negative value looks like a flag: put -- in front of the arguments, as in: adsctl write --yes -- Main.x -5")
 	}

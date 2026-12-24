@@ -144,12 +144,29 @@ func testClient(t *testing.T, net string) {
 		{0, "= -123456 (DINT)", []string{"write", "--yes", "--", "Main.scratchDint", "-123456"}},
 		{0, "Main.scratchDint = -123456 (DINT)", []string{"read", "Main.scratchDint"}},
 		{0, "wrote", []string{"write", "Main.scratchString", "caf\u00e9", "--yes"}},
+		{0, "(DINT)", []string{"@read", "Main.scratchDint"}},
 		{7, `= "café"`, []string{"read", "Main.scratchString", "Main.nope"}},
 		{6, "symbol not found", []string{"read", "Main.nope"}},
 		{0, "Main.watched = ", []string{"watch", "Main.watched", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length"}},
+		{0, `"lost":0,"malformed":0,"compatibility":`, []string{"watch", "Main.watched", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length", "--format=json"}},
 		{5, "--compat dotnet-notification-length", []string{"watch", "Main.watched", "--count", "1", "--duration", "2s"}},
 	} {
 		ready()
+		if name, ok := strings.CutPrefix(c.args[0], "@"); ok { // by the address of the symbol
+			_, out := run("symbols", c.args[1], "--format=json")
+			var doc struct {
+				Result struct {
+					Symbols []struct{ IndexGroup, IndexOffset uint32 }
+				}
+			}
+			if err := json.Unmarshal([]byte(out), &doc); err != nil || len(doc.Result.Symbols) != 1 {
+				t.Fatalf("symbols: %v\n%s", err, out)
+			}
+			s := doc.Result.Symbols[0]
+			c.args = []string{name, "--type", "DINT", "--group", fmt.Sprint(s.IndexGroup), "--offset", fmt.Sprintf("%#x", s.IndexOffset)}
+			c.want = "= -123456 (DINT)"
+			ready()
+		}
 		if code, out := run(c.args...); code != c.code || !strings.Contains(out, c.want) {
 			t.Errorf("%v: exit %d, want %d with %q:\n%s", c.args, code, c.code, c.want, out)
 		}

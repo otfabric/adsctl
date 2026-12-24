@@ -4,7 +4,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"strconv"
 	"strings"
@@ -69,7 +68,11 @@ func (a *app) connect(ctx context.Context, t *target, do func(context.Context, *
 	defer cancel()
 	c, err := client.Dial(dialing, t.host, opts...)
 	if err != nil {
-		return err
+		e := *errs.Classify(err)
+		if e.Kind == errs.Timeout || e.Kind == errs.Transport {
+			e.Hint = "no TCP connection to the AMS router: check --host, the network, and a firewall on port 48898"
+		}
+		return &e
 	}
 	defer func() {
 		_ = c.Close()
@@ -80,9 +83,9 @@ func (a *app) connect(ctx context.Context, t *target, do func(context.Context, *
 	err = do(ctx, c, c.Device(addr))
 	if err != nil && c.Stats().Answers == 0 {
 		if e := errs.Classify(err); e.Kind == errs.Timeout || e.Kind == errs.Transport {
-			hint := *e
-			hint.Message += fmt.Sprintf(" (no answer at all: does the device have a route to %s?)", c.LocalAddr())
-			return &hint
+			hinted := *e
+			hinted.Hint = fmt.Sprintf("connected, but there was no answer at all: does the device have a route to %s at the IP address of this machine? --source sets another AMS address", c.LocalAddr())
+			return &hinted
 		}
 	}
 	return err
@@ -92,27 +95,33 @@ func newInfoCmd(a *app) *cobra.Command {
 	var t target
 	cmd := &cobra.Command{
 		Use:     "info",
-		Short:   "Read the name, version and state of a device",
+		Short:   "Read the name, version and state of a device, and how it is reached",
 		Example: "  adsctl info -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+			return a.connect(cmd.Context(), &t, func(ctx context.Context, c *client.Client, d *client.Device) error {
 				i, err := d.Info(ctx)
 				if err != nil {
 					return err
 				}
+				start := time.Now()
 				s, err := d.State(ctx)
 				if err != nil {
 					return err
 				}
+				took := time.Since(start).Round(time.Microsecond)
 				version := fmt.Sprintf("%d.%d.%d", i.Major, i.Minor, i.Build)
-				return a.result("info", output.Table([][]string{{"Device", d.Addr().String()}, {"Name", output.Safe(i.Name)}, {"Version", version}, {"State", s.ADS.String()}, {"Device state", strconv.Itoa(int(s.Device))}}),
+				return a.result("info", output.Table([][]string{{"Device", d.Addr().String()}, {"Name", output.Safe(i.Name)}, {"Version", version}, {"State", s.ADS.String()}, {"Device state", strconv.Itoa(int(s.Device))},
+					{"Router", t.host}, {"Source", c.LocalAddr().String()}, {"Response time", took.String()}}),
 					struct {
 						Target  string `json:"target"`
 						Name    string `json:"name"`
 						Version string `json:"version"`
 						state
-					}{d.Addr().String(), i.Name, version, newState(s)})
+						Router       string  `json:"router"`
+						Source       string  `json:"source"`
+						ResponseTime float64 `json:"responseTimeMs"`
+					}{d.Addr().String(), i.Name, version, newState(s), t.host, c.LocalAddr().String(), float64(took.Microseconds()) / 1000})
 			})
 		},
 	}
@@ -199,6 +208,9 @@ type symbol struct {
 	Size        uint32 `json:"size"`
 	IndexGroup  uint32 `json:"indexGroup"`
 	IndexOffset uint32 `json:"indexOffset"`
+	ReadOnly    bool   `json:"readOnly"`
+	Persistent  bool   `json:"persistent"`
+	Flags       uint32 `json:"flags"`
 	Comment     string `json:"comment"`
 }
 
@@ -217,13 +229,23 @@ func newSymbolsCmd(a *app) *cobra.Command {
 					return err
 				}
 				found := []symbol{}
-				rows := [][]string{{"NAME", "TYPE", "SIZE", "GROUP", "OFFSET", "COMMENT"}}
+				rows := [][]string{{"NAME", "TYPE", "SIZE", "GROUP", "OFFSET", "FLAGS", "COMMENT"}}
 				for _, s := range all {
 					if len(args) == 1 && !strings.Contains(strings.ToLower(s.Name), strings.ToLower(args[0])) {
 						continue
 					}
-					found = append(found, symbol{s.Name, s.Type, s.Size, s.Group, s.Offset, s.Comment})
-					rows = append(rows, []string{output.Safe(s.Name), output.Safe(s.Type), strconv.Itoa(int(s.Size)), fmt.Sprintf("%#x", s.Group), fmt.Sprintf("%#x", s.Offset), output.Safe(s.Comment)})
+					readOnly, persistent := s.Flags&adscodec.SymbolFlagReadOnly != 0, s.Flags&adscodec.SymbolFlagPersistent != 0
+					flags := "-"
+					switch {
+					case readOnly && persistent:
+						flags = "read-only,persistent"
+					case readOnly:
+						flags = "read-only"
+					case persistent:
+						flags = "persistent"
+					}
+					found = append(found, symbol{s.Name, s.Type, s.Size, s.Group, s.Offset, readOnly, persistent, s.Flags, s.Comment})
+					rows = append(rows, []string{output.Safe(s.Name), output.Safe(s.Type), strconv.Itoa(int(s.Size)), fmt.Sprintf("%#x", s.Group), fmt.Sprintf("%#x", s.Offset), flags, output.Safe(s.Comment)})
 				}
 				return a.result("symbols", output.Table(rows), struct {
 					Symbols []symbol `json:"symbols"`
@@ -241,19 +263,105 @@ type readItem struct {
 	Error *errs.Error `json:"error,omitempty"`
 }
 
+// location is an index group and offset, in place of a name.
+type location struct{ group, offset, typ string }
+
+func (l *location) flags(cmd *cobra.Command) {
+	f := cmd.Flags()
+	f.StringVarP(&l.group, "group", "g", "", "Index group, decimal or 0x, instead of a name")
+	f.StringVarP(&l.offset, "offset", "o", "", "Index offset, decimal or 0x")
+	f.StringVar(&l.typ, "type", "", "Type of the value at the offset, such as INT or STRING(80)")
+	for _, name := range []string{"group", "offset"} {
+		_ = cmd.RegisterFlagCompletionFunc(name, cobra.NoFileCompletions)
+	}
+	_ = cmd.RegisterFlagCompletionFunc("type", cobra.FixedCompletions([]string{"BOOL", "BYTE", "WORD", "DWORD", "LWORD", "SINT", "USINT", "INT", "UINT", "DINT", "UDINT", "LINT", "ULINT", "REAL", "LREAL"}, cobra.ShellCompDirectiveNoFileComp))
+}
+
+func (l *location) used() bool { return l.group != "" || l.offset != "" || l.typ != "" }
+
+func (l *location) parse() (group, offset uint32, err error) {
+	if l.group == "" || l.offset == "" {
+		return 0, 0, errs.New(errs.Usage, "usage", "--group and --offset go together")
+	}
+	g, err := parseUint("--group", l.group, 32)
+	if err != nil {
+		return 0, 0, err
+	}
+	o, err := parseUint("--offset", l.offset, 32)
+	return uint32(g), uint32(o), err
+}
+
+// located is the value at an index group and offset.
+type located struct {
+	Group  uint32 `json:"indexGroup"`
+	Offset uint32 `json:"indexOffset"`
+	value
+}
+
+func newLocated(group, offset uint32, typ string, b []byte) located {
+	v := newValue(adscodec.Symbol{Name: fmt.Sprintf("%#x:%#x", group, offset), Type: typ}, b)
+	return located{group, offset, v}
+}
+
+func (a *app) readLocation(cmd *cobra.Command, t *target, l *location, length string) error {
+	group, offset, err := l.parse()
+	if err != nil {
+		return err
+	}
+	if (l.typ == "") == (length == "") {
+		return errs.New(errs.Usage, "usage", "--group and --offset need --type or --length, not both")
+	}
+	var n int
+	if l.typ != "" {
+		if n, err = adscodec.SizeOf(l.typ); err != nil {
+			return errs.New(errs.Unsupported, "unsupported_type", "%w: read the bytes with --length", err)
+		}
+	} else {
+		u, err := parseUint("--length", length, 31)
+		if err != nil {
+			return err
+		}
+		n = int(u)
+	}
+	return a.connect(cmd.Context(), t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+		b, err := d.Read(ctx, group, offset, n)
+		if err != nil {
+			return err
+		}
+		if l.typ != "" && len(b) != n {
+			return errs.New(errs.Protocol, "invalid_answer", "%s has %d bytes, the device sent %d", l.typ, n, len(b))
+		}
+		v := newLocated(group, offset, l.typ, b)
+		return a.result("read", v.line(), struct {
+			Symbols []located `json:"symbols"`
+		}{[]located{v}})
+	})
+}
+
 func newReadCmd(a *app) *cobra.Command {
 	var t target
+	var l location
+	var length string
 	cmd := &cobra.Command{
-		Use:   "read name...",
-		Short: "Read symbols by name",
+		Use:   "read [name...]",
+		Short: "Read symbols by name, or a value by index group and offset",
 		Long: `Read the values of symbols. Elementary types and strings are decoded; of
 structures, arrays and other types you get the bytes in hex.
 
 With several names, a symbol that the device refuses does not stop the others:
-the exit code is then 7.`,
-		Example: "  adsctl read Main.counter Main.speed -H 192.0.2.10 -t 192.0.2.10.1.1",
-		Args:    cobra.MinimumNArgs(1),
+the exit code is then 7.
+
+Without a name, --group and --offset say where to read, and --type or --length
+how much.`,
+		Example: "  adsctl read Main.counter Main.speed -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl read --group 0x4020 --offset 0 --type INT -H 192.0.2.10 -t 192.0.2.10.1.1",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			byLocation := l.used() || length != ""
+			if byLocation == (len(args) > 0) {
+				return errs.New(errs.Usage, "usage", "want names, or --group and --offset")
+			}
+			if byLocation {
+				return a.readLocation(cmd, &t, &l, length)
+			}
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 				var lines []string
 				var items []readItem
@@ -292,6 +400,9 @@ the exit code is then 7.`,
 		},
 	}
 	t.flags(cmd)
+	l.flags(cmd)
+	cmd.Flags().StringVarP(&length, "length", "l", "", "Bytes to read at most at the offset, decimal or 0x")
+	_ = cmd.RegisterFlagCompletionFunc("length", cobra.NoFileCompletions)
 	return cmd
 }
 
@@ -317,29 +428,56 @@ func (a *app) release(ctx context.Context, h *client.Handle) {
 
 func newWriteCmd(a *app) *cobra.Command {
 	var t target
+	var l location
 	var yes, asHex bool
 	cmd := &cobra.Command{
-		Use:   "write name value",
-		Short: "Write a symbol by name",
+		Use:   "write [name] value",
+		Short: "Write a symbol by name, or a value by index group and offset",
 		Long: `Write the value of a symbol. adsctl reads the type of the symbol and converts
 the value: true or false for BOOL, a decimal or 0x number for integers, a decimal
 number for REAL and LREAL, and the text itself for STRING. With --hex the value is
 the bytes of the symbol, of any type.
 
+Without a name, --group and --offset say where to write, and --type what the value
+is. Nothing checks that such a value fits the variable that is there.
+
 A timeout does not prove that nothing was written: the error says whether the
 request was sent. Read the symbol before you repeat it.`,
-		Example: "  adsctl write Main.setpoint 21.5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write --yes -H 192.0.2.10 -t 192.0.2.10.1.1 -- Main.offset -5",
-		Args:    cobra.ExactArgs(2),
+		Example: "  adsctl write Main.setpoint 21.5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write --yes -H 192.0.2.10 -t 192.0.2.10.1.1 -- Main.offset -5\n  adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
+		Args:    cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			text := args[len(args)-1]
+			if l.used() != (len(args) == 1) {
+				return errs.New(errs.Usage, "usage", "want a name and a value, or a value with --group and --offset")
+			}
+			if l.used() && (l.typ != "") == asHex {
+				return errs.New(errs.Usage, "usage", "--group and --offset need --type or --hex, not both")
+			}
 			if err := confirmed(yes, "write"); err != nil {
 				return err
 			}
 			var data []byte
+			var err error
 			if asHex {
-				var err error
-				if data, err = parseHex("value", args[1]); err != nil {
+				data, err = parseHex("value", text)
+			} else if l.used() {
+				data, err = encodeText(l.typ, text)
+			}
+			if err != nil {
+				return err
+			}
+			if l.used() {
+				group, offset, err := l.parse()
+				if err != nil {
 					return err
 				}
+				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+					if err := d.Write(ctx, group, offset, data); err != nil {
+						return err
+					}
+					v := newLocated(group, offset, l.typ, data)
+					return a.result("write", "wrote "+v.line(), v)
+				})
 			}
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 				h, err := d.Open(ctx, args[0])
@@ -349,7 +487,7 @@ request was sent. Read the symbol before you repeat it.`,
 				defer a.release(ctx, h)
 				s := h.Symbol()
 				if !asHex {
-					if data, err = encodeText(s.Type, args[1]); err != nil {
+					if data, err = encodeText(s.Type, text); err != nil {
 						return notWritten(err)
 					}
 				}
@@ -365,6 +503,7 @@ request was sent. Read the symbol before you repeat it.`,
 		},
 	}
 	t.flags(cmd)
+	l.flags(cmd)
 	cmd.Flags().BoolVar(&yes, "yes", false, "Do it: without this flag nothing is sent")
 	cmd.Flags().BoolVar(&asHex, "hex", false, "The value is the bytes of the symbol in hex")
 	return cmd
@@ -381,134 +520,4 @@ func notWritten(err error) error {
 		e.Outcome = errs.NotSent
 	}
 	return &e
-}
-
-func newRawCmd(a *app) *cobra.Command {
-	var t target
-	cmd := &cobra.Command{
-		Use:   "raw",
-		Short: "Read and write by index group and offset",
-		Args:  cobra.NoArgs,
-	}
-	t.flags(cmd)
-	var group, offset, length, data string
-	var yes bool
-	address := func(sub *cobra.Command) {
-		sub.Flags().StringVarP(&group, "group", "g", "", "Index group, decimal or 0x")
-		sub.Flags().StringVarP(&offset, "offset", "o", "", "Index offset, decimal or 0x")
-	}
-	size := func(sub *cobra.Command) {
-		sub.Flags().StringVarP(&length, "length", "l", "", "Bytes to read at most, decimal or 0x")
-	}
-	change := func(sub *cobra.Command) {
-		sub.Flags().StringVarP(&data, "data", "d", "", "Bytes to write, in hex")
-		sub.Flags().BoolVar(&yes, "yes", false, "Do it: without this flag nothing is sent")
-	}
-	type numbers struct{ group, offset, length uint32 }
-	parse := func(withLength bool) (n numbers, err error) {
-		for _, f := range []struct {
-			flag, s string
-			n       *uint32
-		}{{"--group", group, &n.group}, {"--offset", offset, &n.offset}, {"--length", length, &n.length}} {
-			if f.flag == "--length" && !withLength {
-				continue
-			}
-			if f.s == "" {
-				return n, errs.New(errs.Usage, "usage", "%s is needed", f.flag)
-			}
-			v, err := parseUint(f.flag, f.s, 32)
-			if err != nil {
-				return n, err
-			}
-			*f.n = uint32(v)
-		}
-		return n, nil
-	}
-	type result struct {
-		IndexGroup  uint32 `json:"indexGroup"`
-		IndexOffset uint32 `json:"indexOffset"`
-		Length      int    `json:"length"`
-		Hex         string `json:"hex"`
-	}
-	read := &cobra.Command{
-		Use:     "read",
-		Short:   "Read bytes",
-		Example: "  adsctl raw read -g 0x4020 -o 0 -l 4 -H 192.0.2.10 -t 192.0.2.10.1.1",
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			n, err := parse(true)
-			if err != nil {
-				return err
-			}
-			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
-				b, err := d.Read(ctx, n.group, n.offset, int(n.length))
-				if err != nil {
-					return err
-				}
-				return a.result("raw read", hex.EncodeToString(b), result{n.group, n.offset, len(b), hex.EncodeToString(b)})
-			})
-		},
-	}
-	address(read)
-	size(read)
-	write := &cobra.Command{
-		Use:     "write",
-		Short:   "Write bytes",
-		Example: "  adsctl raw write -g 0x4020 -o 0 -d 2a00 --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if err := confirmed(yes, "raw write"); err != nil {
-				return err
-			}
-			n, err := parse(false)
-			if err != nil {
-				return err
-			}
-			b, err := parseHex("--data", data)
-			if err != nil {
-				return err
-			}
-			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
-				if err := d.Write(ctx, n.group, n.offset, b); err != nil {
-					return err
-				}
-				return a.result("raw write", fmt.Sprintf("wrote %d bytes", len(b)), result{n.group, n.offset, len(b), hex.EncodeToString(b)})
-			})
-		},
-	}
-	address(write)
-	change(write)
-	readWrite := &cobra.Command{
-		Use:   "readwrite",
-		Short: "Write bytes and read the answer, in one request",
-		Long: `Send a ReadWrite request. Whether it changes the device depends on the index
-group: adsctl cannot know, so it always needs --yes.`,
-		Example: "  adsctl raw readwrite -g 0xf003 -o 0 -l 4 -d 4d61696e2e7800 --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !yes {
-				return errs.New(errs.Usage, "confirmation_required", "raw readwrite can change the device: add --yes to do it")
-			}
-			n, err := parse(true)
-			if err != nil {
-				return err
-			}
-			b, err := parseHex("--data", data)
-			if err != nil {
-				return err
-			}
-			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
-				got, err := d.ReadWrite(ctx, n.group, n.offset, int(n.length), b)
-				if err != nil {
-					return err
-				}
-				return a.result("raw readwrite", hex.EncodeToString(got), result{n.group, n.offset, len(got), hex.EncodeToString(got)})
-			})
-		},
-	}
-	address(readWrite)
-	size(readWrite)
-	change(readWrite)
-	cmd.AddCommand(read, write, readWrite)
-	return cmd
 }

@@ -108,7 +108,7 @@ func encodeText(typ, s string) ([]byte, error) {
 // bytes.
 type value struct {
 	Name  string `json:"name"`
-	Type  string `json:"type"`
+	Type  string `json:"type,omitempty"`
 	Value any    `json:"value,omitempty"`
 	Hex   string `json:"hex"`
 	text  string // for people
@@ -139,5 +139,9 @@ func newValue(s adscodec.Symbol, b []byte) value {
 }
 
 func (v value) line() string {
-	return output.Safe(v.Name) + " = " + v.text + " (" + output.Safe(v.Type) + ")"
+	typ := v.Type
+	if typ == "" {
+		typ = fmt.Sprintf("%d bytes", len(v.Hex)/2)
+	}
+	return output.Safe(v.Name) + " = " + v.text + " (" + output.Safe(typ) + ")"
 }

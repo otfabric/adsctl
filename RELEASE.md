@@ -10,9 +10,10 @@ The first release, on go-ads v0.1.0.
 
 ### Added
 
-- `info`, `state` and `symbols` to look at a device.
-- `read`, `write` and `watch` for variables, by name.
-- `raw read`, `raw write` and `raw readwrite` for index groups and offsets.
+- `info`, `state` and `symbols` to look at a device and at how it is reached.
+- `read` and `write` for variables, by name or by index group and offset, as typed values or bytes.
+- `watch` for variables as they change, with a count of the samples lost.
+- Errors with a hint about the usual cause: no connection, a missing route, a wrong NetID, port or name.
 - `control` to ask a device for another state.
 - `serve`, a simulated device.
 - Text and JSON output, and the exit codes of the OT Fabric command-line tools.
