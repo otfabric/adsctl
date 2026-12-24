@@ -260,6 +260,27 @@ func TestWatchFailOnOverflow(t *testing.T) {
 	}
 }
 
+// A loss counts too when --count, --duration or both end the watch before the
+// end of the subscription is seen.
+func TestWatchOverflowAtTheEnd(t *testing.T) {
+	t.Parallel()
+	for _, limit := range [][]string{{"--count", "1"}, {"--duration", "3s"}, {"--count", "2", "--duration", "3s"}} {
+		t.Run(strings.Join(limit, " "), func(t *testing.T) {
+			t.Parallel()
+			conn, _ := device(t)
+			out := &slowWriter{stop: 4 * time.Second}
+			var errOut bytes.Buffer
+			args := append([]string{"watch", "Main.x", "--cyclic", "--cycle", "10ms", "--fail-on-overflow", "--format=json"}, conn...)
+			if code := Run(t.Context(), append(args, limit...), out, &errOut); code != errs.ExitPartial {
+				t.Errorf("exit %d, %q", code, &errOut)
+			}
+			if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.Contains(lines[len(lines)-1], `"code":"overflow"`) || !strings.Contains(lines[len(lines)-2], `"type":"summary"`) {
+				t.Errorf("no summary and overflow error at the end of %s", out)
+			}
+		})
+	}
+}
+
 // What the errors of a change say about the change.
 func TestOutcomes(t *testing.T) {
 	addr := ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}

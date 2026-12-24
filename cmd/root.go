@@ -138,7 +138,7 @@ var outcomes = map[string]string{
 	errs.NotSent:  "not_sent: the device did not get the change",
 	errs.Unknown:  "unknown: the device may have made the change, so check before you repeat it",
 	errs.Refused:  "refused: the device answered with an error",
-	errs.Accepted: "accepted: the device made the change, only the output failed",
+	errs.Accepted: "accepted: the device accepted the request, only the output failed",
 }
 
 // change runs a command that changes the device. do sets sent when it calls

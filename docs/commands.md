@@ -93,7 +93,7 @@ A value that does not fit is refused before anything is written.
 | `--cyclic` | off | A sample every cycle, not only when the value changed |
 | `--count` | no limit | End after this many samples, of all symbols together |
 | `--duration` | no limit | End after this time |
-| `--fail-on-overflow` | off | End with exit code 7 at the first lost sample, for when every sample matters. Samples that were still waiting are not printed |
+| `--fail-on-overflow` | off | End with exit code 7 at the first lost sample, for when every sample matters, also when `--count`, `--duration` or Ctrl-C ends the watch at that moment. Samples that were still waiting are not printed |
 
 - The time is that of the device. A change that comes and goes within a cycle is not seen.
 - When adsctl cannot keep up, the oldest samples of a symbol are dropped and its next line ends with `[n lost]`.

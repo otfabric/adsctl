@@ -80,9 +80,9 @@ sample matters, --fail-on-overflow ends the command at the first loss.`,
 			}
 			a.stream = true
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, c *client.Client, d *client.Device) error {
-				subs, err := a.watch(ctx, c, d, args, r, count, duration)
-				if e, ok := errors.AsType[*errs.Error](err); ok && e.Code == "output" {
-					return err
+				subs, watchErr := a.watch(ctx, c, d, args, r, count, duration)
+				if e, ok := errors.AsType[*errs.Error](watchErr); ok && e.Code == "output" {
+					return watchErr
 				}
 				stats := c.Stats()
 				s := summary{Lost: stats.SamplesLost, Malformed: stats.Malformed, Compatibility: stats.Compatibility, Subscriptions: subs}
@@ -91,6 +91,11 @@ sample matters, --fail-on-overflow ends the command at the first loss.`,
 					subs[i].Lost = sub.sub.Lost()
 					if err := sub.sub.Err(); err != nil {
 						subs[i].Error = errs.Classify(err)
+						// A loss counts too when a limit or a signal ended the
+						// watch before the loss was seen.
+						if errors.Is(err, client.ErrOverflow) && limited(watchErr) {
+							watchErr = fmt.Errorf("symbol %q: %w", sub.Name, err)
+						}
 					}
 				}
 				if a.json {
@@ -108,7 +113,7 @@ sample matters, --fail-on-overflow ends the command at the first loss.`,
 				if s.Malformed > 0 && len(t.compat) == 0 {
 					a.warn("malformed frames were dropped. The .NET server of Beckhoff needs --compat dotnet-notification-length")
 				}
-				return err
+				return watchErr
 			})
 		},
 	}
@@ -121,6 +126,14 @@ sample matters, --fail-on-overflow ends the command at the first loss.`,
 	f.Uint64Var(&count, "count", 0, "End after this many samples; 0 means no limit")
 	f.DurationVar(&duration, "duration", 0, "End after this time; 0 means no limit")
 	return cmd
+}
+
+// limited reports whether a limit or a signal ended a watch, and not a failure.
+func limited(err error) bool {
+	if e, ok := errors.AsType[*errs.Error](err); ok {
+		return e.Kind == errs.Timeout // fewer samples than --count within --duration
+	}
+	return err == nil || errors.Is(err, context.Canceled)
 }
 
 // watch prints samples until one of the ends that the flags, a signal or a

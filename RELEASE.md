@@ -2,6 +2,20 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.1.1
+
+**Previous release:** v0.1.0
+
+### Fixed
+
+- `watch --fail-on-overflow` ends with exit code 7 also when a sample was lost just as `--count`, `--duration` or Ctrl-C ended the watch. It could end with 0, or with the code for too few samples, while the summary had the overflow.
+
+### Changed
+
+- The text for the outcome `accepted` says that the device accepted the request, not that it made the change: a device that accepts `control` may not reach the state.
+
+---
+
 ## v0.1.0
 
 **Previous release:** none
