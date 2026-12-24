@@ -18,7 +18,15 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # 
 
 ## Install
 
-Download the archive for Linux (amd64, arm64, armv7), macOS (Intel, Apple silicon) or Windows (amd64, arm64) from [Releases](https://github.com/otfabric/adsctl/releases), check it against the checksums file next to it, and put `adsctl` on your PATH.
+```bash
+curl -fsSL https://get.otfabric.io/adsctl | sh
+```
+
+```powershell
+irm https://get.otfabric.io/adsctl.ps1 | iex
+```
+
+Linux (amd64, arm64, armv7), macOS (Intel, Apple silicon) and Windows (amd64, arm64). The installer verifies the release's SHA-256 checksum, installs per user without `sudo` (`~/.local/bin`, Windows `%LOCALAPPDATA%\OTFabric\bin`), and upgrades in place when run again. Pin a version with `OTF_VERSION=x.y.z`; for CI, containers and device images use `OTF_UNMANAGED_INSTALL=<dir>`; all options: [otfabric/install](https://github.com/otfabric/install#options). For offline machines, the archives and checksums are on [Releases](https://github.com/otfabric/adsctl/releases).
 
 From source (Go 1.26+): `go install github.com/otfabric/adsctl@latest`
 
