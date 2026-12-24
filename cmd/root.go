@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -135,6 +134,33 @@ func (a *app) warn(format string, args ...any) {
 	_, _ = fmt.Fprintf(a.errOut, "warning: "+format+"\n", args...)
 }
 
+var outcomes = map[string]string{
+	errs.NotSent:  "not_sent: the device did not get the change",
+	errs.Unknown:  "unknown: the device may have made the change, so check before you repeat it",
+	errs.Refused:  "refused: the device answered with an error",
+	errs.Accepted: "accepted: the device made the change, only the output failed",
+}
+
+// change runs a command that changes the device. do sets sent when it calls
+// the request that does it; every failure before that is one of a change that
+// was not sent.
+func change(do func(sent *bool) error) error {
+	var sent bool
+	err := do(&sent)
+	if err == nil || sent {
+		return err
+	}
+	return errs.WithOutcome(err, errs.NotSent)
+}
+
+// accepted reports a change that the device accepted.
+func (a *app) accepted(command, text string, result any) error {
+	if err := a.result(command, text, result); err != nil {
+		return errs.WithOutcome(err, errs.Accepted)
+	}
+	return nil
+}
+
 // confirmed refuses a change without --yes.
 func confirmed(yes bool, what string) error {
 	if yes {
@@ -143,18 +169,24 @@ func confirmed(yes bool, what string) error {
 	return errs.New(errs.Usage, "confirmation_required", "%s changes the device: add --yes to do it", what)
 }
 
+// outputGrace is how long a write may take after the signal that ends adsctl.
+const outputGrace = time.Second
+
 // Execute runs adsctl with the arguments of the process and returns its exit
 // code. SIGINT and SIGTERM end it.
 func Execute() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	context.AfterFunc(ctx, stop) // a second signal ends the process at once
+	signal.Ignore(syscall.SIGPIPE) // a closed pipe is an error to report, with what happened to the device
+	context.AfterFunc(ctx, stop)   // a second signal ends the process at once
 	return Run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 }
 
 // Run executes adsctl with args and returns the exit code.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	stderr = &lockedWriter{w: stderr} // the log is written by goroutines of its own
+	// Goroutines of go-ads write the log, and a pipe that nobody reads must not
+	// keep the process from ending.
+	stdout, stderr = output.NewBounded(ctx, stdout, outputGrace), output.NewBounded(ctx, stderr, outputGrace)
 	a := &app{out: stdout, errOut: stderr}
 	root := newRoot(a)
 	root.SetArgs(args)
@@ -172,11 +204,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		e = errs.New(errs.Usage, "usage", "%w", err)
 	}
 	if a.json || !a.started && wantsJSON(args) {
-		if output.Error(stdout, a.stream, e) == nil {
+		if output.Error(stdout, a.stream, e) == nil || output.Error(stderr, true, e) == nil {
 			return e.ExitCode()
 		}
 	}
 	_, _ = fmt.Fprintln(stderr, "error:", output.Safe(e.Message))
+	if e.Outcome != "" {
+		_, _ = fmt.Fprintf(stderr, "outcome: %s\n", outcomes[e.Outcome])
+	}
 	if e.Hint != "" {
 		_, _ = fmt.Fprintln(stderr, "hint:", e.Hint)
 	}
@@ -200,15 +235,4 @@ func wantsJSON(args []string) bool {
 		}
 	}
 	return format == "json"
-}
-
-type lockedWriter struct {
-	mu sync.Mutex
-	w  io.Writer
-}
-
-func (l *lockedWriter) Write(b []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.w.Write(b)
 }

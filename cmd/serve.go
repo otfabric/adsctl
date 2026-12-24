@@ -286,6 +286,11 @@ func (a *app) serve(ctx context.Context, listen string, c serveConfig, opts []se
 	case <-ctx.Done():
 		_ = s.Close()
 		<-s.Done()
+		select {
+		case err := <-failed:
+			return err
+		default:
+		}
 		if n := s.Stats().EventsDropped; n > 0 {
 			a.warn("%d events were not printed", n)
 		}

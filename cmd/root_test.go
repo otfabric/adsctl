@@ -182,17 +182,39 @@ func TestUsage(t *testing.T) {
 }
 
 func TestOutputFails(t *testing.T) {
-	conn, _ := device(t)
-	for _, args := range [][]string{{"version"}, append([]string{"state"}, conn...), append([]string{"watch", "Main.x"}, conn...),
-		append([]string{"read", "Main.x", "Main.nope"}, conn...), {"serve", "--route", route, "--listen", "127.0.0.1:0"}, {"nope", "--format=json"}} {
+	conn, _ := device(t, "--allow-control")
+	for _, c := range []struct {
+		outcome string
+		args    []string
+	}{
+		{"", []string{"version"}},
+		{"", append([]string{"state"}, conn...)},
+		{"", append([]string{"watch", "Main.x"}, conn...)},
+		{"", append([]string{"read", "Main.x", "Main.nope"}, conn...)},
+		{"", []string{"serve", "--route", route, "--listen", "127.0.0.1:0"}},
+		{"accepted", append([]string{"write", "Main.x", "77", "--yes"}, conn...)},
+		{"accepted", append([]string{"write", "78", "-g", "0x4020", "-o", "0", "--type", "INT", "--yes"}, conn...)},
+		{"accepted", append([]string{"control", "stop", "--yes"}, conn...)},
+	} {
 		var errOut bytes.Buffer
-		want := errs.ExitInternal
-		if args[0] == "nope" {
-			want = errs.ExitUsage
+		if code := Run(t.Context(), c.args, failingWriter{}, &errOut); code != errs.ExitInternal || !strings.HasPrefix(errOut.String(), "error: ") || strings.Contains(errOut.String(), "outcome: accepted") != (c.outcome != "") {
+			t.Errorf("%v: exit %d, %q", c.args, code, &errOut)
 		}
-		if code := Run(t.Context(), args, failingWriter{}, &errOut); code != want || !strings.HasPrefix(errOut.String(), "error: ") {
-			t.Errorf("%v: exit %d, %q", args, code, &errOut)
+		errOut.Reset() // JSON goes to stderr, on one line, when stdout fails
+		code := Run(t.Context(), append(c.args, "--format=json"), failingWriter{}, &errOut)
+		var doc struct {
+			Error struct{ Code, Outcome string }
 		}
+		if err := json.Unmarshal(errOut.Bytes(), &doc); err != nil || code != errs.ExitInternal || doc.Error.Code != "output" || doc.Error.Outcome != c.outcome {
+			t.Errorf("%v: JSON exit %d, %q", c.args, code, &errOut)
+		}
+	}
+	// The writes were made.
+	if _, out, _ := run(t, append([]string{"read", "Main.x"}, conn...)...); out != "Main.x = 78 (INT)\n" {
+		t.Error(out)
+	}
+	if code := Run(t.Context(), []string{"state"}, failingWriter{}, failingWriter{}); code != errs.ExitUsage {
+		t.Errorf("no output at all: exit %d", code)
 	}
 }
 

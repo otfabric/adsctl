@@ -43,24 +43,34 @@ const (
 	Protocol     Kind = "protocol"
 	Unsupported  Kind = "unsupported"
 	Permission   Kind = "permission"
+	Partial      Kind = "partial"
 	Internal     Kind = "internal"
 	Interrupted  Kind = "interrupted"
 )
 
 var exitCodes = map[Kind]int{
 	Usage: ExitUsage, InvalidInput: ExitInvalidInput, Transport: ExitTransport, Timeout: ExitTimeout, Protocol: ExitProtocol,
-	Unsupported: ExitUnsupported, Permission: ExitPermission, Internal: ExitInternal, Interrupted: ExitInterrupted,
+	Partial: ExitPartial, Unsupported: ExitUnsupported, Permission: ExitPermission, Internal: ExitInternal, Interrupted: ExitInterrupted,
 }
 
 // ErrPartial ends a command that wrote a result in which some items failed.
 var ErrPartial = errors.New("some items failed")
 
-// What happened to the request that failed.
+// Outcomes of a request that changes the device.
 const (
-	NotSent = "not_sent" // the device did not get it
-	Unknown = "unknown"  // the device may have carried it out
-	Refused = "refused"  // the device answered with an error
+	NotSent  = "not_sent" // it was not transmitted
+	Unknown  = "unknown"  // the device may have carried it out
+	Refused  = "refused"  // the device answered with an error
+	Accepted = "accepted" // the device answered with success
 )
+
+// Codes with which a router or a device says that an answer did not arrive in
+// time or that a connection behind it broke. The request may have been carried
+// out. The last three are the Windows socket errors that TwinCAT passes on.
+var noAnswer = map[adscodec.ReturnCode]bool{
+	adscodec.CodeDeviceTimeout: true, adscodec.CodeClientTimeoutElapsed: true,
+	10053: true, 10054: true, 10060: true,
+}
 
 // Error is a failure as adsctl reports it.
 type Error struct {
@@ -108,6 +118,26 @@ var hints = map[adscodec.ReturnCode]string{
 	adscodec.CodeDeviceTimeout:         "the router answers, but the device behind it does not",
 }
 
+// WithOutcome returns err, classified, with the outcome of the change.
+func WithOutcome(err error, outcome string) *Error {
+	e := *Classify(err)
+	e.Outcome = outcome
+	return &e
+}
+
+// Changed is the error of a request that changes the device, as go-ads
+// returned it, with the outcome.
+func Changed(err error) *Error {
+	code, refused := errors.AsType[adscodec.ReturnCode](err)
+	switch {
+	case errors.Is(err, client.ErrNotSent):
+		return WithOutcome(err, NotSent)
+	case refused && !noAnswer[code]:
+		return WithOutcome(err, Refused)
+	}
+	return WithOutcome(err, Unknown)
+}
+
 // Classify turns any error into an [*Error].
 func Classify(err error) *Error {
 	if e, ok := errors.AsType[*Error](err); ok {
@@ -115,15 +145,9 @@ func Classify(err error) *Error {
 	}
 	e := &Error{Kind: Internal, Code: "internal", Message: err.Error(), cause: err}
 	set := func(k Kind, code string) { e.Kind, e.Code = k, code }
-	switch {
-	case errors.Is(err, client.ErrOutcomeUnknown):
-		e.Outcome = Unknown
-	case errors.Is(err, client.ErrNotSent):
-		e.Outcome = NotSent
-	}
 	if code, ok := errors.AsType[adscodec.ReturnCode](err); ok {
 		n := uint32(code)
-		e.ADSError, e.Outcome, e.Hint = &n, Refused, hints[code]
+		e.ADSError, e.Hint = &n, hints[code]
 		switch code {
 		case adscodec.CodeSymbolNotFound:
 			set(Protocol, "symbol_not_found")
@@ -144,6 +168,8 @@ func Classify(err error) *Error {
 		set(Timeout, "timeout")
 	case errors.Is(err, client.ErrConnectionLost), errors.Is(err, client.ErrClosed):
 		set(Transport, "connection_lost")
+	case errors.Is(err, client.ErrOverflow):
+		set(Partial, "overflow")
 	case errors.Is(err, client.ErrInvalidAnswer), errors.Is(err, adscodec.ErrMalformed):
 		set(Protocol, "invalid_answer")
 	case errors.Is(err, adscodec.ErrUnsupportedType):

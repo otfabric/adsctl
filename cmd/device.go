@@ -181,18 +181,26 @@ reach the state: read it with adsctl state.`,
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: []string{"run", "stop", "reset", "config", "reconfig"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, ok := controlStates()[strings.ToLower(args[0])]
-			if !ok {
-				return errs.New(errs.Usage, "usage", "state %q: want run, stop, reset, config or reconfig", args[0])
-			}
-			if err := confirmed(yes, "control "+args[0]); err != nil {
-				return err
-			}
-			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
-				if err := d.WriteControl(ctx, s, deviceState, nil); err != nil {
+			return change(func(sent *bool) error {
+				s, ok := controlStates()[strings.ToLower(args[0])]
+				if !ok {
+					return errs.New(errs.Usage, "usage", "state %q: want run, stop, reset, config or reconfig", args[0])
+				}
+				if err := confirmed(yes, "control "+args[0]); err != nil {
 					return err
 				}
-				return a.result("control", fmt.Sprintf("%s accepted %s", d.Addr(), s), newState(adscodec.DeviceState{ADS: s, Device: deviceState}))
+				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+					*sent = true
+					if err := d.WriteControl(ctx, s, deviceState, nil); err != nil {
+						return errs.Changed(err)
+					}
+					return a.accepted("control", fmt.Sprintf("%s accepted the request for %s; adsctl state shows whether it got there", d.Addr(), s), struct {
+						State       uint16 `json:"requestedAdsState"`
+						StateName   string `json:"requestedAdsStateName"`
+						DeviceState uint16 `json:"requestedDeviceState"`
+						Outcome     string `json:"outcome"`
+					}{uint16(s), s.String(), deviceState, errs.Accepted})
+				})
 			})
 		},
 	}
@@ -371,7 +379,7 @@ how much.`,
 					v, err := a.read(ctx, d, name)
 					if err != nil {
 						e := errs.Classify(err)
-						if e.Outcome != errs.Refused { // the connection, not the symbol
+						if e.ADSError == nil { // the connection, not the symbol
 							return err
 						}
 						if failed++; first == nil {
@@ -411,7 +419,7 @@ func (a *app) read(ctx context.Context, d *client.Device, name string) (value, e
 	if err != nil {
 		return value{}, err
 	}
-	defer a.release(ctx, h)
+	defer a.release(context.WithoutCancel(ctx), h)
 	b, err := h.Read(ctx)
 	if err != nil {
 		return value{}, fmt.Errorf("symbol %q: %w", name, err)
@@ -419,9 +427,9 @@ func (a *app) read(ctx context.Context, d *client.Device, name string) (value, e
 	return newValue(h.Symbol(), b), nil
 }
 
-// release closes a handle also when ctx has ended.
+// release closes a handle. ctx must not have ended.
 func (a *app) release(ctx context.Context, h *client.Handle) {
-	if err := h.Close(context.WithoutCancel(ctx)); err != nil {
+	if err := h.Close(ctx); err != nil {
 		a.logger.Info("symbol handle not released", "symbol", h.Symbol().Name, "error", err)
 	}
 }
@@ -446,59 +454,69 @@ request was sent. Read the symbol before you repeat it.`,
 		Example: "  adsctl write Main.setpoint 21.5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write --yes -H 192.0.2.10 -t 192.0.2.10.1.1 -- Main.offset -5\n  adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			text := args[len(args)-1]
-			if l.used() != (len(args) == 1) {
-				return errs.New(errs.Usage, "usage", "want a name and a value, or a value with --group and --offset")
-			}
-			if l.used() && (l.typ != "") == asHex {
-				return errs.New(errs.Usage, "usage", "--group and --offset need --type or --hex, not both")
-			}
-			if err := confirmed(yes, "write"); err != nil {
-				return err
-			}
-			var data []byte
-			var err error
-			if asHex {
-				data, err = parseHex("value", text)
-			} else if l.used() {
-				data, err = encodeText(l.typ, text)
-			}
-			if err != nil {
-				return err
-			}
-			if l.used() {
-				group, offset, err := l.parse()
+			return change(func(sent *bool) error {
+				text := args[len(args)-1]
+				if l.used() != (len(args) == 1) {
+					return errs.New(errs.Usage, "usage", "want a name and a value, or a value with --group and --offset")
+				}
+				if l.used() && (l.typ != "") == asHex {
+					return errs.New(errs.Usage, "usage", "--group and --offset need --type or --hex, not both")
+				}
+				if err := confirmed(yes, "write"); err != nil {
+					return err
+				}
+				var data []byte
+				var err error
+				if asHex {
+					data, err = parseHex("value", text)
+				} else if l.used() {
+					data, err = encodeText(l.typ, text)
+				}
 				if err != nil {
 					return err
 				}
-				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
-					if err := d.Write(ctx, group, offset, data); err != nil {
+				if l.used() {
+					group, offset, err := l.parse()
+					if err != nil {
 						return err
 					}
-					v := newLocated(group, offset, l.typ, data)
-					return a.result("write", "wrote "+v.line(), v)
-				})
-			}
-			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
-				h, err := d.Open(ctx, args[0])
-				if err != nil {
-					return notWritten(err)
+					return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+						*sent = true
+						if err := d.Write(ctx, group, offset, data); err != nil {
+							return errs.Changed(err)
+						}
+						v := newLocated(group, offset, l.typ, data)
+						return a.accepted("write", "wrote "+v.line(), struct {
+							located
+							Outcome string `json:"outcome"`
+						}{v, errs.Accepted})
+					})
 				}
-				defer a.release(ctx, h)
-				s := h.Symbol()
-				if !asHex {
-					if data, err = encodeText(s.Type, text); err != nil {
-						return notWritten(err)
+				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+					h, err := d.Open(ctx, args[0])
+					if err != nil {
+						return err
 					}
-				}
-				if uint64(len(data)) != uint64(s.Size) {
-					return notWritten(errs.Invalid("%s has %d bytes, the value has %d", s.Name, s.Size, len(data)))
-				}
-				if err := h.Write(ctx, data); err != nil {
-					return fmt.Errorf("symbol %q: %w", s.Name, err)
-				}
-				v := newValue(s, data)
-				return a.result("write", "wrote "+v.line(), v)
+					defer a.release(context.WithoutCancel(ctx), h)
+					s := h.Symbol()
+					if !asHex {
+						if data, err = encodeText(s.Type, text); err != nil {
+							return err
+						}
+					}
+					if uint64(len(data)) != uint64(s.Size) {
+						return errs.Invalid("%s has %d bytes, the value has %d", s.Name, s.Size, len(data))
+					}
+					*sent = true
+					if err := h.Write(ctx, data); err != nil {
+						return errs.Changed(fmt.Errorf("symbol %q: %w", s.Name, err))
+					}
+					v := newValue(s, data)
+					return a.accepted("write", "wrote "+v.line(), struct {
+						value
+						Outcome string `json:"outcome"`
+					}{v, errs.Accepted})
+				})
 			})
 		},
 	}
@@ -507,17 +525,4 @@ request was sent. Read the symbol before you repeat it.`,
 	cmd.Flags().BoolVar(&yes, "yes", false, "Do it: without this flag nothing is sent")
 	cmd.Flags().BoolVar(&asHex, "hex", false, "The value is the bytes of the symbol in hex")
 	return cmd
-}
-
-// notWritten marks a failure before the write: whatever happened to the
-// requests before it, the value was not sent.
-func notWritten(err error) error {
-	e := *errs.Classify(err)
-	if e.Outcome == errs.Unknown {
-		e.Message += "; nothing was written"
-	}
-	if e.Outcome != errs.Refused {
-		e.Outcome = errs.NotSent
-	}
-	return &e
 }

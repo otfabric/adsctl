@@ -61,14 +61,14 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl state` | ADS state of a device | no |
 | `adsctl control run\|stop\|reset\|config\|reconfig` | Asks the device to change its state | **yes** |
 | `adsctl symbols [text]` | Lists the symbols with type, size, address and flags | no |
-| `adsctl read [name...]` | Reads symbols by name, or a value by index group and offset | no |
+| `adsctl read [name...]` | Reads symbols by name, or a value by index group and offset | no, but [vendor-specific index groups can have side effects](docs/commands.md#read) |
 | `adsctl write [name] value` | Writes a typed value or bytes, by name or by index group and offset | **yes** |
 | `adsctl watch name...` | Prints values as they change, and counts lost samples | no |
 | `adsctl serve` | Simulates a device | its own symbols |
 | `adsctl version` | Prints the version | |
 | `adsctl completion` | Generates a shell completion script | |
 
-A command that can change a device sends nothing without `--yes`. adsctl never repeats a request: after a failed write, the error says whether the request was sent ([docs/exitcodes.md](docs/exitcodes.md#did-the-write-happen)).
+A command that can change a device sends nothing without `--yes`. adsctl never repeats a request: after a failed write, the error says whether the change was not sent, refused, accepted or possibly made ([docs/exitcodes.md](docs/exitcodes.md#did-the-write-happen)).
 
 ## When it does not work
 

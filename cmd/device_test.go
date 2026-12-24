@@ -11,8 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/otfabric/go-ads/adscodec"
+	"github.com/otfabric/go-ads/ams"
+	"github.com/otfabric/go-ads/server"
 
 	"github.com/otfabric/adsctl/internal/errs"
 )
@@ -33,7 +38,7 @@ func TestDevice(t *testing.T) {
 		{0, `"readOnly": true`, []string{"symbols", "Main.r", "--format=json"}},
 		{0, `"responseTimeMs": `, []string{"info", "--format=json"}},
 		{0, "Source         127.0.0.1.1.1:33000\n", []string{"info"}},
-		{0, `"type":"summary","record":{"samples":1,"lost":0,"malformed":0,"compatibility":0}`, []string{"watch", "Main.x", "--count", "1", "--format=json"}},
+		{0, `"type":"summary","record":{"samples":1,"lost":0,"malformed":0,"compatibility":0,"subscriptions":[{"name":"Main.x","samples":1,"lost":0}]}`, []string{"watch", "Main.x", "--count", "1", "--format=json"}},
 		{0, `"symbols": []`, []string{"symbols", "nothing", "--format=json"}},
 		{0, "Main.x = 5 (INT)\nMain.s = \"a=b:c\" (STRING(20))\nMain.r = 0.1 (REAL)\n", []string{"read", "Main.x", "main.s", "Main.r"}},
 		{0, `"value": 0.1,`, []string{"read", "Main.r", "--format=json"}},
@@ -72,7 +77,9 @@ func TestDevice(t *testing.T) {
 		{6, "hint: this ADS port does not have the index group", []string{"read", "-g", "1", "-o", "0", "-l", "2"}},
 		{6, "index group", []string{"write", "00", "--hex", "-g", "1", "-o", "0", "--yes"}},
 		{6, "hint: the variable is read-only", []string{"write", "Main.r", "1", "--yes"}},
-		{0, "accepted Stop\n", []string{"control", "stop", "--yes", "--device-state", "3"}},
+		{0, `"requestedAdsStateName": "Stop"`, []string{"control", "stop", "--yes", "--format=json"}},
+		{0, `"outcome": "accepted"`, []string{"write", "Main.x", "7", "--yes", "--format=json"}},
+		{0, "accepted the request for Stop;", []string{"control", "stop", "--yes", "--device-state", "3"}},
 		{0, "Stop (device state 3)\n", []string{"state"}},
 		{0, "Main.x = 7 (INT)\n", []string{"watch", "Main.x", "--count", "1"}},
 		{0, "", []string{"watch", "Main.x", "--duration", "50ms"}},
@@ -147,8 +154,9 @@ func TestNoAnswer(t *testing.T) {
 		outcome string
 		args    []string
 	}{
-		{"unknown", []string{"state"}},
+		{"", []string{"state"}},
 		{"unknown", []string{"write", "00", "--hex", "-g", "1", "-o", "1", "--yes"}},
+		{"unknown", []string{"control", "stop", "--yes"}},
 		{"not_sent", []string{"write", "Main.x", "1", "--yes"}}, // the symbol could not be opened
 	} {
 		code, out, _ := run(t, append(c.args, conn...)...)
@@ -201,6 +209,7 @@ func (w *slowWriter) Write(b []byte) (int, error) {
 // The queue of go-ads has 256 samples, less than 3 s of the shortest cycle.
 // Samples lost to a slow output are on the line after the gap and in the summary.
 func TestWatchLost(t *testing.T) {
+	t.Parallel()
 	conn, _ := device(t)
 	out := &slowWriter{stop: 4 * time.Second}
 	var errOut bytes.Buffer
@@ -212,15 +221,18 @@ func TestWatchLost(t *testing.T) {
 	for line := range strings.Lines(out.String()) {
 		var doc struct {
 			Type   string
-			Record struct{ Samples, Lost uint64 }
+			Record struct {
+				Samples, Lost uint64
+				Subscriptions []struct{ Samples, Lost uint64 }
+			}
 		}
 		if err := json.Unmarshal([]byte(line), &doc); err != nil {
 			t.Fatal(err)
 		}
 		if doc.Type == "summary" {
 			inSummary = doc.Record.Lost
-			if doc.Record.Samples != 280 {
-				t.Errorf("%d samples", doc.Record.Samples)
+			if s := doc.Record.Subscriptions; doc.Record.Samples != 280 || len(s) != 1 || s[0].Samples != 280 || s[0].Lost != inSummary {
+				t.Errorf("summary %s", line)
 			}
 		} else {
 			inLines += doc.Record.Lost
@@ -228,6 +240,75 @@ func TestWatchLost(t *testing.T) {
 	}
 	if inLines == 0 || inSummary < inLines {
 		t.Errorf("lost: %d on the lines, %d in the summary", inLines, inSummary)
+	}
+}
+
+// The loss that ends a subscription is on no line: no sample follows it.
+func TestWatchFailOnOverflow(t *testing.T) {
+	t.Parallel()
+	conn, _ := device(t)
+	out := &slowWriter{stop: 4 * time.Second}
+	var errOut bytes.Buffer
+	args := append([]string{"watch", "Main.x", "--cyclic", "--cycle", "10ms", "--fail-on-overflow", "--format=json"}, conn...)
+	if code := Run(t.Context(), args, out, &errOut); code != errs.ExitPartial {
+		t.Errorf("exit %d, %q", code, &errOut)
+	}
+	for _, want := range []string{`"type":"summary"`, `"lost":1,"error":{"kind":"partial","code":"overflow"`, `"schemaVersion":"1.0","error":{"kind":"partial"`} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %s in %s", want, out)
+		}
+	}
+}
+
+// What the errors of a change say about the change.
+func TestOutcomes(t *testing.T) {
+	addr := ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}
+	s, err := server.New(addr, server.InsecureAllowAnyClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer atomic.Uint32
+	s.HandleControl(func(context.Context, server.Request) ([]byte, error) {
+		return nil, adscodec.ReturnCode(answer.Load())
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = s.Serve(ln) }()
+	t.Cleanup(func() { _ = s.Close(); <-s.Done() })
+	control := []string{"control", "stop", "--yes"}
+	for _, c := range []struct {
+		code    adscodec.ReturnCode
+		host    string
+		outcome string
+		args    []string
+	}{
+		{adscodec.CodeDeviceTimeout, "", "unknown", control},
+		{adscodec.CodeInvalidState, "", "refused", control},
+		{0, "127.0.0.1:1", "not_sent", control},
+		{0, "127.0.0.1:1", "not_sent", []string{"write", "Main.x", "1", "--yes"}},
+		{0, "", "not_sent", []string{"control", "stop"}},
+		{adscodec.CodeSymbolNotFound, "", "not_sent", []string{"write", "Main.nope", "1", "--yes"}},
+	} {
+		answer.Store(uint32(c.code))
+		if c.host == "" {
+			c.host = ln.Addr().String()
+		}
+		args := append(c.args, "-H", c.host, "-t", "127.0.0.1.1.1")
+		_, out, _ := run(t, append(args, "--format=json")...)
+		var doc struct {
+			Error struct {
+				Outcome  string
+				ADSError uint32
+			}
+		}
+		if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Error.Outcome != c.outcome || doc.Error.ADSError != uint32(c.code) {
+			t.Errorf("%v, %v: want %s: %s", c.args, c.code, c.outcome, out)
+		}
+		if _, _, errOut := run(t, args...); !strings.Contains(errOut, "\noutcome: "+c.outcome+": ") {
+			t.Errorf("%v: %q", c.args, errOut)
+		}
 	}
 }
 
@@ -242,12 +323,12 @@ func TestServeConfig(t *testing.T) {
 	}
 	address, _ := serve(t, "--config", file(`{"address":"192.0.2.1.1.1:852","name":"plc","version":{"major":3,"minor":1,"build":4024},
 		"routes":[{"netId":"127.0.0.1.1.1","ip":"127.0.0.1"}],
-		"symbols":[{"name":"a","type":"INT","value":"-3","comment":"tab\there"},{"name":"b","type":"ST_Motor","hex":"0102","writable":true}]}`), "--symbol", "c:BOOL=on")
+		"symbols":[{"name":"a","type":"INT","value":"-3","comment":"tab\there"},{"name":"b","type":"ST_Motor","hex":"0102","writable":true}]}`), "--symbol", "c:BOOL=on", "--symbol", "w:WSTRING(4)=€ü")
 	conn := []string{"-H", address, "-t", "192.0.2.1.1.1:852"}
 	if _, out, _ := run(t, append([]string{"info"}, conn...)...); !strings.Contains(out, "plc") || !strings.Contains(out, "3.1.4024") {
 		t.Error(out)
 	}
-	if _, out, _ := run(t, append([]string{"read", "a", "b", "c"}, conn...)...); out != "a = -3 (INT)\nb = 0x0102 (ST_Motor)\nc = true (BOOL)\n" {
+	if _, out, _ := run(t, append([]string{"read", "a", "b", "c", "w"}, conn...)...); out != "a = -3 (INT)\nb = 0x0102 (ST_Motor)\nc = true (BOOL)\nw = \"€ü\" (WSTRING(4))\n" {
 		t.Error(out)
 	}
 	if _, out, _ := run(t, append([]string{"symbols", "a"}, conn...)...); !strings.Contains(out, `tab\there`) {

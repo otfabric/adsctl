@@ -38,7 +38,7 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 
 ## control
 
-`adsctl control run|stop|reset|config|reconfig --yes` sends a WriteControl request. **It can stop a machine.** The answer says that the device accepted the request, not that it has reached the state: check with `adsctl state`.
+`adsctl control run|stop|reset|config|reconfig --yes` sends a WriteControl request. **It can stop a machine.** The answer says that the device accepted the request, not that it has reached the state: check with `adsctl state`. The output names the state that was requested.
 
 `--device-state` sets the device state that goes with it, 0 by default. In TwinCAT, the PLC runtime (port 851) takes `run`, `stop` and `reset`, and the system service (port 10000) takes `reset` and `reconfig`.
 
@@ -50,7 +50,7 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 
 `adsctl read name...` reads symbols by name. `adsctl read --group 0x4020 --offset 0 --type INT` reads a value by its address.
 
-- Elementary types (`BOOL`, the integers, `REAL`, `LREAL`) and `STRING` are decoded. A string is shown in quotes, with control characters escaped.
+- Elementary types (`BOOL`, the integers, `REAL`, `LREAL`), `STRING` and `WSTRING` are decoded; `STRING` as Latin-1, whatever code page the PLC uses. A string is shown in quotes, with control characters escaped.
 - Of every other type, such as a structure, an array or a `TIME`, you get the bytes in hex.
 - When the device refuses some of the symbols, the others are still printed and the exit code is 7. When it refuses all, the exit code is that of the first.
 - The symbols are read one after the other, so the values are not from one PLC cycle.
@@ -61,6 +61,8 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 | `--type` | Type of the value there, such as `INT` or `STRING(80)` |
 | `-l`, `--length` | Bytes to read at most, instead of `--type`; shown in hex |
 
+A read by index group and offset is not always without effect: a device can define index groups where reading does something, such as clearing a buffer. The maker of the device documents them. Reading a symbol by name has no such effect.
+
 ## write
 
 `adsctl write name value --yes` reads the type of the symbol, converts the value and writes it.
@@ -70,7 +72,8 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 | `BOOL` | `true`, `1`, `on`, `false`, `0`, `off` |
 | Integers | Decimal or `0x`; it has to fit the type |
 | `REAL`, `LREAL` | Decimal, such as `21.5` or `1e-3`. `REAL` takes the nearest value it has |
-| `STRING(n)` | The text itself, at most n characters of Windows-1252 |
+| `STRING(n)` | The text itself, at most n characters of Latin-1 (ISO 8859-1). The euro sign is not among them |
+| `WSTRING(n)` | The text itself, at most n UTF-16 code units |
 | Any type | With `--hex`: the bytes of the symbol, all of them, little-endian |
 
 `adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes` writes by address, with `--type` or `--hex`. **Nothing checks that such a value fits the variable that is there**: a wrong offset or type overwrites something else. Use the name when there is one.
@@ -90,12 +93,13 @@ A value that does not fit is refused before anything is written.
 | `--cyclic` | off | A sample every cycle, not only when the value changed |
 | `--count` | no limit | End after this many samples, of all symbols together |
 | `--duration` | no limit | End after this time |
+| `--fail-on-overflow` | off | End with exit code 7 at the first lost sample, for when every sample matters. Samples that were still waiting are not printed |
 
 - The time is that of the device. A change that comes and goes within a cycle is not seen.
 - When adsctl cannot keep up, the oldest samples of a symbol are dropped and its next line ends with `[n lost]`.
 - With `--count`, ending before that many samples is an error: 5 after `--duration`, 130 after Ctrl-C. Without it, both are a normal end.
 - A lost connection ends the command with exit code 4. It does not reconnect.
-- At the end, a line on stderr counts the samples printed, the samples lost by adsctl, the malformed frames, and the frames accepted because of `--compat`. With `--format json` it is a `summary` record on stdout. A device can also leave out samples of its own; ADS does not report those.
+- At the end, a line on stderr counts the samples printed, the samples lost by adsctl, the malformed frames, and the frames accepted because of `--compat`; a warning names each symbol with losses, also when no sample followed them. With `--format json` it is a `summary` record on stdout. A device can also leave out samples of its own; ADS does not report those.
 
 ## serve
 

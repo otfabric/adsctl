@@ -28,10 +28,10 @@ A command that ends by itself writes one document:
 |---|---|
 | `info` | `target`, `name`, `version`, the keys of `state`, `router`, `source` (the AMS address of adsctl) and `responseTimeMs` |
 | `state` | `adsState`, `adsStateName`, `deviceState` |
-| `control` | The same: the state that was asked for |
+| `control` | `requestedAdsState`, `requestedAdsStateName`, `requestedDeviceState`, `outcome`: what was asked for, not what `state` would read |
 | `symbols` | `symbols`: a list of `name`, `type`, `size`, `indexGroup`, `indexOffset`, `readOnly`, `persistent`, `flags` (all of them, as a number), `comment` |
 | `read` | `symbols`: a list of [values](#values), in the order of the arguments. One that the device refused has `name` and `error` instead. Read by index group and offset, it is one value with `indexGroup` and `indexOffset` |
-| `write` | The [value](#values) that was written; by index group and offset, with `indexGroup` and `indexOffset` |
+| `write` | The [value](#values) that was written, and `outcome`; by index group and offset, with `indexGroup` and `indexOffset` |
 
 ## Values
 
@@ -63,6 +63,7 @@ The last record has the `type` `summary`, also when the command failed after it 
 | `lost` | Samples adsctl received and dropped |
 | `malformed` | Frames that were not valid ADS |
 | `compatibility` | Frames accepted because of `--compat` |
+| `subscriptions` | For each symbol that was subscribed: `name`, `samples`, `lost`, and `error` when the subscription ended by itself. `lost` also counts losses after the last sample |
 
 ### serve
 
@@ -75,7 +76,7 @@ An `event` is `ConnectionAccepted`, `ConnectionRefused`, `ConnectionClosed`, `Ch
 
 ## Errors
 
-A failure writes one document to stdout and nothing to stderr. In a stream it is the last line.
+A failure writes one document to stdout. When stdout itself fails, it goes to stderr on one line. In a stream it is the last line.
 
 ```json
 {
@@ -84,14 +85,13 @@ A failure writes one document to stdout and nothing to stderr. In a stream it is
     "kind": "protocol",
     "code": "symbol_not_found",
     "message": "symbol \"Main.nope\": read-write 127.0.0.1.1.1:851: ads: symbol not found (0x710)",
-    "outcome": "refused",
     "adsError": 1808,
     "hint": "adsctl symbols with a part of the name finds it; a program that is not loaded has no symbols"
   }
 }
 ```
 
-`kind`, `code` and `outcome` are in [exitcodes.md](exitcodes.md). `outcome` is there when a request failed, `adsError` when the device answered with an error, and `hint`, a text for people, when adsctl knows the usual cause. The texts of `message` and `hint` can change.
+`kind`, `code` and `outcome` are in [exitcodes.md](exitcodes.md). `outcome` is there for `write` and `control`, `adsError` when the device answered with an error, and `hint`, a text for people, when adsctl knows the usual cause. The texts of `message` and `hint` can change.
 
 ## version
 

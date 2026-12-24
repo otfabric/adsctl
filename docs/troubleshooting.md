@@ -24,7 +24,7 @@ An AMS router keeps one connection for an IP address. Two adsctl commands at the
 
 ## watch loses samples
 
-`[3 lost]` on a line, and the count at the end, are samples adsctl received and had to drop, because the output was slower than the device. Write to a file instead of a terminal, or use a longer `--cycle`.
+`[3 lost]` on a line, and the count at the end, are samples adsctl received and had to drop, because the output was slower than the device. Write to a file instead of a terminal, or use a longer `--cycle`. With `--fail-on-overflow` a loss is an error.
 
 ## Did my write happen?
 

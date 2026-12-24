@@ -12,13 +12,13 @@ The first release, on go-ads v0.1.0.
 
 - `info`, `state` and `symbols` to look at a device and at how it is reached.
 - `read` and `write` for variables, by name or by index group and offset, as typed values or bytes.
-- `watch` for variables as they change, with a count of the samples lost.
+- `watch` for variables as they change, with a count of the samples lost, and `--fail-on-overflow`.
 - Errors with a hint about the usual cause: no connection, a missing route, a wrong NetID, port or name.
 - `control` to ask a device for another state.
 - `serve`, a simulated device.
 - Text and JSON output, and the exit codes of the OT Fabric command-line tools.
 
-Commands that can change a device need `--yes`. An error says whether a failed request may have been carried out.
+Commands that can change a device need `--yes`. Every error of a change says whether it was not sent, refused, accepted or possibly made.
 
 ### Limitations
 
