@@ -543,11 +543,14 @@ read, it writes nothing either way.`,
 								return err
 							}
 							// Again, together with the table: the first handle and
-							// type may be from an older program.
+							// type may be from an older program. An error of the
+							// release can say so, and stops the write.
+							if err := h.Close(ctx); err != nil {
+								return fmt.Errorf("symbol %q: release the first handle: %w", args[0], err)
+							}
 							if bound, err = d.OpenTyped(ctx, table.types, args[0]); err != nil {
 								return unsupported(err)
 							}
-							a.release(ctx, h)
 							h = bound.Raw()
 						}
 					}

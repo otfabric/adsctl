@@ -5,6 +5,7 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -313,6 +314,65 @@ func TestNoRevisionIsNotZero(t *testing.T) {
 			state, _ := s.Value("Main.state")
 			if code != errs.ExitProtocol || x[0] != 1 || state[0] != 1 || !strings.Contains(out, "stale_types") || !strings.Contains(out, "not_sent") {
 				t.Errorf("%s, %v: exit %d, %v %v: %s%s", name, again, code, x, state, out, errOut)
+			}
+		}
+	}
+}
+
+// adsctl opens a symbol to see its type, reads the type table, releases that
+// handle and opens the symbol again. When the device refuses the release, or does
+// not answer it, nothing is written. After the write, it changes nothing.
+func TestPreliminaryRelease(t *testing.T) {
+	const release, sumReadWrite = adscodec.GroupReleaseHandle, adscodec.GroupSumReadWrite
+	commands := map[string]struct {
+		args  []string
+		last  int // which release is the one after the write
+		setup func([]byte) []byte
+	}{
+		"write":                 {[]string{"write", "Main.state", "Set"}, 14, nil},
+		"sum write":             {[]string{"sum", "write", "Main.x=5", "Main.state=Set"}, 10, nil},
+		"sum write, one by one": {[]string{"sum", "write", "Main.x=5", "Main.state=Set"}, 11, swap(sumReadWrite, r702)},
+	}
+	for name, c := range commands {
+		// Each look releases two variables: one look comes first, and two are around
+		// the type table. Then comes the first handle, or all of a sum command.
+		for _, at := range []int{7, c.last} {
+			for _, code := range []uint32{r701, r702, r704, r711, 0} {
+				for _, strict := range []bool{false, true} {
+					if code == 0 && strict {
+						continue // it takes a second
+					}
+					s, address := counting(t)
+					refused := swap(release, code)
+					if code == 0 {
+						refused = drop(release)
+					}
+					refused = from(at, once(refused, release), release)
+					p := newTap(t, address, func(b []byte) []byte {
+						if c.setup != nil {
+							b = c.setup(b)
+						}
+						return refused(b)
+					})
+					args := append([]string{}, c.args...)
+					if strict {
+						args = append(args, require)
+					}
+					exit, out, errOut := run(t, append(args, "--yes", "--format=json", "--timeout", "1s", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+					x, _ := s.Value("Main.x")
+					state, _ := s.Value("Main.state")
+					what := fmt.Sprintf("%s, release %d, 0x%x, strict %v: exit %d, %v %v: %s%s", name, at, 0x700+code-refuse, strict, exit, x, state, out, errOut)
+					if at == c.last {
+						if exit != 0 || state[0] != 3 || !strings.Contains(out, `"accepted"`) {
+							t.Error("accepted, and then " + what)
+						}
+						continue
+					}
+					ads := fmt.Sprintf(`"adsError": %d`, 0x700+code-refuse)
+					if exit == 0 || x[0] != 1 || state[0] != 1 || !strings.Contains(out, "not_sent") || code != 0 && !strings.Contains(out, ads) || p.count(release) > at+2 {
+						t.Error(what)
+					}
+				}
 			}
 		}
 	}

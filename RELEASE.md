@@ -4,8 +4,6 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.6.0
 
-**Status:** draft
-
 **Previous release:** v0.5.0
 
 On go-ads v0.7.0. There is nothing to migrate.
@@ -14,6 +12,10 @@ On go-ads v0.7.0. There is nothing to migrate.
 
 - **`write` opens a structure, an array or an enumeration together with its types** (`OpenTyped` of go-ads), and converts the value for the symbol it opened that way. adsctl compares the revision of the PLC program before and after opening, and right before the write. This is still best effort, and no transaction.
 - `write` sends up to 49 small requests to look for a change when it reads the type table. Before, it was up to 33.
+
+### Fixed
+
+- **`write` and `sum write` could write after the device had said that the program changed.** For a structure, an array or an enumeration, adsctl opens the symbols, reads the type table, releases the handles and opens the symbols again. When the device refused that release, for example with 0x711, symbol version invalid, adsctl only logged it, also with `--require-online-change-detection`. It now writes nothing after any error of that release: the outcome is `not_sent`, with the ADS error. An error when a handle is released after the write still does not change the outcome.
 
 ---
 
