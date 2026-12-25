@@ -5,6 +5,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/client"
@@ -55,7 +56,11 @@ func (w *sumWriter) open(ctx context.Context, load func(context.Context, string)
 	if err := w.guard.same(w.table.types.Revision()); err != nil {
 		return err
 	}
-	w.release(ctx)
+	// An error of the release can say that the program changed: it stops the
+	// write.
+	if err := w.close(ctx); err != nil {
+		return fmt.Errorf("release the first handles: %w", err)
+	}
 	return w.openOnce(ctx)
 }
 
@@ -99,27 +104,35 @@ func (w *sumWriter) openOnce(ctx context.Context) error {
 }
 
 // release closes the handles, also when ctx has ended. What the device does not
-// release then, it does at the end of the connection.
+// release then, it does at the end of the connection. An error does not change
+// the result of the command.
 func (w *sumWriter) release(ctx context.Context) {
-	ctx, handles := context.WithoutCancel(ctx), w.handles
+	if err := w.close(context.WithoutCancel(ctx)); err != nil {
+		w.table.a.logger.Info("symbol handles not released", "error", err)
+	}
+}
+
+// close closes the handles, and returns the first error.
+func (w *sumWriter) close(ctx context.Context) (failed error) {
+	handles := w.handles
 	w.handles = nil
-	var failed error
 	if !w.single {
 		results, err := w.table.d.SumClose(ctx, handles)
 		for _, r := range results {
-			err = errors.Join(err, r.Err())
-		}
-		failed = err
-	} else {
-		for _, h := range handles {
-			err := h.Close(ctx)
-			failed = errors.Join(failed, err)
-			if err != nil && errs.Changed(err).Outcome != errs.Refused {
-				break // no answer to this one, so do not wait for each of the others
+			if err == nil {
+				err = r.Err()
 			}
 		}
+		return err
 	}
-	if failed != nil {
-		w.table.a.logger.Info("symbol handles not released", "error", failed)
+	for _, h := range handles {
+		err := h.Close(ctx)
+		if failed == nil {
+			failed = err
+		}
+		if err != nil && errs.Changed(err).Outcome != errs.Refused {
+			break // no answer to this one, so do not wait for each of the others
+		}
 	}
+	return failed
 }

@@ -75,11 +75,19 @@ func parseText(types *adscodec.Types, typ, s string) (v any, b []byte, err error
 	b, err = types.Encode(typ, v)
 	switch {
 	case errors.Is(err, adscodec.ErrUnsupportedType):
-		return nil, nil, errs.New(errs.Unsupported, "unsupported_type", "%w: write its members one by one, or give the bytes with --hex", err)
+		return nil, nil, unsupported(err)
 	case errors.Is(err, adscodec.ErrValue):
 		return nil, nil, errs.Invalid("value %q for %s: %w", s, typ, err)
 	}
 	return v, b, err
+}
+
+// unsupported adds what to do to an error about a type that cannot be written.
+func unsupported(err error) error {
+	if !errors.Is(err, adscodec.ErrUnsupportedType) {
+		return err
+	}
+	return errs.New(errs.Unsupported, "unsupported_type", "%w: write its members one by one, or give the bytes with --hex", err)
 }
 
 func textValue(types *adscodec.Types, typ, s string) (any, error) {

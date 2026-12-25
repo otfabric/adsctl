@@ -531,14 +531,32 @@ read, it writes nothing either way.`,
 					if err != nil {
 						return err
 					}
-					defer a.release(context.WithoutCancel(ctx), h)
-					s := h.Symbol()
+					defer func() { a.release(context.WithoutCancel(ctx), h) }()
 					table := &typeTable{a: a, d: d}
-					var typed any
+					var bound *client.TypedHandle // for a type that needs the table
 					if !asHex {
-						if err := table.loadToWrite(ctx, s.Type); err != nil {
+						if err := table.loadToWrite(ctx, h.Symbol().Type); err != nil {
 							return err
 						}
+						if table.types != nil {
+							if err := g.same(table.types.Revision()); err != nil {
+								return err
+							}
+							// Again, together with the table: the first handle and
+							// type may be from an older program. An error of the
+							// release can say so, and stops the write.
+							if err := h.Close(ctx); err != nil {
+								return fmt.Errorf("symbol %q: release the first handle: %w", args[0], err)
+							}
+							if bound, err = d.OpenTyped(ctx, table.types, args[0]); err != nil {
+								return unsupported(err)
+							}
+							h = bound.Raw()
+						}
+					}
+					s := h.Symbol()
+					var typed any
+					if !asHex {
 						if typed, data, err = parseText(table.codec, s.Type, text); err != nil {
 							return err
 						}
@@ -546,21 +564,15 @@ read, it writes nothing either way.`,
 					if uint64(len(data)) != uint64(s.Size) {
 						return errs.Invalid("%s has %d bytes, the value has %d", s.Name, s.Size, len(data))
 					}
-					if table.types == nil {
-						err = g.check(ctx)
-					} else {
-						err = g.same(table.types.Revision())
-					}
-					if err != nil {
-						return err
-					}
-					*sent = true
-					if table.types == nil {
+					if bound == nil {
+						if err := g.check(ctx); err != nil {
+							return err
+						}
+						*sent = true
 						err = h.Write(ctx, data)
 					} else {
-						// It opens the symbol again, after the table was read, and
-						// checks that the program is still the same.
-						err = d.WriteTyped(ctx, table.types, args[0], typed)
+						*sent = true
+						err = bound.Write(ctx, typed) // it checks the revision first
 					}
 					if err != nil {
 						return errs.Changed(fmt.Errorf("symbol %q: %w", s.Name, err))
