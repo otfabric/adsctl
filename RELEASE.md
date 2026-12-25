@@ -2,6 +2,20 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.3.1
+
+**Previous release:** v0.3.0
+
+A security fix, on go-ads v0.3.1. Update if you use v0.3.0. Nothing else changed.
+
+### Security
+
+- **A device could keep adsctl busy for minutes.** v0.3.0 worked through the names of types and enumerations again for every value it converted, and a device chooses how long and how many they are. `read`, `sum read` and `watch` of an array then went on after `--timeout`, and after the first Ctrl-C. Now the names are examined once. The advisory is [GHSA-p2qr-66gp-386x](https://github.com/otfabric/go-ads/security/advisories/GHSA-p2qr-66gp-386x).
+
+Versions before v0.3.0 are not affected: they do not read the types of a device.
+
+---
+
 ## v0.3.0
 
 **Previous release:** v0.2.0
