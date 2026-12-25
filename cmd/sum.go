@@ -474,7 +474,7 @@ func (w *sumWriter) done(results []adscodec.SumResult, err error) error {
 func (i *sumItem) fit(types *adscodec.Types, asHex bool) error {
 	if !asHex {
 		var err error
-		if i.data, err = encodeText(types, i.symbol.Type, i.value); err != nil {
+		if _, i.data, err = symbolText(types, i.symbol, i.value); err != nil {
 			e := *errs.Classify(err)
 			e.Message = i.symbol.Name + ": " + e.Message
 			return &e

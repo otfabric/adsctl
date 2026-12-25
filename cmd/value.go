@@ -59,20 +59,28 @@ func parseAddr(flag, s string, port uint16) (ams.Addr, error) {
 // maxZero bounds the bytes that encodeText makes to see what a type holds.
 const maxZero = 16 << 20
 
-// encodeText converts the text of a value to the bytes of a type.
+// encodeText converts the text of a value to the bytes of a type, for a place
+// that has no symbol. For a symbol, use symbolText.
 func encodeText(types *adscodec.Types, typ, s string) ([]byte, error) {
-	_, b, err := parseText(types, typ, s)
+	_, b, err := parseText(types, typ, s, types.Encode)
 	return b, err
+}
+
+// symbolText converts the text of a value for a symbol of a device. Every write
+// to a name goes through it: it refuses an address, also when only the flags of
+// the symbol tell.
+func symbolText(types *adscodec.Types, symbol adscodec.Symbol, s string) (v any, b []byte, err error) {
+	return parseText(types, symbol.Type, s, func(_ string, v any) ([]byte, error) { return types.EncodeSymbol(symbol, v) })
 }
 
 // parseText converts the text of a value for a type: JSON for a structure or an
 // array, a name or a number for an enumeration. types can be nil: it is needed
 // for types that are not elementary.
-func parseText(types *adscodec.Types, typ, s string) (v any, b []byte, err error) {
+func parseText(types *adscodec.Types, typ, s string, encode func(string, any) ([]byte, error)) (v any, b []byte, err error) {
 	if v, err = textValue(types, typ, s); err != nil {
 		return nil, nil, err
 	}
-	b, err = types.Encode(typ, v)
+	b, err = encode(typ, v)
 	switch {
 	case errors.Is(err, adscodec.ErrUnsupportedType):
 		return nil, nil, unsupported(err)

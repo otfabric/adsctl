@@ -100,6 +100,7 @@ For a structure or an array:
 - **All of it is written.** If you read a structure, change a member and write it back, you also write the other members, which the PLC may have changed in between. To change one member, write that: `adsctl write Main.motor.speed 21.5 --yes`.
 - A missing, unknown or repeated member is an error, and so is a missing element.
 - adsctl refuses pointers, references, unions, function blocks, and structures with bytes that no member explains: writing those could damage the running program. Write the members one by one.
+- **A symbol that the device flags as an address is refused as well**, by `write` and `sum write`, also when its type is only `ULINT`: `unsupported_type`, exit code 8, and nothing is sent. `--hex` still writes its bytes.
 - **For a name, adsctl looks for a change of the PLC program**: see [below](#online-changes).
 - `--type` takes elementary types and strings only. By index group and offset, give a structure as bytes with `--hex`.
 
