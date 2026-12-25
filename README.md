@@ -3,6 +3,9 @@
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8?style=flat&logo=go)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI Status](https://github.com/otfabric/adsctl/actions/workflows/ci.yml/badge.svg)](https://github.com/otfabric/adsctl/actions/workflows/ci.yml)
+[![Interop](https://github.com/otfabric/adsctl/actions/workflows/interop.yml/badge.svg)](https://github.com/otfabric/adsctl/actions/workflows/interop.yml)
+[![Code Coverage](https://codecov.io/gh/otfabric/adsctl/graph/badge.svg)](https://codecov.io/gh/otfabric/adsctl)
+[![Latest Release](https://img.shields.io/github/v/release/otfabric/adsctl?label=release)](https://github.com/otfabric/adsctl/releases)
 
 A command-line tool for ADS, the protocol of Beckhoff TwinCAT devices: read the state and the symbols of a device, read, write and watch variables, find devices, manage their routes, and simulate a device. Built on [go-ads](https://github.com/otfabric/go-ads); pure Go, one static binary, no TwinCAT installation needed.
 
