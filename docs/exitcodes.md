@@ -32,10 +32,11 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `symbol_not_found` | `protocol` | ADS error 0x710 |
 | `ads_error` | `protocol` | Any other ADS error; `adsError` has its number |
 | `invalid_answer` | `protocol` | |
-| `stale_types` | `protocol` | The symbol version of the device changed after adsctl read its type table, or while it looked up addresses. An online change does not cause this |
+| `stale_types` | `protocol` | The PLC program changed after adsctl looked up the symbols or read the type table. Nothing was written. Not every device tells about an [online change](commands.md#online-changes) |
 | `unsupported` | `unsupported` | ADS error 0x701 |
 | `unsupported_type` | `unsupported` | |
 | `no_handles` | `unsupported` | `sum write`: the device has no handles for symbols (ADS error 0x701 or 0x702). Nothing was written |
+| `no_online_change_detection` | `unsupported` | `--require-online-change-detection`: the device does not tell about online changes. Nothing was written |
 | `limit` | `unsupported` | Larger or deeper than go-ads allows |
 | `overflow` | `partial` | `watch --fail-on-overflow` lost a sample |
 | `access_denied` | `permission` | ADS error 0x723 |

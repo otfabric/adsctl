@@ -29,6 +29,7 @@ const (
 	r701, r702, r704, r711 = refuse + 1, refuse + 2, refuse + 4, refuse + 0x11
 	otherVersion           = 0x200 // reads as a symbol version that is not the real one
 	noVersion              = 0x201 // reads as no bytes
+	zeroVersion            = 0x202 // reads as symbol version 0
 )
 
 func refusing(t *testing.T) (*server.Server, string) {
@@ -40,7 +41,7 @@ func refusing(t *testing.T) (*server.Server, string) {
 		no := func(context.Context, server.Request) ([]byte, error) { return nil, code }
 		err = errors.Join(err, s.HandleChange(n, no), s.HandleRead(n, no))
 	}
-	for group, b := range map[uint32][]byte{otherVersion: {200}, noVersion: {}} {
+	for group, b := range map[uint32][]byte{otherVersion: {200}, noVersion: {}, zeroVersion: {0}} {
 		err = errors.Join(err, s.HandleRead(group, func(context.Context, server.Request) ([]byte, error) { return b, nil }))
 	}
 	if err != nil {
@@ -58,6 +59,13 @@ type tap struct {
 }
 
 func newTap(t *testing.T, to string, edit func([]byte) []byte) *tap {
+	t.Helper()
+	return newProgramTap(t, to, edit, nil)
+}
+
+// newProgramTap has another edit for requests for the variables about the
+// program: edit does not get those.
+func newProgramTap(t *testing.T, to string, edit, program func([]byte) []byte) *tap {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -90,8 +98,12 @@ func newTap(t *testing.T, to string, edit func([]byte) []byte) *tap {
 			p.mu.Lock()
 			p.sent = append(p.sent, bytes.Clone(b))
 			p.mu.Unlock()
-			if edit != nil {
-				b = edit(b)
+			change := edit
+			if bytes.Contains(b, []byte("TwinCAT_SystemInfoVarList")) {
+				change = program
+			}
+			if change != nil {
+				b = change(b)
 			}
 			if _, err := device.Write(b); err != nil {
 				return
@@ -198,8 +210,9 @@ func TestSumWriteByHandle(t *testing.T) {
 		{"addresses, no symbol version", with(plain, flag), all(swap(open, r702), swap(version, r701)), 0, []string{`"access": "address"`}, 0, 0, 2, 6},
 		{"addresses, the symbol version may not be read", with(plain, flag), all(swap(open, r702), swap(version, r704)), 6, []string{"not_sent", `"adsError": 1796`}, 0, 0, 0, 1},
 		{"addresses, a wrong symbol version", with(plain, flag), all(swap(open, r702), swap(version, noVersion)), 6, []string{"not_sent", "invalid_answer"}, 0, 0, 0, 1},
-		{"addresses, another program", with(plain, flag), all(swap(open, r702), once(swap(version, otherVersion), version)), 6, []string{"not_sent", "stale_types"}, 0, 0, 0, 1},
-		{"addresses, no symbol version any more", with(plain, flag), all(swap(open, r702), from(2, swap(version, r701), version)), 6, []string{"not_sent", "stale_types", `"access": "address"`}, 0, 0, 0, 1},
+		{"addresses, another program", with(plain, flag), all(swap(open, r702), from(4, swap(version, otherVersion), version)), 6, []string{"not_sent", "stale_types"}, 0, 0, 0, 1},
+		{"addresses, another program meanwhile", with(plain, flag), all(swap(open, r702), from(4, once(swap(version, otherVersion), version), version)), 6, []string{"not_sent", "stale_types", `"access": "address"`}, 0, 0, 0, 1},
+		{"addresses, no symbol version any more", with(plain, flag), all(swap(open, r702), from(4, swap(version, r701), version)), 8, []string{"not_sent", "cannot tell whether", `"access": "address"`}, 0, 0, 0, 1},
 		{"addresses, a symbol version after all", with(plain, flag), all(swap(open, r702), once(swap(version, r701), version)), 6, []string{"not_sent", "stale_types"}, 0, 0, 0, 1},
 		{"addresses, no answer", with(plain, flag), all(swap(open, r702), drop(sumWrite, symbols)), 5, []string{`"outcome": "unknown"`, `"access": "address"`}, 0, 0, 2, 1},
 
@@ -368,8 +381,8 @@ func TestHandleBeforeEntry(t *testing.T) {
 		handle, entry := -1, -1
 		p.mu.Lock()
 		for n, b := range p.sent {
-			if bytes.Contains(b, le(adscodec.GroupSumReadWrite)) {
-				continue // refused
+			if bytes.Contains(b, le(adscodec.GroupSumReadWrite)) || bytes.Contains(b, []byte("TwinCAT_SystemInfoVarList")) {
+				continue // refused, or not about Main.x
 			}
 			if bytes.Contains(b, le(adscodec.GroupHandleByName)) {
 				handle = n

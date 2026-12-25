@@ -5,7 +5,6 @@ package cmd
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/client"
@@ -52,6 +51,9 @@ func (w *sumWriter) open(ctx context.Context, load func(context.Context, string)
 	}
 	if w.table.types == had {
 		return nil
+	}
+	if err := w.guard.same(w.table.types.Revision()); err != nil {
+		return err
 	}
 	w.release(ctx)
 	return w.openOnce(ctx)
@@ -120,19 +122,4 @@ func (w *sumWriter) release(ctx context.Context) {
 	if failed != nil {
 		w.table.a.logger.Info("symbol handles not released", "error", failed)
 	}
-}
-
-// symbolVersion returns the symbol version of a device, or false when it has
-// none.
-func symbolVersion(ctx context.Context, d *client.Device) (version byte, ok bool, err error) {
-	b, err := d.Read(ctx, adscodec.GroupSymbolVersion, 0, 1)
-	switch {
-	case lacks(err):
-		return 0, false, nil
-	case err != nil:
-		return 0, false, fmt.Errorf("symbol version: %w", err)
-	case len(b) != 1:
-		return 0, false, fmt.Errorf("symbol version: %w: %d bytes, want 1", client.ErrInvalidAnswer, len(b))
-	}
-	return b[0], true, nil
 }

@@ -100,8 +100,35 @@ For a structure or an array:
 - **All of it is written.** If you read a structure, change a member and write it back, you also write the other members, which the PLC may have changed in between. To change one member, write that: `adsctl write Main.motor.speed 21.5 --yes`.
 - A missing, unknown or repeated member is an error, and so is a missing element.
 - adsctl refuses pointers, references, unions, function blocks, and structures with bytes that no member explains: writing those could damage the running program. Write the members one by one.
-- Just before it writes a structure, an array or an enumeration, adsctl compares the symbol version of the device with that of the type table. If they differ, it writes nothing: the outcome is `not_sent`. **An online change does not change that version, so adsctl does not notice it.** Do not write structures while someone changes the program ([LIMITATIONS.md](../LIMITATIONS.md)).
+- **For a name, adsctl looks for a change of the PLC program**: see [below](#online-changes).
 - `--type` takes elementary types and strings only. By index group and offset, give a structure as bytes with `--hex`.
+
+### Online changes
+
+`write` and `sum write` ask for the revision of the PLC program before they open the symbols of a command, and once more right before they write. The revision is the symbol version of the device and, with TwinCAT 3, its count of online changes and the time the program was compiled. When it changed, nothing is written: `stale_types`, exit code 6, outcome `not_sent`.
+
+**This is best effort, and no transaction.** It does not protect against every online change:
+
+- A change after the second look and before the device carries out the write is not noticed. The look itself is a series of requests, not a snapshot.
+- A device without the counter, such as TwinCAT 2, does not tell about online changes. adsctl then warns on stderr and writes all the same, and the result has `"onlineChangeDetection": false`.
+- By index group and offset nothing is checked, because no name tells which variable is meant.
+
+| Flag | Meaning |
+|---|---|
+| `--require-online-change-detection` | Write nothing when the device does not tell about online changes: `no_online_change_detection`, exit code 8. For names only |
+
+| The device | Default | With the flag |
+|---|---|---|
+| Has the counter, and the program did not change | Writes | Writes |
+| Shows that the program changed | Refuses | Refuses |
+| Does not have the counter | Warns and writes | Refuses |
+| Does not have a symbol version: it answers the first request for it with ADS error 0x701 or 0x702 | Warns and writes | Refuses |
+| Does not permit access to its revision (ADS error 0x704) | Refuses | Refuses |
+| Gives any other error, an invalid answer or none, at any point of a look | Refuses | Refuses |
+
+The first revision counts for the whole command: the one of the type table is compared with it too, and so is the last one when `--allow-unverified-addresses` leads to addresses. A structure, an array or an enumeration needs the type table, which cannot be read from a device without a symbol version.
+
+The two looks cost up to 17 small requests. A command that reads the type table looks twice more, up to 33 in all.
 
 ## watch
 
@@ -119,7 +146,7 @@ For a structure or an array:
 - The time is that of the device. A change that comes and goes within a cycle is not seen.
 - When adsctl cannot keep up, the oldest samples of a symbol are dropped and its next line ends with `[n lost]`.
 - With `--count`, ending before that many samples is an error: 5 after `--duration`, 130 after Ctrl-C. Without it, both are a normal end.
-- Structures, arrays and enumerations are printed as [`read`](#read) does. Such a sample makes adsctl ask the device, once a second at most, for its symbol version. When it changed, the command ends with exit code 6 (`stale_types`). In the second before that, and after an online change, which does not change the version, a value can be under the name of another member.
+- Structures, arrays and enumerations are printed as [`read`](#read) does. Such a sample makes adsctl ask the device, once a second at most, for the [revision of the program](#online-changes). When it changed, the command ends with exit code 6 (`stale_types`). In the second before that, a value can be under the name of another member, and for as long as you watch when the device does not count online changes.
 - A lost connection ends the command with exit code 4. It does not reconnect.
 - At the end, a line on stderr counts the samples printed, the samples lost by adsctl, the malformed frames, and the frames accepted because of `--compat`; a warning names each symbol with losses, also when no sample followed them. With `--format json` it is a `summary` record on stdout. A device can also leave out samples of its own; ADS does not report those.
 
@@ -133,7 +160,7 @@ For a structure or an array:
 | `0x4020:8:REAL` | `<group>:<offset>:<type>` |
 | `0x4020:8:4` | `<group>:<offset>:<length>`: bytes, in hex |
 
-- adsctl looks up each name first, with a request of its own, and twice when one of them needs the type table. When the symbol version of the device changed meanwhile, the command ends with an error. An online change does not change that version.
+- adsctl looks up each name first, with a request of its own, and twice when one of them needs the type table. When one of them needs the type table and the [revision of the program](#online-changes) changed meanwhile, the command ends with an error.
 - Every item is printed, also when it failed. The exit code is 7 when any failed, and when all did.
 - A device can have no sum commands: exit code 8. Some devices answer for all items with the error of one: `adsctl read` shows which.
 - A sum command has at most 500 items.
@@ -146,15 +173,15 @@ For a structure or an array:
 | Flag | Meaning |
 |---|---|
 | `--allow-unverified-addresses` | When the device has no handles, write names to the addresses of their symbols |
-
+| `--require-online-change-detection` | Write nothing when the device does not tell about [online changes](#online-changes). For names only |
 
 - **It is not atomic.** The device writes what it can, and an item that fails does not undo the others.
 - **Every item has an outcome**: `accepted`, `refused` or `unknown` ([exitcodes.md](exitcodes.md#did-the-write-happen)). The last line counts them. The exit code is 7 when any item was not accepted.
 - **An error of the whole request is about every item.** After a timeout the outcome is `unknown`: the device may have written all of them, some or none. Read them before you repeat it.
 - adsctl gets a handle for every name and converts all values first. When one is wrong, nothing is written.
 - **Names are written by handle**, with the values of elementary types, structures and `--hex` alike. A device can refuse a handle that became invalid when the PLC program changed (ADS error 0x711): that item is `refused`, and the others are written all the same. Run the command again for that item; adsctl does not repeat it.
-- **A handle does not protect the layout of a structure.** An online change can move its members, and does not change the symbol version. When one of the names is a structure, an array or an enumeration, adsctl reads the type table, opens every symbol again, and writes nothing when the symbol version is not the same just before the write. That does not notice an online change: do not write structures while someone changes the program.
-- **A device without handles is an error**, `no_handles` with exit code 8, and nothing is written. It counts as such only when it refuses the handle of every symbol with ADS error 0x701 or 0x702, and gave none before. With `--allow-unverified-addresses` adsctl then warns and writes to the addresses it looks up. An address can belong to another variable after a change of the program, so use the flag only while nobody changes it. adsctl compares the symbol version before the lookup and before the write, and writes nothing when it changed, or when the device gave one only once. An online change does not change that version.
+- **A handle does not protect the layout of a structure.** An online change can move its members. So adsctl looks for a change of the program before it opens the symbols and right before it writes, for every name, and writes nothing when it finds one. That is [best effort](#online-changes): do not write structures while someone changes the program.
+- **A device without handles is an error**, `no_handles` with exit code 8, and nothing is written. It counts as such only when it refuses the handle of every symbol with ADS error 0x701 or 0x702, and gave none before. With `--allow-unverified-addresses` adsctl then warns and writes to the addresses it looks up. An address can belong to another variable after a change of the program, so use the flag only while nobody changes it. adsctl compares the symbol version before the lookup and before the write, and writes nothing when it changed, or when the device gave one only once. A device without handles has no counter that adsctl can read, so it does not tell about online changes, and with `--require-online-change-detection` nothing is written.
 - The flag changes nothing else. adsctl does not go over to addresses when access is not permitted (0x704), when a handle became invalid, after a timeout, or once it has sent the write.
 - `access` in the JSON output is `handle` or `address`: how the values were written, or were to be written when an error came after that was decided.
 - Nothing checks that a value written to `<group>:<offset>` fits the variable that is there.
@@ -291,6 +318,14 @@ adsctl sum write Main.a=6 Main.ro=4 --yes --format json | jq -r '.result.items[]
 ```sh
 adsctl sum write Main.a=6 Main.b=8 --yes --allow-unverified-addresses --format json | jq -r .result.access      # handle or address
 ```
+
+### Write only when an online change would be noticed
+
+```sh
+adsctl write Main.setpoint 21.5 --yes --require-online-change-detection      # exit 8 when the device has no counter
+```
+
+This narrows the time in which a change goes unnoticed. It does not close it.
 
 ### Is the PLC running?
 

@@ -47,6 +47,10 @@ An AMS router keeps one connection for an IP address. Two adsctl commands at the
 
 `[3 lost]` on a line, and the count at the end, are samples adsctl received and had to drop, because the output was slower than the device. Write to a file instead of a terminal, or use a longer `--cycle`. With `--fail-on-overflow` a loss is an error.
 
+## A warning that the device does not tell about online changes
+
+adsctl looks for a change of the PLC program before it writes to a name, with a counter that TwinCAT 3 has: `TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt`. The device does not have it. The value was written unless an error follows. Do not write while someone changes the program, or use [`--require-online-change-detection`](commands.md#online-changes) to write nothing then. A simulated device has the counter when you add it: `adsctl serve --symbol TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt:UDINT:rw`.
+
 ## Did my write happen?
 
 Look at `outcome` in the error: [exitcodes.md](exitcodes.md#did-the-write-happen).

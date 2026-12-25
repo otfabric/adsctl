@@ -185,9 +185,9 @@ func Classify(err error) *Error {
 		set(Partial, "overflow")
 	case errors.Is(err, client.ErrInvalidAnswer), errors.Is(err, discovery.ErrInvalidAnswer), errors.Is(err, adscodec.ErrMalformed):
 		set(Protocol, "invalid_answer")
-	case errors.Is(err, client.ErrStaleTypes):
+	case errors.Is(err, client.ErrStaleTypes), errors.Is(err, client.ErrProgramChanged):
 		set(Protocol, "stale_types")
-		e.Hint = "the symbols of the device changed while adsctl used its type table: run the command again"
+		e.Hint = "the symbols of the device changed while adsctl used them: run the command again"
 	case errors.Is(err, adscodec.ErrUnsupportedType):
 		set(Unsupported, "unsupported_type")
 	case errors.Is(err, client.ErrLimit), errors.Is(err, adscodec.ErrTypeLimit), errors.Is(err, discovery.ErrLimit):

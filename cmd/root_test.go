@@ -184,7 +184,7 @@ func TestUsage(t *testing.T) {
 }
 
 func TestOutputFails(t *testing.T) {
-	conn, _ := device(t, "--allow-control")
+	conn, _ := device(t, "--allow-control", "--symbol", counter+":UDINT") // so that write does not warn
 	for _, c := range []struct {
 		outcome string
 		args    []string

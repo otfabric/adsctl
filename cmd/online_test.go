@@ -50,8 +50,10 @@ func program(t *testing.T, value byte, before ...string) (*server.Server, string
 }
 
 // onlineChange is a device whose program changes from one server to the other,
-// right before it answers the nth request with an index group. The first two
-// for the symbol version come with the type table: one before it, one after it.
+// right before it answers the nth request with an index group. Each look at the
+// revision asks for the symbol version twice. A write looks before it opens the
+// symbols, after it asked for the symbol version once on its own; before and after
+// the type table; and before it writes. A read does not do the first.
 func onlineChange(t *testing.T, before, after string, group uint32, nth int32) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -108,12 +110,14 @@ func TestOnlineChange(t *testing.T) {
 		args []string
 	}{
 		{"sum write", 1, 0, "Main.state = Set (E_State): accepted", 3, []string{"sum", "write", "Main.x=5", "Main.state=Set", "--yes"}},
-		{"sum write, change before the last check", 3, errs.ExitProtocol, "outcome: not_sent", 2, []string{"sum", "write", "Main.x=5", "Main.state=Set", "--yes"}},
+		{"sum write, change before the type table", 4, errs.ExitProtocol, "outcome: not_sent", 2, []string{"sum", "write", "Main.x=5", "Main.state=Set", "--yes"}},
+		{"write, change before the type table", 4, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
+		{"sum write, change before the last check", 8, errs.ExitProtocol, "outcome: not_sent", 2, []string{"sum", "write", "Main.x=5", "Main.state=Set", "--yes"}},
 		{"sum read", 1, 0, "Main.x = 2 (INT)\nMain.state = New (E_State)\n", 2, []string{"sum", "read", "Main.x", "Main.state"}},
-		{"sum read, change before the last check", 3, errs.ExitProtocol, "the symbols of the device changed", 2, []string{"sum", "read", "Main.x", "Main.state"}},
+		{"sum read, change before the last check", 5, errs.ExitProtocol, "the symbols of the device changed", 2, []string{"sum", "read", "Main.x", "Main.state"}},
 		{"read", 1, 0, "Main.state = New (E_State)\n", 2, []string{"read", "Main.state"}},
 		{"write", 1, 0, "Main.state = Set (E_State)\n", 3, []string{"write", "Main.state", "Set", "--yes"}},
-		{"write, change before the last check", 3, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
+		{"write, change before the last check", 8, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
 		{"watch", 1, 0, "Main.state = New (E_State)\n", 2, []string{"watch", "Main.state", "--count", "1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
