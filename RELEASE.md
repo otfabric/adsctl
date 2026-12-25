@@ -4,8 +4,6 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.3.2
 
-**Status:** draft
-
 **Previous release:** v0.3.1
 
 A correction of the documentation and of two messages. What adsctl does is the same.
