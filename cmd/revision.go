@@ -3,8 +3,9 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
-	"errors"
+	"fmt"
 
 	"github.com/spf13/cobra"
 
@@ -16,17 +17,16 @@ import (
 )
 
 // guard compares the revision of the PLC program before adsctl looks up the
-// variables of a write with the one right before it writes. That finds a change
-// in between, if the device tells about it. It is best effort: a change after
-// the second look is not noticed.
+// variables of a write with every later one: that of the type table, and the one
+// right before the write. That finds a change in between, if the device tells
+// about it. It is best effort: a change after the last look is not noticed.
 type guard struct {
 	a       *app
 	d       *client.Device
 	require bool // --require-online-change-detection
 
-	revision client.Revision
-	known    bool // the device has a revision
-	warned   bool
+	revision client.Revision // the first one; nothing replaces it
+	known    bool            // the device has a revision
 }
 
 func requireFlag(cmd *cobra.Command, require *bool) {
@@ -41,29 +41,40 @@ func needsNames(require bool) error {
 	return errs.New(errs.Usage, "usage", "--require-online-change-detection needs the names of symbols: by index group and offset, nothing tells which variable is there")
 }
 
-// read asks for the revision. known is false when the device answers that it has
-// none. With handles, that includes access that is not permitted (0x704): the
-// device still protects the write as far as its handles do. Without them, only
-// a device that lacks the service counts.
-func (g *guard) read(ctx context.Context, handles bool) (r client.Revision, known bool, refused, err error) {
-	r, err = g.d.Revision(ctx)
-	if err == nil {
-		return r, true, nil, nil
+// supported asks for the symbol version alone, to tell a device that does not
+// have it from one whose revision could not be read. Only this answer says so:
+// 0x701 or 0x702 to a later request is an error in the middle of a look.
+func (g *guard) supported(ctx context.Context) (version []byte, refused, err error) {
+	version, err = g.d.Read(ctx, adscodec.GroupSymbolVersion, 0, 1)
+	if lacks(err) {
+		return nil, err, nil
 	}
-	code, _ := errors.AsType[adscodec.ReturnCode](err)
-	if lacks(err) || handles && code == adscodec.CodeInvalidAccess {
-		return r, false, err, nil
+	if err != nil {
+		return nil, nil, unknown(err)
 	}
-	return r, false, nil, err
+	return version, nil, nil
 }
 
-// start is called before the variables are looked up. It says when the device
-// does not tell about online changes, and with --require-online-change-detection
-// that is an error.
-func (g *guard) start(ctx context.Context, handles bool) error {
-	var refused, err error
-	if g.revision, g.known, refused, err = g.read(ctx, handles); err != nil {
+func unknown(err error) error {
+	return fmt.Errorf("cannot tell whether the PLC program changed: %w", err)
+}
+
+// start is called once, before the variables are looked up. It says when the
+// device does not tell about online changes, and with
+// --require-online-change-detection that is an error.
+func (g *guard) start(ctx context.Context) error {
+	version, refused, err := g.supported(ctx)
+	if err != nil {
 		return err
+	}
+	if refused == nil {
+		if g.revision, err = g.d.Revision(ctx); err != nil {
+			return unknown(err)
+		}
+		if !bytes.Equal(version, []byte{g.revision.SymbolVersion}) {
+			return errs.New(errs.Protocol, "stale_types", "the PLC program changed while adsctl asked for its revision: symbol version %x, then %02x", version, g.revision.SymbolVersion)
+		}
+		g.known = true
 	}
 	if g.revision.HasOnlineChanges {
 		return nil
@@ -71,14 +82,11 @@ func (g *guard) start(ctx context.Context, handles bool) error {
 	if g.require {
 		return noDetection(refused)
 	}
-	if !g.warned {
-		g.warned = true
-		reason := ""
-		if refused != nil {
-			reason = ": " + output.Safe(refused.Error())
-		}
-		g.a.warn("the device does not tell about online changes, so adsctl cannot notice one before it writes%s", reason)
+	reason := ""
+	if refused != nil {
+		reason = ": " + output.Safe(refused.Error())
 	}
+	g.a.warn("the device does not tell about online changes, so adsctl cannot notice one before it writes%s", reason)
 	return nil
 }
 
@@ -92,26 +100,26 @@ func noDetection(cause error) error {
 	return e
 }
 
-// adopt goes on with the revision of a type table that was read after start. The
-// caller opens the symbols again.
-func (g *guard) adopt(types *client.Types) error {
-	g.revision, g.known = types.Revision(), true
-	if g.require && !g.revision.HasOnlineChanges {
-		return noDetection(nil)
+// same compares a later revision with the first one.
+func (g *guard) same(now client.Revision) error {
+	if now != g.revision {
+		return errs.New(errs.Protocol, "stale_types", "the PLC program changed after adsctl began to look up the symbols: %v, now %v", g.revision, now)
 	}
 	return nil
 }
 
 // check is called right before the write.
-func (g *guard) check(ctx context.Context, handles bool) error {
-	now, known, _, err := g.read(ctx, handles)
-	switch {
-	case err != nil:
+func (g *guard) check(ctx context.Context) error {
+	if !g.known {
+		_, refused, err := g.supported(ctx)
+		if err == nil && refused == nil {
+			err = errs.New(errs.Protocol, "stale_types", "the device gave no symbol version before adsctl looked up the symbols, and gives one now")
+		}
 		return err
-	case known != g.known:
-		return errs.New(errs.Protocol, "stale_types", "the device gave a symbol version only before or only after adsctl looked up the symbols")
-	case now != g.revision:
-		return errs.New(errs.Protocol, "stale_types", "the PLC program changed after adsctl looked up the symbols: %v, now %v", g.revision, now)
 	}
-	return nil
+	now, err := g.d.Revision(ctx)
+	if err != nil {
+		return unknown(err)
+	}
+	return g.same(now)
 }

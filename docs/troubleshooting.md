@@ -49,7 +49,7 @@ An AMS router keeps one connection for an IP address. Two adsctl commands at the
 
 ## A warning that the device does not tell about online changes
 
-adsctl looks for a change of the PLC program before it writes to a name, with a counter that TwinCAT 3 has: `TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt`. The device does not have it, or refuses access to it: the end of the warning says so. The value was written. Do not write while someone changes the program, or use [`--require-online-change-detection`](commands.md#online-changes) to write nothing then. A simulated device has the counter when you add it: `adsctl serve --symbol TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt:UDINT:rw`.
+adsctl looks for a change of the PLC program before it writes to a name, with a counter that TwinCAT 3 has: `TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt`. The device does not have it. The value was written unless an error follows. Do not write while someone changes the program, or use [`--require-online-change-detection`](commands.md#online-changes) to write nothing then. A simulated device has the counter when you add it: `adsctl serve --symbol TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt:UDINT:rw`.
 
 ## Did my write happen?
 

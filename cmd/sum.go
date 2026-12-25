@@ -297,7 +297,8 @@ For names, adsctl also asks for the revision of the PLC program before it opens 
 symbols and right before it writes, and writes nothing when the program changed. That
 is best effort: a change after that is not noticed, and a device without a counter of
 online changes does not tell about them. adsctl then warns; with
---require-online-change-detection it writes nothing.`,
+--require-online-change-detection it writes nothing. When the revision cannot be
+read, it writes nothing either way.`,
 		Example: "  adsctl sum write Main.setpoint=21.5 Main.enable=true --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl sum write 0x4020:4:REAL=21.5 0x4020:8:INT=-5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -400,7 +401,7 @@ func (w *sumWriter) convert() error {
 // was written.
 func (w *sumWriter) byHandle(ctx context.Context) error {
 	defer func() { w.release(ctx) }()
-	if err := w.guard.start(ctx, true); err != nil {
+	if err := w.guard.start(ctx); err != nil {
 		return err
 	}
 	if err := w.open(ctx, w.load()); err != nil {
@@ -410,7 +411,7 @@ func (w *sumWriter) byHandle(ctx context.Context) error {
 	if err := w.convert(); err != nil {
 		return err
 	}
-	if err := w.guard.check(ctx, true); err != nil {
+	if err := w.guard.check(ctx); err != nil {
 		return err
 	}
 	writes := make([]client.HandleWrite, len(w.handles))
@@ -424,12 +425,10 @@ func (w *sumWriter) byHandle(ctx context.Context) error {
 
 // byAddress writes names to their addresses, for a device without handles. Such
 // a device has no counter of online changes for adsctl to read, and its symbol
-// version is no proof that the addresses are right.
+// version is no proof that the addresses are right. The revision to compare with
+// is still the one from before adsctl asked for handles.
 func (w *sumWriter) byAddress(ctx context.Context) error {
 	w.access = accessAddress
-	if err := w.guard.start(ctx, false); err != nil {
-		return err
-	}
 	if err := resolve(ctx, w.table, w.items, w.load()); err != nil {
 		return err
 	}
@@ -437,11 +436,11 @@ func (w *sumWriter) byAddress(ctx context.Context) error {
 		return err
 	}
 	if w.table.types != nil {
-		if err := w.guard.adopt(w.table.types); err != nil {
+		if err := w.guard.same(w.table.types.Revision()); err != nil {
 			return err
 		}
 	}
-	if err := w.guard.check(ctx, false); err != nil {
+	if err := w.guard.check(ctx); err != nil {
 		return err
 	}
 	return w.places(ctx)

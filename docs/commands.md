@@ -110,16 +110,25 @@ For a structure or an array:
 **This is best effort, and no transaction.** It does not protect against every online change:
 
 - A change after the second look and before the device carries out the write is not noticed. The look itself is a series of requests, not a snapshot.
-- A device without the counter, such as TwinCAT 2, does not tell about online changes. Nor does one that refuses access to its revision (ADS error 0x704). adsctl then warns on stderr and writes all the same, and the result has `"onlineChangeDetection": false`.
+- A device without the counter, such as TwinCAT 2, does not tell about online changes. adsctl then warns on stderr and writes all the same, and the result has `"onlineChangeDetection": false`.
 - By index group and offset nothing is checked, because no name tells which variable is meant.
 
 | Flag | Meaning |
 |---|---|
 | `--require-online-change-detection` | Write nothing when the device does not tell about online changes: `no_online_change_detection`, exit code 8. For names only |
 
-When it is not known whether the program changed, for example after a timeout, nothing is written, with or without the flag. A structure, an array or an enumeration needs the type table, and go-ads refuses to read that when it cannot read the revision.
+| The device | Default | With the flag |
+|---|---|---|
+| Has the counter, and the program did not change | Writes | Writes |
+| Shows that the program changed | Refuses | Refuses |
+| Does not have the counter | Warns and writes | Refuses |
+| Does not have a symbol version: it answers the first request for it with ADS error 0x701 or 0x702 | Warns and writes | Refuses |
+| Does not permit access to its revision (ADS error 0x704) | Refuses | Refuses |
+| Gives any other error, an invalid answer or none, at any point of a look | Refuses | Refuses |
 
-Each look costs up to eight small requests.
+The first revision counts for the whole command: the one of the type table is compared with it too, and so is the last one when `--allow-unverified-addresses` leads to addresses. A structure, an array or an enumeration needs the type table, which cannot be read from a device without a symbol version.
+
+The two looks cost up to 17 small requests.
 
 ## watch
 

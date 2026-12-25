@@ -474,7 +474,8 @@ For a name, adsctl also asks for the revision of the PLC program before it opens
 symbol and right before it writes, and writes nothing when the program changed. That
 is best effort: a change after that is not noticed, and a device without a counter of
 online changes does not tell about them. adsctl then warns; with
---require-online-change-detection it writes nothing.`,
+--require-online-change-detection it writes nothing. When the revision cannot be
+read, it writes nothing either way.`,
 		Example: "  adsctl write Main.setpoint 21.5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write Main.motor '{\"speed\": 21.5, \"state\": \"Running\"}' --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write --yes -H 192.0.2.10 -t 192.0.2.10.1.1 -- Main.offset -5\n  adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -523,7 +524,7 @@ online changes does not tell about them. adsctl then warns; with
 				}
 				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 					g := &guard{a: a, d: d, require: require}
-					if err := g.start(ctx, true); err != nil {
+					if err := g.start(ctx); err != nil {
 						return err
 					}
 					h, err := d.Open(ctx, args[0])
@@ -546,9 +547,9 @@ online changes does not tell about them. adsctl then warns; with
 						return errs.Invalid("%s has %d bytes, the value has %d", s.Name, s.Size, len(data))
 					}
 					if table.types == nil {
-						err = g.check(ctx, true)
+						err = g.check(ctx)
 					} else {
-						err = g.adopt(table.types)
+						err = g.same(table.types.Revision())
 					}
 					if err != nil {
 						return err

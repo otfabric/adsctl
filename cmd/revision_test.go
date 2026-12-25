@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
@@ -92,23 +93,20 @@ func TestWriteAfterOnlineChange(t *testing.T) {
 // Without a counter adsctl warns, and with --require-online-change-detection it
 // writes nothing.
 func TestNoOnlineChangeDetection(t *testing.T) {
-	const version, open = adscodec.GroupSymbolVersion, adscodec.GroupHandleByName
+	const version = adscodec.GroupSymbolVersion
 	for name, c := range map[string]struct {
-		device  func(*testing.T) (*server.Server, string)
-		edit    func([]byte) []byte
-		program func([]byte) []byte
-		reason  string
+		device func(*testing.T) (*server.Server, string)
+		edit   func([]byte) []byte
+		reason string
 	}{
-		"no counter":                   {refusing, nil, nil, ""},
-		"no symbol version, 0x701":     {counting, swap(version, r701), nil, "0x701"},
-		"no symbol version, 0x702":     {counting, swap(version, r702), nil, "0x702"},
-		"version not permitted":        {counting, swap(version, r704), nil, "0x704"},
-		"variables of the program 704": {counting, nil, swap(open, r704), "0x704"},
+		"no counter":               {refusing, nil, ""},
+		"no symbol version, 0x701": {counting, swap(version, r701), "0x701"},
+		"no symbol version, 0x702": {counting, swap(version, r702), "0x702"},
 	} {
 		for command, args := range map[string][]string{"write": {"write", "Main.x", "5"}, "sum write": {"sum", "write", "Main.x=5"}} {
 			for _, required := range []bool{false, true} {
 				s, address := c.device(t)
-				p := newProgramTap(t, address, c.edit, c.program)
+				p := newTap(t, address, c.edit)
 				args := append(append([]string{}, args...), "--yes", "--format=json", "-H", p.address, "-t", "127.0.0.1.1.1")
 				if required {
 					args = append(args, require)
@@ -147,6 +145,28 @@ func TestRevisionUnknown(t *testing.T) {
 	}
 }
 
+// Access that is not permitted does not mean that the device has no revision, so
+// nothing is written, with or without the flag.
+func TestRevisionNotPermitted(t *testing.T) {
+	for name, args := range namedWrites {
+		for what, edits := range map[string][2]func([]byte) []byte{
+			"symbol version": {swap(adscodec.GroupSymbolVersion, r704), nil},
+			"variables":      {nil, swap(adscodec.GroupHandleByName, r704)},
+		} {
+			for _, more := range [][]string{{"--yes"}, {"--yes", require}} {
+				s, address := counting(t)
+				p := newProgramTap(t, address, edits[0], edits[1])
+				code, out, errOut := run(t, append(append(append([]string{}, args...), more...), "--format=json", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+				x, _ := s.Value("Main.x")
+				state, _ := s.Value("Main.state")
+				if code != errs.ExitProtocol || x[0] != 1 || state[0] != 1 || !strings.Contains(out, "not_sent") || !strings.Contains(out, `"adsError": 1796`) || errOut != "" {
+					t.Errorf("%s, %s, %v: exit %d, %v %v: %s%s", name, what, more, code, x, state, out, errOut)
+				}
+			}
+		}
+	}
+}
+
 // The device refuses to release the handle of the counter, because its program
 // is another one now.
 func TestCounterHandleInvalid(t *testing.T) {
@@ -165,6 +185,98 @@ func TestRequireNeedsNames(t *testing.T) {
 		code, out, errOut := run(t, append(args, "--yes", require, "-t", "127.0.0.1.1.1", "-H", "127.0.0.1:1")...)
 		if code != errs.ExitUsage || !strings.Contains(errOut, "needs the names") {
 			t.Errorf("%v: exit %d, %s%s", args, code, out, errOut)
+		}
+	}
+}
+
+// Once the device has answered that it has a symbol version, no answer to a
+// later request of a look means that it has none: the look failed.
+func TestLookFailsHalfway(t *testing.T) {
+	const version, value, release = adscodec.GroupSymbolVersion, adscodec.GroupValueByHandle, adscodec.GroupReleaseHandle
+	for _, code := range []uint32{r701, r702, r704, r711} {
+		for name, edit := range map[string]func() func([]byte) []byte{
+			"symbol version, first": func() func([]byte) []byte { return from(2, once(swap(version, code), version), version) },
+			"read":                  func() func([]byte) []byte { return once(swap(value, code), value) },
+			"read of the counter":   func() func([]byte) []byte { return from(2, once(swap(value, code), value), value) },
+			"release":               func() func([]byte) []byte { return once(swap(release, code), release) },
+			"every release":         func() func([]byte) []byte { return swap(release, code) },
+			"release of the counter": func() func([]byte) []byte {
+				return from(2, once(swap(release, code), release), release)
+			},
+			"symbol version, last":                  func() func([]byte) []byte { return from(3, once(swap(version, code), version), version) },
+			"symbol version, second look":           func() func([]byte) []byte { return from(4, swap(version, code), version) },
+			"symbol version, end of the second one": func() func([]byte) []byte { return from(5, swap(version, code), version) },
+		} {
+			for command, args := range map[string][]string{"write": {"write", "Main.x", "5"}, "sum write": {"sum", "write", "Main.x=5"},
+				"sum write, addresses": {"sum", "write", "Main.x=5", "--allow-unverified-addresses"}} {
+				s, address := counting(t)
+				p := newTap(t, address, edit())
+				exit, out, errOut := run(t, append(args, "--yes", "--format=json", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+				if x, _ := s.Value("Main.x"); exit == 0 || x[0] != 1 || !strings.Contains(out, "not_sent") || strings.Contains(errOut, "warning") {
+					t.Errorf("%s, %s, 0x%x: exit %d, Main.x %v: %s%s", command, name, 0x700+code-refuse, exit, x, out, errOut)
+				}
+			}
+		}
+	}
+}
+
+// What the counter was before the symbols were looked up stays what everything
+// is compared with, also the type table.
+func TestOnlineChangeBeforeTypes(t *testing.T) {
+	for _, args := range [][]string{{"write", "Main.state", "Set"}, {"sum", "write", "Main.x=5", "Main.state=Set"}} {
+		s, address := counting(t)
+		looks := 0
+		p := newProgramTap(t, address, nil, func(b []byte) []byte {
+			if bytes.Contains(b, []byte(counter)) {
+				if looks++; looks == 2 { // the first of the type table
+					if err := s.SetValue(counter, []byte{1, 0, 0, 0}); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			return b
+		})
+		code, out, errOut := run(t, append(args, "--yes", "--format=json", require, "-H", p.address, "-t", "127.0.0.1.1.1")...)
+		x, _ := s.Value("Main.x")
+		state, _ := s.Value("Main.state")
+		if code != errs.ExitProtocol || x[0] != 1 || state[0] != 1 || !strings.Contains(out, "stale_types") || !strings.Contains(out, "not_sent") {
+			t.Errorf("%v: exit %d, %v %v: %s%s", args, code, x, state, out, errOut)
+		}
+	}
+}
+
+// The type table comes from another program than the first look and the last one,
+// which are the same. The values would be converted with its types.
+func TestTypesOfAnotherProgram(t *testing.T) {
+	const version, open = adscodec.GroupSymbolVersion, adscodec.GroupHandleByName
+	for name, c := range map[string]struct {
+		edit func([]byte) []byte // of all requests but those for the symbol version
+		args []string
+	}{
+		"write":                {nil, []string{"write", "Main.state", "Set"}},
+		"sum write":            {nil, []string{"sum", "write", "Main.x=5", "Main.state=Set"}},
+		"sum write, addresses": {swap(open, r702), []string{"sum", "write", "Main.x=5", "Main.state=Set", "--allow-unverified-addresses"}},
+	} {
+		s, address := counting(t)
+		asked := 0
+		p := newProgramTap(t, address, func(b []byte) []byte {
+			if bytes.Contains(b, le(version)) {
+				// One alone and two of the first look, then four around the table.
+				if asked++; asked > 3 && asked <= 7 {
+					return swap(version, otherVersion)(b)
+				}
+				return b
+			}
+			if c.edit != nil {
+				return c.edit(b)
+			}
+			return b
+		}, c.edit)
+		code, out, errOut := run(t, append(c.args, "--yes", "--format=json", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+		x, _ := s.Value("Main.x")
+		state, _ := s.Value("Main.state")
+		if code != errs.ExitProtocol || x[0] != 1 || state[0] != 1 || !strings.Contains(out, "stale_types") || !strings.Contains(out, "not_sent") {
+			t.Errorf("%s: exit %d, %v %v: %s%s", name, code, x, state, out, errOut)
 		}
 	}
 }

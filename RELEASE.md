@@ -19,9 +19,9 @@ Each release gets a section here before it is made: a heading with the version, 
 ### Changed
 
 - **`write` and `sum write` warn on stderr when the device does not tell about online changes**, and write all the same. TwinCAT 2 and `adsctl serve` without the counter are such devices.
-- When the revision is not known, for example after a timeout, nothing is written.
+- **When the revision cannot be read, nothing is written**: after a timeout, an invalid answer, or an error at any point, also when the device does not permit access to it (ADS error 0x704). Only a device that answers that it does not have a symbol version (0x701 or 0x702) or the counter is written to with a warning.
 - `read`, `sum read` and `watch` end with `stale_types` after an online change too, when they use the type table and the device has the counter.
-- Writes send more requests: up to 16 for each command.
+- Writes send more requests: up to 17 for each command.
 
 ### What this does not do
 

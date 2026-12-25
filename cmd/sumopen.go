@@ -52,7 +52,7 @@ func (w *sumWriter) open(ctx context.Context, load func(context.Context, string)
 	if w.table.types == had {
 		return nil
 	}
-	if err := w.guard.adopt(w.table.types); err != nil {
+	if err := w.guard.same(w.table.types.Revision()); err != nil {
 		return err
 	}
 	w.release(ctx)
