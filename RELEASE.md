@@ -4,20 +4,18 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.4.0
 
-**Status:** draft
-
 **Previous release:** v0.3.2
 
-`sum write` writes symbols by handle, no longer to their addresses. On go-ads v0.5.0.
-
-### Fixed
-
-- **`write` and `sum write` could use the type a symbol had before an online change.** adsctl read the type first and got the handle after that. When the program changed in between and the variable kept its size, a value could be written as the old type, for example a `DINT` into what had become a `REAL`. Now it gets the handle first. This was found with a simulated device.
+`sum write` writes symbols by handle, no longer to their addresses. On go-ads v0.5.0. **Two changes can break a script that uses `sum write`: see below.**
 
 ### Breaking
 
 - **On a device without handles for symbols, `sum write` by name is an error** (`no_handles`, exit code 8), and nothing is written. `--allow-unverified-addresses` allows what earlier versions did, with a warning.
 - **One `sum write` takes names or `<group>:<offset>` items, not both.** Use two commands.
+
+### Fixed
+
+- **`write` and `sum write` could use the type a symbol had before an online change.** adsctl read the type first and got the handle after that. When the program changed in between and the variable kept its size, a value could be written as the old type, for example a `DINT` into what had become a `REAL`. Now it gets the handle first. This was found with a simulated device.
 
 ### Why
 
@@ -31,7 +29,7 @@ Earlier versions looked up the address of each symbol and wrote there. After an 
 ### What this does not do
 
 - A sum write is still not atomic.
-- A handle does not protect the layout of a structure: do not write structures while someone changes the PLC program.
+- A handle does not protect the layout of a structure, which an online change can alter without notice: do not write structures while someone changes the PLC program.
 - It was not tested on a TwinCAT device. Writing by handle was tested against devices made with go-ads; no other server in the tests has all that it needs ([TESTING.md](https://github.com/otfabric/adsctl/blob/v0.4.0/TESTING.md)).
 
 ---
