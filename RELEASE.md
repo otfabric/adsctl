@@ -15,7 +15,7 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ### Fixed
 
-- **`write` and `sum write` could use the type a symbol had before an online change.** adsctl read the type first and got the handle after that. When the program changed in between and the variable kept its size, a value could be written as the old type, for example a `DINT` into what had become a `REAL`. Now it gets the handle first. This was found with a simulated device.
+- **`write` could use the type a symbol had before an online change.** adsctl read the type first and got the handle after that. When the program changed in between and the variable kept its size, a value could be written as the old type, for example a `DINT` into what had become a `REAL`. `read` and `watch` could show a value as the old type. Now adsctl gets the handle first. This was found with a simulated device.
 
 ### Why
 
