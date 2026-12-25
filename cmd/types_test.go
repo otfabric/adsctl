@@ -280,11 +280,36 @@ func TestRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := map[string]any{"a\x1b": math.Inf(1), "b": float64(float32(0.1)), "c": "\u202e\U000e0001<", "d": []byte{1, 0xff}}
-	if got, want := render(types, "ST_\u202e", v, true), `{"a\u001b": "+Inf", "b": 0.1, "c": "\u202e\udb40\udc01<", "d": "0x01ff"}`; got != want {
-		t.Errorf("%s, want %s", got, want)
+	if got, _ := render(types, "ST_\u202e", v, true); got != `{"a\u001b": "+Inf", "b": 0.1, "c": "\u202e\udb40\udc01<", "d": "0x01ff"}` {
+		t.Error(got)
 	}
-	if got, want := render(types, "ST_\u202e", v, false), `{"a\u001b":"+Inf","b":0.1,`; !strings.HasPrefix(got, want) || !json.Valid([]byte(got)) {
-		t.Errorf("%s, want %s", got, want)
+	if got, _ := render(types, "ST_\u202e", v, false); !strings.HasPrefix(got, `{"a\u001b":"+Inf","b":0.1,`) || !json.Valid([]byte(got)) {
+		t.Error(got)
+	}
+}
+
+// The limit holds for every part of the text: names, spaces and escapes.
+func TestRenderLimit(t *testing.T) {
+	types, err := adscodec.NewTypes([]adscodec.DataType{{Name: "A", Type: "STRING(9)", Size: 10, DataType: 30, Dimensions: []adscodec.Dimension{{Length: 1}}}}, adscodec.TypeLimits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const around = len(`[""]`)
+	for _, c := range []struct {
+		char      string
+		n         int
+		forPeople bool
+		ok        bool
+	}{
+		{"a", maxRendered - around, true, true}, {"a", maxRendered - around + 1, true, false},
+		{"a", maxRendered - around, false, true}, {"a", maxRendered - around + 1, false, false},
+		{"\x01", (maxRendered - around) / 6, false, true}, {"\x01", maxRendered/6 + 1, false, false},
+		{"\u0085", (maxRendered - around) / 6, true, true}, {"\u0085", maxRendered/6 + 1, true, false},
+	} {
+		got, ok := render(types, "A", []any{strings.Repeat(c.char, c.n)}, c.forPeople)
+		if ok != c.ok || len(got) > maxRendered || ok && !json.Valid([]byte(got)) {
+			t.Errorf("%d times %q: %v, %d bytes", c.n, c.char, ok, len(got))
+		}
 	}
 }
 

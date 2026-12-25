@@ -44,7 +44,7 @@ A command that ends by itself writes one document:
 | Key | |
 |---|---|
 | `name`, `type` | As the device gives them. By index group and offset, `name` is `<group>:<offset>` and `type` is that of `--type`, or not present |
-| `value` | A boolean, a number or a string; an object for a structure, and an array for an array, one in the other for several dimensions. Not present for a type that the device does not describe |
+| `value` | A boolean, a number or a string; an object for a structure, and an array for an array, one in the other for several dimensions. Not present for a type that the device does not describe, or when it would take more than 16 MiB |
 | `enumName` | The name of the value of an enumeration, when it has one |
 | `hex` | The bytes, always |
 

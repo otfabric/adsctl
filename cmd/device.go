@@ -386,7 +386,7 @@ how much.`,
 				failed := 0
 				table := &typeTable{a: a, d: d}
 				for _, name := range args {
-					v, err := a.read(ctx, d, table, name)
+					v, err := a.read(ctx, table, name)
 					if err != nil {
 						e := errs.Classify(err)
 						if e.ADSError == nil { // the connection, not the symbol
@@ -427,20 +427,17 @@ how much.`,
 	return cmd
 }
 
-func (a *app) read(ctx context.Context, d *client.Device, table *typeTable, name string) (value, error) {
-	h, err := d.Open(ctx, name)
+func (a *app) read(ctx context.Context, table *typeTable, name string) (value, error) {
+	h, err := table.open(ctx, name, table.loadToShow)
 	if err != nil {
 		return value{}, err
 	}
 	defer a.release(context.WithoutCancel(ctx), h)
-	if err := table.loadToShow(ctx, h.Symbol().Type); err != nil {
-		return value{}, err
-	}
 	b, err := h.Read(ctx)
 	if err != nil {
 		return value{}, fmt.Errorf("symbol %q: %w", name, err)
 	}
-	return newValue(table.codec, h.Symbol(), b), nil
+	return table.value(h.Symbol(), b), nil
 }
 
 // release closes a handle. ctx must not have ended.
@@ -544,7 +541,7 @@ request was sent. Read the symbol before you repeat it.`,
 					if err != nil {
 						return errs.Changed(fmt.Errorf("symbol %q: %w", s.Name, err))
 					}
-					v := newValue(table.codec, s, data)
+					v := table.value(s, data)
 					return a.accepted("write", "wrote "+v.line(), struct {
 						value
 						Outcome string `json:"outcome"`

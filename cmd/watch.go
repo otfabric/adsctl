@@ -167,15 +167,12 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 		}
 	}()
 	for i, name := range names {
-		h, err := d.Open(ctx, name)
+		h, err := table.open(ctx, name, table.loadToShow)
 		if err != nil {
 			return subs, err
 		}
 		handles = append(handles, h)
 		s := h.Symbol()
-		if err := table.loadToShow(ctx, s.Type); err != nil {
-			return subs, err
-		}
 		sub, err := h.Subscribe(ctx, r, func(got client.Sample) {
 			select {
 			case samples <- sampled{i, s, got}:
@@ -212,7 +209,7 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 					return subs, err
 				}
 			}
-			rec := sampleRecord{got.Time.Format(time.RFC3339Nano), newValue(table.codec, got.symbol, got.Data), got.Lost}
+			rec := sampleRecord{got.Time.Format(time.RFC3339Nano), table.value(got.symbol, got.Data), got.Lost}
 			line := rec.Time + " " + rec.line()
 			if got.Lost > 0 {
 				line += fmt.Sprintf(" [%d lost]", got.Lost)

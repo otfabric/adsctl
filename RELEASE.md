@@ -4,8 +4,6 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.3.0
 
-**Status:** draft
-
 **Previous release:** v0.2.0
 
 Structures, arrays and enumerations, on go-ads v0.3.0.
@@ -28,7 +26,8 @@ Structures, arrays and enumerations, on go-ads v0.3.0.
 
 - All of a structure is written, so `write` wants every member. To change one, write that: `Main.motor.speed`.
 - Pointers, references, unions, function blocks and structures with unexplained bytes are refused.
-- Nothing is written with the type table of an older PLC program: adsctl asks the device just before the write. A change in the moment after that is not seen ([LIMITATIONS.md](LIMITATIONS.md)).
+- A value of more than 16 MiB as JSON is shown as bytes in hex, with a warning. The outcome of a write stays what it was.
+- Nothing is written with the type table of an older PLC program: adsctl asks the device just before the write. `sum write` then also looks up its addresses again. A change in the moment after that is not seen, and `sum write` with elementary types only has no such check ([LIMITATIONS.md](LIMITATIONS.md)).
 
 ### Limitations
 

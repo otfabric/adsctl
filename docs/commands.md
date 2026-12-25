@@ -60,6 +60,7 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 - An enumeration is printed as the name of its value, or as the number when it has no name. An alias or a subrange is printed as what it stands for, and a pointer as its address.
 - A part has a name of its own: `Main.motor.speed`, `Main.list[3]`.
 - Of a type that the device does not describe you get the bytes in hex. A `TIME` or a date that it does describe is the number the device keeps.
+- A value that takes more than 16 MiB as JSON is shown as bytes in hex, with a warning. That takes long member names in a large array.
 - For the first symbol that is not elementary, adsctl reads the type table of the device: a few more requests, and on a large PLC program megabytes. Without a usable table, a warning says so and you get bytes. When the PLC program changes meanwhile, the command ends with an error and prints no values.
 - When the device refuses some of the symbols, the others are still printed and the exit code is 7. When it refuses all, the exit code is that of the first.
 - The symbols are read one after the other, so the values are not from one PLC cycle.
@@ -132,7 +133,7 @@ For a structure or an array:
 | `0x4020:8:REAL` | `<group>:<offset>:<type>` |
 | `0x4020:8:4` | `<group>:<offset>:<length>`: bytes, in hex |
 
-- adsctl looks up each name first, with a request of its own.
+- adsctl looks up each name first, with a request of its own, and twice when one of them needs the type table. The values are then from the PLC program that the table describes, or the command ends with an error.
 - Every item is printed, also when it failed. The exit code is 7 when any failed, and when all did.
 - A device can have no sum commands: exit code 8. Some devices answer for all items with the error of one: `adsctl read` shows which.
 - A sum command has at most 500 items.
@@ -146,7 +147,8 @@ For a structure or an array:
 - **Every item has an outcome**: `accepted`, `refused` or `unknown` ([exitcodes.md](exitcodes.md#did-the-write-happen)). The last line counts them. The exit code is 7 when any item was not accepted.
 - **An error of the whole request is about every item.** After a timeout the outcome is `unknown`: the device may have written all of them, some or none. Read them before you repeat it.
 - adsctl looks up the names and converts all values first. When one is wrong, nothing is written.
-- The request has the addresses of the symbols, not their names. Do not use it while the PLC program is being changed: an address may belong to another variable by then. `adsctl write` uses the name.
+- The request has the addresses of the symbols, not their names. When one of the names is a structure, an array or an enumeration, adsctl reads the type table, looks up every address again, and writes nothing when the PLC program is not the same just before the write.
+- With elementary types only, by address, or with `--hex`, there is no such check. Do not use `sum write` while the PLC program is being changed: an address may belong to another variable by then. `adsctl write` uses the name.
 - Nothing checks that a value written to `<group>:<offset>` fits the variable that is there.
 
 ## discover

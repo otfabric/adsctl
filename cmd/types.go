@@ -31,6 +31,7 @@ type typeTable struct {
 	codec   *adscodec.Types // the same table; nil when there is none
 	failed  bool
 	checked time.Time
+	tooLong map[string]bool // symbols that the user was warned about
 }
 
 func elementary(typ string) bool {
@@ -104,6 +105,43 @@ func (t *typeTable) check(ctx context.Context, age time.Duration) error {
 	return nil
 }
 
+// open opens a symbol and calls load with its type. When that reads the table,
+// the symbol is opened again: the program may have changed in between, and the
+// handle and type of the older one do not go with the table.
+func (t *typeTable) open(ctx context.Context, name string, load func(context.Context, string) error) (*client.Handle, error) {
+	h, err := t.d.Open(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	had := t.types
+	err = load(ctx, h.Symbol().Type)
+	if err == nil && t.types == had {
+		return h, nil
+	}
+	t.a.release(context.WithoutCancel(ctx), h)
+	if err != nil {
+		return nil, err
+	}
+	return t.d.Open(ctx, name)
+}
+
+// value returns what to print for a symbol.
+func (t *typeTable) value(s adscodec.Symbol, b []byte) value {
+	v := newValue(t.codec, s, b)
+	if v.tooLong && !t.tooLong[s.Name] {
+		if t.tooLong == nil {
+			t.tooLong = map[string]bool{}
+		}
+		t.tooLong[s.Name] = true
+		t.a.warn("%s is shown as bytes: as JSON it takes more than %d MiB", output.Safe(s.Name), maxRendered>>20)
+	}
+	return v
+}
+
+// maxRendered bounds the JSON of one value. The names of the members come with
+// every element of an array, so a few bytes can stand for a lot of it.
+const maxRendered = 16 << 20
+
 // renderer writes a decoded value as JSON, with the members of a structure in
 // the order of the device.
 type renderer struct {
@@ -112,21 +150,34 @@ type renderer struct {
 	// could control a terminal.
 	forPeople bool
 	b         []byte
+	full      bool // it takes more than maxRendered
 }
 
-func render(types *adscodec.Types, typ string, v any, forPeople bool) string {
+// render returns false when the text is longer than maxRendered.
+func render(types *adscodec.Types, typ string, v any, forPeople bool) (string, bool) {
 	r := renderer{types: types, forPeople: forPeople}
 	r.value(adscodec.DataType{Type: typ}, v)
-	return string(r.b)
+	return string(r.b), !r.full
+}
+
+// add appends s, or nothing any more once the text is too long.
+func (r *renderer) add(s string) {
+	if r.full = r.full || len(r.b)+len(s) > maxRendered; !r.full {
+		r.b = append(r.b, s...)
+	}
 }
 
 func (r *renderer) next(first bool) {
 	if first {
 		return
 	}
-	r.b = append(r.b, ',')
+	r.add(",")
+	r.space()
+}
+
+func (r *renderer) space() {
 	if r.forPeople {
-		r.b = append(r.b, ' ')
+		r.add(" ")
 	}
 }
 
@@ -136,9 +187,12 @@ func (r *renderer) value(item adscodec.DataType, v any) {
 	switch v := v.(type) {
 	case map[string]any:
 		e, _ := r.types.Composed(item)
-		r.b = append(r.b, '{')
+		r.add("{")
 		first := true
 		for _, m := range e.Members {
+			if r.full {
+				return
+			}
 			f, ok := v[m.Name]
 			if !ok { // it has no bytes in the structure
 				continue
@@ -146,13 +200,11 @@ func (r *renderer) value(item adscodec.DataType, v any) {
 			r.next(first)
 			first = false
 			r.string(m.Name)
-			r.b = append(r.b, ':')
-			if r.forPeople {
-				r.b = append(r.b, ' ')
-			}
+			r.add(":")
+			r.space()
 			r.value(m, f)
 		}
-		r.b = append(r.b, '}')
+		r.add("}")
 	case []any:
 		e, _ := r.types.Composed(item)
 		r.array(adscodec.DataType{Type: e.Type}, len(e.Dimensions), v)
@@ -166,23 +218,26 @@ func (r *renderer) value(item adscodec.DataType, v any) {
 			r.string(text) // JSON has no number for it
 			return
 		}
-		r.b = append(r.b, text...)
+		r.add(text)
 	case bool:
-		r.b = strconv.AppendBool(r.b, v)
+		r.add(strconv.FormatBool(v))
 	case int64:
 		if !r.enum(item, v) {
-			r.b = strconv.AppendInt(r.b, v, 10)
+			r.add(strconv.FormatInt(v, 10))
 		}
 	case uint64:
 		if !r.enum(item, v) {
-			r.b = strconv.AppendUint(r.b, v, 10)
+			r.add(strconv.FormatUint(v, 10))
 		}
 	}
 }
 
 func (r *renderer) array(element adscodec.DataType, dimensions int, list []any) {
-	r.b = append(r.b, '[')
+	r.add("[")
 	for i, v := range list {
+		if r.full {
+			return
+		}
 		r.next(i == 0)
 		if inner, ok := v.([]any); ok && dimensions > 1 {
 			r.array(element, dimensions-1, inner)
@@ -190,7 +245,7 @@ func (r *renderer) array(element adscodec.DataType, dimensions int, list []any) 
 			r.value(element, v)
 		}
 	}
-	r.b = append(r.b, ']')
+	r.add("]")
 }
 
 func (r *renderer) enum(item adscodec.DataType, v any) bool {
@@ -216,17 +271,19 @@ func (r *renderer) string(s string) {
 	_ = e.Encode(s) // a string has no error
 	text := strings.TrimSuffix(quoted.String(), "\n")
 	if !r.forPeople {
-		r.b = append(r.b, text...)
+		r.add(text)
 		return
 	}
 	for _, c := range text {
+		if r.full {
+			return
+		}
 		if unicode.IsPrint(c) {
-			r.b = append(r.b, string(c)...)
+			r.add(string(c))
 			continue
 		}
 		for _, u := range utf16.Encode([]rune{c}) {
-			r.b = append(r.b, `\u`...)
-			r.b = append(r.b, hex.EncodeToString([]byte{byte(u >> 8), byte(u)})...)
+			r.add(`\u` + hex.EncodeToString([]byte{byte(u >> 8), byte(u)}))
 		}
 	}
 }

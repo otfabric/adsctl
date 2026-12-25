@@ -6,6 +6,8 @@
 - **`TIME` and dates are numbers**, those the device keeps, and only when the device describes them; bytes in hex otherwise.
 - **A type table can be outdated.** adsctl checks the version of the PLC program after a read, before a write, and once a second while it watches. A change between that check and the write is not seen, nor are exactly 256 changes. `watch` can print values under the wrong names for up to a second after a change.
 - **The type table and the symbol table have to fit one answer** of at most 16 MiB.
+- **A value of more than 16 MiB as JSON** is shown as bytes in hex.
+- **`sum write` with elementary types only** does not notice a change of the PLC program between the lookup of an address and the write.
 - **No structures by index group and offset**, except as bytes, and no command that lists the types.
 - **`STRING` is Latin-1.** The code page of the device is not used, so other characters come out wrong; `hex` in the JSON output has the bytes.
 - **One request for each symbol** in `read`; `sum read` uses one for all. adsctl does not promise for either that the values are from one PLC cycle.

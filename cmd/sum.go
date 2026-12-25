@@ -125,6 +125,37 @@ func (i *sumItem) find(ctx context.Context, d *client.Device) error {
 	return nil
 }
 
+// resolve finds the places of the items, and calls load when one has a type
+// that needs the type table. A sum command sends the places, and nothing in it
+// fails when the program moved a symbol. So once the table is there, resolve
+// finds all places again: table.check then covers places and types.
+func resolve(ctx context.Context, table *typeTable, items []sumItem, load func(context.Context, string) error) error {
+	find := func() error {
+		for n := range items {
+			items[n].err = nil
+			if err := items[n].find(ctx, table.d); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := find(); err != nil || load == nil {
+		return err
+	}
+	for _, i := range items {
+		if i.placed || i.err != nil {
+			continue
+		}
+		if err := load(ctx, i.symbol.Type); err != nil {
+			return err
+		}
+	}
+	if table.types == nil {
+		return nil
+	}
+	return find()
+}
+
 // sumError is the error of a sum command as a whole.
 func sumError(err error, n int, instead string) error {
 	e := *errs.Classify(fmt.Errorf("all %d items: %w", n, err))
@@ -171,17 +202,12 @@ not stop the others: every item is printed, and the exit code is 7 when any fail
 			}
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 				table := &typeTable{a: a, d: d}
+				if err := resolve(ctx, table, items, table.loadToShow); err != nil {
+					return err
+				}
 				var requests []adscodec.ReadRequest
 				for i := range items {
-					if err := items[i].find(ctx, d); err != nil {
-						return err
-					}
 					if s := items[i].symbol; items[i].err == nil {
-						if !items[i].placed {
-							if err := table.loadToShow(ctx, s.Type); err != nil {
-								return err
-							}
-						}
 						requests = append(requests, adscodec.ReadRequest{Group: s.Group, Offset: s.Offset, Length: s.Size})
 					}
 				}
@@ -205,7 +231,7 @@ not stop the others: every item is printed, and the exit code is 7 when any fail
 						r.Error = errs.Classify(i.err)
 						lines = append(lines, output.Safe(r.Name)+": "+output.Safe(r.Error.Message))
 					} else {
-						v := newValue(table.codec, i.symbol, i.data)
+						v := table.value(i.symbol, i.data)
 						r.value = &v
 						lines = append(lines, v.line())
 					}
@@ -286,14 +312,21 @@ by then. Nothing checks that a value written to a place fits what is there.`,
 				}
 				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 					table := &typeTable{a: a, d: d}
+					load := table.loadToWrite
+					if asHex {
+						load = nil
+					}
+					if err := resolve(ctx, table, items, load); err != nil {
+						return err
+					}
 					requests := make([]adscodec.WriteRequest, len(items))
 					for n := range items {
 						i := &items[n]
-						if err := errors.Join(i.find(ctx, d), i.err); err != nil {
-							return err
+						if i.err != nil {
+							return i.err
 						}
 						if !i.placed {
-							if err := i.fit(ctx, table, asHex); err != nil {
+							if err := i.fit(table.codec, asHex); err != nil {
 								return err
 							}
 						}
@@ -307,7 +340,7 @@ by then. Nothing checks that a value written to a place fits what is there.`,
 					if err != nil {
 						return errs.Changed(sumError(err, len(items), "write"))
 					}
-					return a.sumWritten(table.codec, items, results)
+					return a.sumWritten(table, items, results)
 				})
 			})
 		},
@@ -319,13 +352,10 @@ by then. Nothing checks that a value written to a place fits what is there.`,
 }
 
 // fit converts the value to the type of the symbol and checks its size.
-func (i *sumItem) fit(ctx context.Context, table *typeTable, asHex bool) error {
+func (i *sumItem) fit(types *adscodec.Types, asHex bool) error {
 	if !asHex {
-		err := table.loadToWrite(ctx, i.symbol.Type)
-		if err == nil {
-			i.data, err = encodeText(table.codec, i.symbol.Type, i.value)
-		}
-		if err != nil {
+		var err error
+		if i.data, err = encodeText(types, i.symbol.Type, i.value); err != nil {
 			e := *errs.Classify(err)
 			e.Message = i.symbol.Name + ": " + e.Message
 			return &e
@@ -337,12 +367,12 @@ func (i *sumItem) fit(ctx context.Context, table *typeTable, asHex bool) error {
 	return nil
 }
 
-func (a *app) sumWritten(types *adscodec.Types, items []sumItem, results []adscodec.SumResult) error {
+func (a *app) sumWritten(table *typeTable, items []sumItem, results []adscodec.SumResult) error {
 	var out sumWritten
 	var lines []string
 	for n, i := range items {
 		s := i.symbol
-		w := sumWrite{located: located{s.Group, s.Offset, newValue(types, s, i.data)}, Outcome: errs.Accepted}
+		w := sumWrite{located: located{s.Group, s.Offset, table.value(s, i.data)}, Outcome: errs.Accepted}
 		line := w.line() + ": "
 		if err := results[n].Err(); err != nil {
 			w.Error = errs.Classify(err)

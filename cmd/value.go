@@ -141,30 +141,41 @@ type value struct {
 	EnumName string `json:"enumName,omitempty"`
 	Hex      string `json:"hex"`
 	text     string // for people
+	tooLong  bool   // as JSON, so there are only the bytes
 }
 
 func newValue(types *adscodec.Types, s adscodec.Symbol, b []byte) value {
 	v := value{Name: s.Name, Type: s.Type, Hex: hex.EncodeToString(b)}
 	d, err := types.Decode(s.Type, b)
-	if err != nil { // nothing describes the type: bytes only
-		v.text = "0x" + v.Hex
+	bytesOnly := func() value {
+		v.Value, v.text = nil, "0x"+v.Hex
 		return v
 	}
-	v.Value = json.RawMessage(render(types, s.Type, d, false))
+	if err != nil { // nothing describes the type
+		return bytesOnly()
+	}
+	doc, ok := render(types, s.Type, d, false)
+	if v.tooLong = !ok; v.tooLong {
+		return bytesOnly()
+	}
+	v.Value = json.RawMessage(doc)
 	switch d := d.(type) {
 	case string:
 		v.text = strconv.Quote(d) // it cannot control the terminal
 	case float64:
 		v.text = formatFloat(d, len(b) == 4)
 	case []byte:
-		v.Value, v.text = nil, "0x"+v.Hex
+		return bytesOnly()
 	case int64, uint64:
 		v.text = fmt.Sprint(d)
 		if name, ok := types.EnumName(s.Type, d); ok {
 			v.EnumName, v.text = name, output.Safe(name)
 		}
 	default:
-		v.text = render(types, s.Type, d, true)
+		if v.text, ok = render(types, s.Type, d, true); !ok {
+			v.tooLong = true
+			return bytesOnly()
+		}
 	}
 	return v
 }
