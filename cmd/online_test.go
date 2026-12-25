@@ -53,7 +53,8 @@ func program(t *testing.T, value byte, before ...string) (*server.Server, string
 // right before it answers the nth request with an index group. Each look at the
 // revision asks for the symbol version twice. A write looks before it opens the
 // symbols, after it asked for the symbol version once on its own; before and after
-// the type table; and before it writes. A read does not do the first.
+// the type table; and before it writes. For a type of the table, write also looks
+// before and after it opens the symbol again. A read does not do the first.
 func onlineChange(t *testing.T, before, after string, group uint32, nth int32) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -117,7 +118,9 @@ func TestOnlineChange(t *testing.T) {
 		{"sum read, change before the last check", 5, errs.ExitProtocol, "the symbols of the device changed", 2, []string{"sum", "read", "Main.x", "Main.state"}},
 		{"read", 1, 0, "Main.state = New (E_State)\n", 2, []string{"read", "Main.state"}},
 		{"write", 1, 0, "Main.state = Set (E_State)\n", 3, []string{"write", "Main.state", "Set", "--yes"}},
-		{"write, change before the last check", 8, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
+		{"write, change after the type table", 8, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
+		{"write, change while the symbol is opened with its type", 10, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
+		{"write, change before the last check", 12, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
 		{"watch", 1, 0, "Main.state = New (E_State)\n", 2, []string{"watch", "Main.state", "--count", "1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -197,5 +200,16 @@ func TestLongTypeName(t *testing.T) {
 	code, out, errOut := run(t, "read", "Main.list", "-H", address, "-t", "127.0.0.1.1.1")
 	if took := time.Since(start); code != 0 || !strings.HasPrefix(out, "Main.list = [0, 0, ") || took > 10*time.Second {
 		t.Errorf("exit %d after %v, %.60q, %.200q", code, took, out, errOut)
+	}
+}
+
+// The device refuses the write itself because the program changed: it was sent,
+// and refused.
+func TestWriteRefusedAfterChange(t *testing.T) {
+	s, address := refusing(t)
+	p := newTap(t, address, swap(adscodec.GroupValueByHandle, r711))
+	code, out, errOut := run(t, "write", "Main.state", "Set", "--yes", "--format=json", "-H", p.address, "-t", "127.0.0.1.1.1")
+	if b, _ := s.Value("Main.state"); code != errs.ExitProtocol || b[0] != 1 || !strings.Contains(out, "after a change of the PLC program") || !strings.Contains(out, `"outcome": "refused"`) || !strings.Contains(out, `"adsError": 1809`) {
+		t.Errorf("exit %d, %v: %s%s", code, b, out, errOut)
 	}
 }
