@@ -315,7 +315,7 @@ type located struct {
 }
 
 func newLocated(group, offset uint32, typ string, b []byte) located {
-	v := newValue(adscodec.Symbol{Name: fmt.Sprintf("%#x:%#x", group, offset), Type: typ}, b)
+	v := newValue(nil, adscodec.Symbol{Name: fmt.Sprintf("%#x:%#x", group, offset), Type: typ}, b)
 	return located{group, offset, v}
 }
 
@@ -361,8 +361,9 @@ func newReadCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "read [name...]",
 		Short: "Read symbols by name, or a value by index group and offset",
-		Long: `Read the values of symbols. Elementary types and strings are decoded; of
-structures, arrays and other types you get the bytes in hex.
+		Long: `Read the values of symbols. A structure or an array is printed as JSON, with the
+names of enumerations. For them adsctl first reads the type table of the device;
+a type that is not in it is printed as bytes in hex.
 
 With several names, a symbol that the device refuses does not stop the others:
 the exit code is then 7.
@@ -383,8 +384,9 @@ how much.`,
 				var items []readItem
 				var first error
 				failed := 0
+				table := &typeTable{a: a, d: d}
 				for _, name := range args {
-					v, err := a.read(ctx, d, name)
+					v, err := a.read(ctx, d, table, name)
 					if err != nil {
 						e := errs.Classify(err)
 						if e.ADSError == nil { // the connection, not the symbol
@@ -402,6 +404,9 @@ how much.`,
 				}
 				if failed == len(args) {
 					return first
+				}
+				if err := table.check(ctx, 0); err != nil {
+					return err
 				}
 				if err := a.result("read", strings.Join(lines, "\n"), struct {
 					Symbols []readItem `json:"symbols"`
@@ -422,17 +427,20 @@ how much.`,
 	return cmd
 }
 
-func (a *app) read(ctx context.Context, d *client.Device, name string) (value, error) {
+func (a *app) read(ctx context.Context, d *client.Device, table *typeTable, name string) (value, error) {
 	h, err := d.Open(ctx, name)
 	if err != nil {
 		return value{}, err
 	}
 	defer a.release(context.WithoutCancel(ctx), h)
+	if err := table.loadToShow(ctx, h.Symbol().Type); err != nil {
+		return value{}, err
+	}
 	b, err := h.Read(ctx)
 	if err != nil {
 		return value{}, fmt.Errorf("symbol %q: %w", name, err)
 	}
-	return newValue(h.Symbol(), b), nil
+	return newValue(table.codec, h.Symbol(), b), nil
 }
 
 // release closes a handle. ctx must not have ended.
@@ -451,15 +459,20 @@ func newWriteCmd(a *app) *cobra.Command {
 		Short: "Write a symbol by name, or a value by index group and offset",
 		Long: `Write the value of a symbol. adsctl reads the type of the symbol and converts
 the value: true or false for BOOL, a decimal or 0x number for integers, a decimal
-number for REAL and LREAL, and the text itself for STRING. With --hex the value is
-the bytes of the symbol, of any type.
+number for REAL and LREAL, the text itself for STRING, a name or a number for an
+enumeration, and JSON for a structure or an array. With --hex the value is the
+bytes of the symbol, of any type.
+
+A structure needs a value for every member, because all of it is written, also
+members that the PLC changed since you read them. To change one member, write
+that: adsctl write Main.motor.speed 5 --yes.
 
 Without a name, --group and --offset say where to write, and --type what the value
 is. Nothing checks that such a value fits the variable that is there.
 
 A timeout does not prove that nothing was written: the error says whether the
 request was sent. Read the symbol before you repeat it.`,
-		Example: "  adsctl write Main.setpoint 21.5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write --yes -H 192.0.2.10 -t 192.0.2.10.1.1 -- Main.offset -5\n  adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
+		Example: "  adsctl write Main.setpoint 21.5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write Main.motor '{\"speed\": 21.5, \"state\": \"Running\"}' --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write --yes -H 192.0.2.10 -t 192.0.2.10.1.1 -- Main.offset -5\n  adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return change(func(sent *bool) error {
@@ -478,7 +491,7 @@ request was sent. Read the symbol before you repeat it.`,
 				if asHex {
 					data, err = parseHex("value", text)
 				} else if l.used() {
-					data, err = encodeText(l.typ, text)
+					data, err = encodeText(nil, l.typ, text)
 				}
 				if err != nil {
 					return err
@@ -507,8 +520,13 @@ request was sent. Read the symbol before you repeat it.`,
 					}
 					defer a.release(context.WithoutCancel(ctx), h)
 					s := h.Symbol()
+					table := &typeTable{a: a, d: d}
+					var typed any
 					if !asHex {
-						if data, err = encodeText(s.Type, text); err != nil {
+						if err := table.loadToWrite(ctx, s.Type); err != nil {
+							return err
+						}
+						if typed, data, err = parseText(table.codec, s.Type, text); err != nil {
 							return err
 						}
 					}
@@ -516,10 +534,17 @@ request was sent. Read the symbol before you repeat it.`,
 						return errs.Invalid("%s has %d bytes, the value has %d", s.Name, s.Size, len(data))
 					}
 					*sent = true
-					if err := h.Write(ctx, data); err != nil {
+					if table.types == nil {
+						err = h.Write(ctx, data)
+					} else {
+						// It opens the symbol again, after the table was read, and
+						// checks that the program is still the same.
+						err = d.WriteTyped(ctx, table.types, args[0], typed)
+					}
+					if err != nil {
 						return errs.Changed(fmt.Errorf("symbol %q: %w", s.Name, err))
 					}
-					v := newValue(s, data)
+					v := newValue(table.codec, s, data)
 					return a.accepted("write", "wrote "+v.line(), struct {
 						value
 						Outcome string `json:"outcome"`

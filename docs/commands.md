@@ -56,7 +56,11 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 `adsctl read name...` reads symbols by name. `adsctl read --group 0x4020 --offset 0 --type INT` reads a value by its address.
 
 - Elementary types (`BOOL`, the integers, `REAL`, `LREAL`), `STRING` and `WSTRING` are decoded; `STRING` as Latin-1, whatever code page the PLC uses. A string is shown in quotes, with control characters escaped.
-- Of every other type, such as a structure, an array or a `TIME`, you get the bytes in hex.
+- A structure or an array is printed as JSON on one line, with its members in the order of the device: `{"on": true, "speed": 21.5, "state": "Running"}`. You can change that text and give it to [`write`](#write).
+- An enumeration is printed as the name of its value, or as the number when it has no name. An alias or a subrange is printed as what it stands for, and a pointer as its address.
+- A part has a name of its own: `Main.motor.speed`, `Main.list[3]`.
+- Of a type that the device does not describe you get the bytes in hex. A `TIME` or a date that it does describe is the number the device keeps.
+- For the first symbol that is not elementary, adsctl reads the type table of the device: a few more requests, and on a large PLC program megabytes. Without a usable table, a warning says so and you get bytes. When the PLC program changes meanwhile, the command ends with an error and prints no values.
 - When the device refuses some of the symbols, the others are still printed and the exit code is 7. When it refuses all, the exit code is that of the first.
 - The symbols are read one after the other, so the values are not from one PLC cycle.
 
@@ -79,6 +83,9 @@ A read by index group and offset is not always without effect: a device can defi
 | `REAL`, `LREAL` | Decimal, such as `21.5` or `1e-3`. `REAL` takes the nearest value it has |
 | `STRING(n)` | The text itself, at most n characters of Latin-1 (ISO 8859-1). The euro sign is not among them |
 | `WSTRING(n)` | The text itself, at most n UTF-16 code units |
+| Enumeration | The name of a value, or a number |
+| Structure | JSON with every member: `'{"on": true, "speed": 21.5, "state": "Running"}'` |
+| Array | JSON with every element: `'[1, 2, 3]'`, and `'[[1, 2], [3, 4]]'` for two dimensions |
 | Any type | With `--hex`: the bytes of the symbol, all of them, little-endian |
 
 `adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes` writes by address, with `--type` or `--hex`. **Nothing checks that such a value fits the variable that is there**: a wrong offset or type overwrites something else. Use the name when there is one.
@@ -86,6 +93,14 @@ A read by index group and offset is not always without effect: a device can defi
 A negative value looks like a flag. Put `--` in front of the arguments: `adsctl write --yes -- Main.offset -5`.
 
 A value that does not fit is refused before anything is written.
+
+For a structure or an array:
+
+- **All of it is written.** If you read a structure, change a member and write it back, you also write the other members, which the PLC may have changed in between. To change one member, write that: `adsctl write Main.motor.speed 21.5 --yes`.
+- A missing, unknown or repeated member is an error, and so is a missing element.
+- adsctl refuses pointers, references, unions, function blocks, and structures with bytes that no member explains: writing those could damage the running program. Write the members one by one.
+- Just before it writes, adsctl asks the device whether its PLC program is still the one of the type table. If not, it writes nothing: the outcome is `not_sent`. A change in the moment after that is not seen, nor are exactly 256 changes, because the device counts them in one byte.
+- `--type` takes elementary types and strings only. By index group and offset, give a structure as bytes with `--hex`.
 
 ## watch
 
@@ -103,6 +118,7 @@ A value that does not fit is refused before anything is written.
 - The time is that of the device. A change that comes and goes within a cycle is not seen.
 - When adsctl cannot keep up, the oldest samples of a symbol are dropped and its next line ends with `[n lost]`.
 - With `--count`, ending before that many samples is an error: 5 after `--duration`, 130 after Ctrl-C. Without it, both are a normal end.
+- Structures, arrays and enumerations are printed as [`read`](#read) does. Such a sample makes adsctl ask the device, once a second at most, whether its PLC program is still the same. When it changed, the command ends with exit code 6 (`stale_types`). In the second before that, a value can be under the name of another member.
 - A lost connection ends the command with exit code 4. It does not reconnect.
 - At the end, a line on stderr counts the samples printed, the samples lost by adsctl, the malformed frames, and the frames accepted because of `--compat`; a warning names each symbol with losses, also when no sample followed them. With `--format json` it is a `summary` record on stdout. A device can also leave out samples of its own; ADS does not report those.
 
@@ -124,7 +140,7 @@ A value that does not fit is refused before anything is written.
 
 ## sum write
 
-`adsctl sum write item=value... --yes` writes several values with one request (0xF081). An item is a name or `<group>:<offset>:<type>`, and the values are those of [`write`](#write). With `--hex` all values are bytes, and a place is `<group>:<offset>`.
+`adsctl sum write item=value... --yes` writes several values with one request (0xF081). An item is a name or `<group>:<offset>:<type>`, and the values are those of [`write`](#write), also structures and enumerations for a name. With `--hex` all values are bytes, and a place is `<group>:<offset>`.
 
 - **It is not atomic.** The device writes what it can, and an item that fails does not undo the others.
 - **Every item has an outcome**: `accepted`, `refused` or `unknown` ([exitcodes.md](exitcodes.md#did-the-write-happen)). The last line counts them. The exit code is 7 when any item was not accepted.
@@ -290,6 +306,26 @@ adsctl read -g 0x4020 -o 0x0 --type INT        # 0x4020:0x0 = 6 (INT)
 ```
 
 The address of a symbol can change when the PLC program does.
+
+### Read and change a structure
+
+```sh
+adsctl read Main.motor                         # Main.motor = {"on": true, "speed": 21.5, "state": "Running"} (ST_Motor)
+adsctl write Main.motor.speed 30 --yes         # one member
+adsctl write Main.motor '{"on": false, "speed": 0, "state": "Idle"}' --yes   # all of it
+adsctl read Main.motor --format json | jq '.result.symbols[0].value.speed'
+```
+
+To try it without a device, use the configuration file in [serve.md](serve.md#configuration-file).
+
+### Save a recipe and restore it
+
+```sh
+adsctl read Main.recipe --format json | jq -c '.result.symbols[0].value' > recipe.json
+adsctl write Main.recipe "$(cat recipe.json)" --yes
+```
+
+jq before 1.7 rounds a `LINT` or `ULINT` beyond 53 bits. Save `hex` instead and write it with `--hex` where that matters.
 
 ### Restart the PLC program
 

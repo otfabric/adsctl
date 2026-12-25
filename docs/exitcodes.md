@@ -32,9 +32,10 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `symbol_not_found` | `protocol` | ADS error 0x710 |
 | `ads_error` | `protocol` | Any other ADS error; `adsError` has its number |
 | `invalid_answer` | `protocol` | |
+| `stale_types` | `protocol` | The PLC program changed after adsctl read its type table |
 | `unsupported` | `unsupported` | ADS error 0x701 |
 | `unsupported_type` | `unsupported` | |
-| `limit` | `unsupported` | Larger than go-ads allows |
+| `limit` | `unsupported` | Larger or deeper than go-ads allows |
 | `overflow` | `partial` | `watch --fail-on-overflow` lost a sample |
 | `access_denied` | `permission` | ADS error 0x723 |
 | `output` | `internal` | |
