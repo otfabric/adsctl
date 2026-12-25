@@ -73,7 +73,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl write [name] value` | Writes a typed value, a structure or an array as JSON, or bytes, by name or by index group and offset | **yes** |
 | `adsctl watch name...` | Prints values as they change, and counts lost samples | no |
 | `adsctl sum read item...` | Reads several values with one request | as `read` |
-| `adsctl sum write item=value...` | Writes several values with one request; an item can fail alone | **yes** |
+| `adsctl sum write item=value...` | Writes several values with one request, names by handle; an item can fail alone | **yes** |
 | `adsctl discover [address]` | Finds devices, or asks one who it is | no |
 | `adsctl route list` | Lists the routes of a device | no |
 | `adsctl route add name netid address` | Adds a route to a device that already has one for you | **yes** |

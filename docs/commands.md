@@ -141,14 +141,22 @@ For a structure or an array:
 
 ## sum write
 
-`adsctl sum write item=value... --yes` writes several values with one request (0xF081). An item is a name or `<group>:<offset>:<type>`, and the values are those of [`write`](#write), also structures and enumerations for a name. With `--hex` all values are bytes, and a place is `<group>:<offset>`.
+`adsctl sum write item=value... --yes` writes several values with one request (0xF081). An item is a name or `<group>:<offset>:<type>`, and the values are those of [`write`](#write), also structures and enumerations for a name. With `--hex` all values are bytes, and a place is `<group>:<offset>`. One command takes names or places, not both.
+
+| Flag | Meaning |
+|---|---|
+| `--allow-unverified-addresses` | When the device has no handles, write names to the addresses of their symbols |
+
 
 - **It is not atomic.** The device writes what it can, and an item that fails does not undo the others.
 - **Every item has an outcome**: `accepted`, `refused` or `unknown` ([exitcodes.md](exitcodes.md#did-the-write-happen)). The last line counts them. The exit code is 7 when any item was not accepted.
 - **An error of the whole request is about every item.** After a timeout the outcome is `unknown`: the device may have written all of them, some or none. Read them before you repeat it.
-- adsctl looks up the names and converts all values first. When one is wrong, nothing is written.
-- The request has the addresses of the symbols, not their names. When one of the names is a structure, an array or an enumeration, adsctl reads the type table, looks up every address again, and writes nothing when the symbol version is not the same just before the write.
-- **Do not use `sum write` while someone changes the PLC program**: an address may belong to another variable by then. An online change does not change the symbol version, so the check above does not notice it, and with elementary types only, by address, or with `--hex`, there is no check. `adsctl write` uses a handle that it gets with the name just before.
+- adsctl gets a handle for every name and converts all values first. When one is wrong, nothing is written.
+- **Names are written by handle**, with the values of elementary types, structures and `--hex` alike. A device can refuse a handle that became invalid when the PLC program changed (ADS error 0x711): that item is `refused`, and the others are written all the same. Run the command again for that item; adsctl does not repeat it.
+- **A handle does not protect the layout of a structure.** An online change can move its members, and does not change the symbol version. When one of the names is a structure, an array or an enumeration, adsctl reads the type table, opens every symbol again, and writes nothing when the symbol version is not the same just before the write. That does not notice an online change: do not write structures while someone changes the program.
+- **A device without handles is an error**, `no_handles` with exit code 8, and nothing is written. It counts as such when it answers with ADS error 0x701 or 0x702. With `--allow-unverified-addresses` adsctl then warns and writes to the addresses it looks up. An address can belong to another variable after a change of the program, so use the flag only while nobody changes it. adsctl compares the symbol version before the lookup and before the write, when the device has one, and an online change does not change that version.
+- The flag changes nothing else. adsctl does not go over to addresses when access is not permitted (0x704), when a handle became invalid, after a timeout, or once it has sent the write.
+- `access` in the JSON output is `handle` or `address`: how the values were written.
 - Nothing checks that a value written to `<group>:<offset>` fits the variable that is there.
 
 ## discover
@@ -276,6 +284,12 @@ adsctl route remove engineering --yes && adsctl route list
 
 ```sh
 adsctl sum write Main.a=6 Main.ro=4 --yes --format json | jq -r '.result.items[] | select(.outcome != "accepted") | [.name, .outcome, .error.message] | @tsv'
+```
+
+### See how a sum write reached the variables
+
+```sh
+adsctl sum write Main.a=6 Main.b=8 --yes --allow-unverified-addresses --format json | jq -r .result.access      # handle or address
 ```
 
 ### Is the PLC running?

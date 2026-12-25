@@ -50,16 +50,16 @@ func program(t *testing.T, value byte, before ...string) (*server.Server, string
 }
 
 // onlineChange is a device whose program changes from one server to the other,
-// right before it answers the nth request for the symbol version. The first two
-// come with the type table: one before it, one after it.
-func onlineChange(t *testing.T, before, after string, nth int32) string {
+// right before it answers the nth request with an index group. The first two
+// for the symbol version come with the type table: one before it, one after it.
+func onlineChange(t *testing.T, before, after string, group uint32, nth int32) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	version := binary.LittleEndian.AppendUint32(nil, adscodec.GroupSymbolVersion)
+	pattern := binary.LittleEndian.AppendUint32(nil, group)
 	go func() {
 		client, err := ln.Accept()
 		if err != nil {
@@ -81,7 +81,7 @@ func onlineChange(t *testing.T, before, after string, nth int32) string {
 			if err != nil {
 				return
 			}
-			if bytes.Contains(b[:n], version) {
+			if bytes.Contains(b[:n], pattern) {
 				seen.Add(1)
 			}
 			to := servers[0]
@@ -119,7 +119,7 @@ func TestOnlineChange(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			_, before := program(t, 1)
 			s, after := program(t, 2, "Main.other1", "Main.other2") // where Main.state and Main.x were
-			code, out, errOut := run(t, append(c.args, "-H", onlineChange(t, before, after, c.nth), "-t", "127.0.0.1.1.1", "--timeout", "2s")...)
+			code, out, errOut := run(t, append(c.args, "-H", onlineChange(t, before, after, adscodec.GroupSymbolVersion, c.nth), "-t", "127.0.0.1.1.1", "--timeout", "2s")...)
 			if code != c.code || !strings.Contains(out+errOut, c.want) {
 				t.Errorf("exit %d, want %d with %q; %q, %q", code, c.code, c.want, out, errOut)
 			}

@@ -2,6 +2,36 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.4.0
+
+**Status:** draft
+
+**Previous release:** v0.3.2
+
+`sum write` writes symbols by handle, no longer to their addresses. On go-ads v0.4.0.
+
+### Breaking
+
+- **On a device without handles for symbols, `sum write` by name is an error** (`no_handles`, exit code 8), and nothing is written. `--allow-unverified-addresses` allows what earlier versions did, with a warning.
+- **One `sum write` takes names or `<group>:<offset>` items, not both.** Use two commands.
+
+### Why
+
+Earlier versions looked up the address of each symbol and wrote there. After an online change of the PLC program, that address can belong to another variable, and nothing notices it. A device can refuse a handle that became invalid, with ADS error 0x711.
+
+### Added
+
+- `sum write --allow-unverified-addresses`. adsctl decides before it writes anything, and only when the device answers that it does not have handles (ADS errors 0x701 and 0x702). Access that is not permitted, an invalid handle, a timeout or a failed write never lead to addresses, and nothing is written twice.
+- `access` in the JSON output of `sum write`: `handle` or `address`.
+
+### What this does not do
+
+- A sum write is still not atomic.
+- A handle does not protect the layout of a structure: do not write structures while someone changes the PLC program.
+- It was not tested on a TwinCAT device. Writing by handle was tested against devices made with go-ads; no other server in the tests has all that it needs ([TESTING.md](https://github.com/otfabric/adsctl/blob/v0.4.0/TESTING.md)).
+
+---
+
 ## v0.3.2
 
 **Previous release:** v0.3.1

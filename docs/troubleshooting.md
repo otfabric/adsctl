@@ -32,6 +32,8 @@ Start with `adsctl info -v`. The first line of this table that fits is the place
 
 The device has no sum commands. `adsctl read` and `adsctl write` do the same with one request for each symbol.
 
+With `no_handles`, `sum write` found that the device has no handles for symbols. `adsctl write` needs them too. [`--allow-unverified-addresses`](commands.md#sum-write) writes to addresses, which is safe only while nobody changes the PLC program.
+
 ## The connection breaks when another tool runs
 
 An AMS router keeps one connection for an IP address. Two adsctl commands at the same time, or adsctl next to a TwinCAT installation on the same machine, take the connection from each other. Use one at a time, or another machine.

@@ -261,6 +261,7 @@ type sumWrite struct {
 }
 
 type sumWritten struct {
+	Access   string     `json:"access"`
 	Items    []sumWrite `json:"items"`
 	Accepted int        `json:"accepted"`
 	Refused  int        `json:"refused"`
@@ -269,23 +270,27 @@ type sumWritten struct {
 
 func newSumWriteCmd(a *app) *cobra.Command {
 	var t target
-	var yes, asHex bool
+	var yes, asHex, addresses bool
 	cmd := &cobra.Command{
 		Use:   "write item=value...",
 		Short: "Write several values with one request",
-		Long: `Write several values with one request (0xF081). An item is the name of a symbol, or
-<group>:<offset>:<type>. The values are those of adsctl write. With --hex they are
-bytes, and a place is <group>:<offset>.
+		Long: `Write several values with one request (0xF081). The items are names of symbols, or
+places: <group>:<offset>:<type>. One command takes names or places, not both. The
+values are those of adsctl write. With --hex they are bytes, and a place is
+<group>:<offset>.
 
 It is NOT atomic: the device writes what it can, and an item that fails does not undo
 the others. Every item is printed with its outcome: accepted, refused or unknown. The
 exit code is 7 when any was not accepted. An error of the whole request, such as a
 timeout, is about every item.
 
-adsctl looks up the names and converts the values first; when one of them is wrong,
-nothing is written. The request then has the addresses of the symbols, so do not use
-it while the PLC program is being changed: an address may belong to another variable
-by then. Nothing checks that a value written to a place fits what is there.`,
+adsctl opens the symbols and converts the values first; when one of them is wrong,
+nothing is written. The request then has a handle for each symbol, which the device
+can refuse when the PLC program changed. A device without handles is an error. With
+--allow-unverified-addresses adsctl then writes to the addresses of the symbols: do
+not use it while the PLC program is being changed, because an address may belong to
+another variable by then. Nothing checks that a value written to a place fits what is
+there.`,
 		Example: "  adsctl sum write Main.setpoint=21.5 Main.enable=true --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl sum write 0x4020:4:REAL=21.5 0x4020:8:INT=-5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -307,40 +312,25 @@ by then. Nothing checks that a value written to a place fits what is there.`,
 						}
 					}
 				}
+				for _, i := range items {
+					if i.placed != items[0].placed {
+						return errs.New(errs.Usage, "usage", "%s and %s: one command writes names or places, not both", items[0].text, i.text)
+					}
+				}
 				if err := confirmed(yes, "sum write"); err != nil {
 					return err
 				}
 				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
-					table := &typeTable{a: a, d: d}
-					load := table.loadToWrite
-					if asHex {
-						load = nil
+					w := sumWriter{table: &typeTable{a: a, d: d}, items: items, asHex: asHex, sent: sent}
+					if items[0].placed {
+						return w.places(ctx, nil)
 					}
-					if err := resolve(ctx, table, items, load); err != nil {
+					err := w.byHandle(ctx)
+					if e, ok := errors.AsType[*errs.Error](err); !addresses || !ok || e.Code != "no_handles" {
 						return err
 					}
-					requests := make([]adscodec.WriteRequest, len(items))
-					for n := range items {
-						i := &items[n]
-						if i.err != nil {
-							return i.err
-						}
-						if !i.placed {
-							if err := i.fit(table.codec, asHex); err != nil {
-								return err
-							}
-						}
-						requests[n] = adscodec.WriteRequest{Group: i.symbol.Group, Offset: i.symbol.Offset, Data: i.data}
-					}
-					if err := table.check(ctx, 0); err != nil {
-						return err
-					}
-					*sent = true
-					results, err := d.SumWrite(ctx, requests)
-					if err != nil {
-						return errs.Changed(sumError(err, len(items), "write"))
-					}
-					return a.sumWritten(table, items, results)
+					a.warn("the device has no handles for symbols: writing to addresses, which nothing protects from a change of the PLC program")
+					return w.byAddress(ctx)
 				})
 			})
 		},
@@ -348,7 +338,111 @@ by then. Nothing checks that a value written to a place fits what is there.`,
 	t.flags(cmd)
 	yesFlag(cmd, &yes)
 	cmd.Flags().BoolVar(&asHex, "hex", false, "The values are bytes in hex")
+	cmd.Flags().BoolVar(&addresses, "allow-unverified-addresses", false, "When the device has no handles, write names to their addresses, which can belong to other variables after a change of the PLC program")
 	return cmd
+}
+
+// sumWriter writes the items of one command, with one request.
+type sumWriter struct {
+	table *typeTable
+	items []sumItem
+	asHex bool
+	sent  *bool // set right before the request that writes
+
+	handles []*client.Handle // open, in the order of the items
+	single  bool             // the device opens and closes one at a time
+}
+
+func (w *sumWriter) load() func(context.Context, string) error {
+	if w.asHex {
+		return nil
+	}
+	return w.table.loadToWrite
+}
+
+// convert makes the bytes of all items, which are names.
+func (w *sumWriter) convert() error {
+	for n := range w.items {
+		i := &w.items[n]
+		if i.err != nil {
+			return i.err
+		}
+		if err := i.fit(w.table.codec, w.asHex); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// byHandle writes names by handle. The error no_handles comes before anything
+// was written.
+func (w *sumWriter) byHandle(ctx context.Context) error {
+	defer func() { w.release(ctx) }()
+	if err := w.open(ctx, w.load()); err != nil {
+		return err
+	}
+	if err := w.convert(); err != nil {
+		return err
+	}
+	if err := w.table.check(ctx, 0); err != nil {
+		return err
+	}
+	writes := make([]client.HandleWrite, len(w.handles))
+	for n, h := range w.handles {
+		writes[n] = client.HandleWrite{Handle: h, Data: w.items[n].data}
+	}
+	*w.sent = true
+	results, err := w.table.d.SumWriteHandles(ctx, writes)
+	return w.done(accessHandle, results, err)
+}
+
+// byAddress writes names to their addresses, for a device without handles. The
+// symbol version is no proof that the addresses are right: an online change
+// does not change it.
+func (w *sumWriter) byAddress(ctx context.Context) error {
+	version, ok, err := symbolVersion(ctx, w.table.d)
+	if err != nil {
+		return err
+	}
+	if err := resolve(ctx, w.table, w.items, w.load()); err != nil {
+		return err
+	}
+	if err := w.convert(); err != nil {
+		return err
+	}
+	return w.places(ctx, func() error {
+		if !ok {
+			return nil
+		}
+		now, _, err := symbolVersion(ctx, w.table.d)
+		if err == nil && now != version {
+			err = errs.New(errs.Protocol, "stale_types", "the symbol version of the device changed from %d to %d while adsctl looked up the addresses", version, now)
+		}
+		return err
+	})
+}
+
+// places writes to the places of the items, after check.
+func (w *sumWriter) places(ctx context.Context, check func() error) error {
+	requests := make([]adscodec.WriteRequest, len(w.items))
+	for n, i := range w.items {
+		requests[n] = adscodec.WriteRequest{Group: i.symbol.Group, Offset: i.symbol.Offset, Data: i.data}
+	}
+	if check != nil {
+		if err := check(); err != nil {
+			return err
+		}
+	}
+	*w.sent = true
+	results, err := w.table.d.SumWrite(ctx, requests)
+	return w.done(accessAddress, results, err)
+}
+
+func (w *sumWriter) done(access string, results []adscodec.SumResult, err error) error {
+	if err != nil {
+		return errs.Changed(sumError(err, len(w.items), "write"))
+	}
+	return w.table.a.sumWritten(access, w.table, w.items, results)
 }
 
 // fit converts the value to the type of the symbol and checks its size.
@@ -367,8 +461,8 @@ func (i *sumItem) fit(types *adscodec.Types, asHex bool) error {
 	return nil
 }
 
-func (a *app) sumWritten(table *typeTable, items []sumItem, results []adscodec.SumResult) error {
-	var out sumWritten
+func (a *app) sumWritten(access string, table *typeTable, items []sumItem, results []adscodec.SumResult) error {
+	out := sumWritten{Access: access}
 	var lines []string
 	for n, i := range items {
 		s := i.symbol
