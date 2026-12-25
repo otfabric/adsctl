@@ -116,8 +116,8 @@ func (b *box) add(e adscodec.RouteEntry) {
 
 type failure struct {
 	Error struct {
-		Kind, Code, Message, Outcome, Hint string
-		ADSError                           uint32
+		Kind, Code, Message, Outcome, Access, Hint string
+		ADSError                                   uint32
 	}
 }
 

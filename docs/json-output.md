@@ -100,7 +100,7 @@ A failure writes one document to stdout. When stdout itself fails, it goes to st
 }
 ```
 
-`kind`, `code` and `outcome` are in [exitcodes.md](exitcodes.md). `outcome` is there for the commands that change a device, `adsError` when the device answered with an error, and `hint`, a text for people, when adsctl knows the usual cause. The texts of `message` and `hint` can change.
+`kind`, `code` and `outcome` are in [exitcodes.md](exitcodes.md). `outcome` is there for the commands that change a device, `access` for `sum write`, `handle` or `address`, once that is decided, also with the outcome `unknown`, `adsError` when the device answered with an error, and `hint`, a text for people, when adsctl knows the usual cause. The texts of `message` and `hint` can change.
 
 ## version
 

@@ -8,7 +8,11 @@ Each release gets a section here before it is made: a heading with the version, 
 
 **Previous release:** v0.3.2
 
-`sum write` writes symbols by handle, no longer to their addresses. On go-ads v0.4.0.
+`sum write` writes symbols by handle, no longer to their addresses. On go-ads v0.5.0.
+
+### Fixed
+
+- **`write` and `sum write` could use the type a symbol had before an online change.** adsctl read the type first and got the handle after that. When the program changed in between and the variable kept its size, a value could be written as the old type, for example a `DINT` into what had become a `REAL`. Now it gets the handle first. This was found with a simulated device.
 
 ### Breaking
 
@@ -21,8 +25,8 @@ Earlier versions looked up the address of each symbol and wrote there. After an 
 
 ### Added
 
-- `sum write --allow-unverified-addresses`. adsctl decides before it writes anything, and only when the device answers that it does not have handles (ADS errors 0x701 and 0x702). Access that is not permitted, an invalid handle, a timeout or a failed write never lead to addresses, and nothing is written twice.
-- `access` in the JSON output of `sum write`: `handle` or `address`.
+- `sum write --allow-unverified-addresses`. adsctl decides before it writes anything, and only when the device refuses every handle as unsupported (ADS errors 0x701 and 0x702). Access that is not permitted, an invalid handle, a timeout or a failed write never lead to addresses, and nothing is written twice.
+- `access` in the JSON output of `sum write`, also of its errors: `handle` or `address`.
 
 ### What this does not do
 

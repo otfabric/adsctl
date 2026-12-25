@@ -158,6 +158,7 @@ func TestSumWriteByHandle(t *testing.T) {
 		open, value, closing = adscodec.GroupHandleByName, adscodec.GroupValueByHandle, adscodec.GroupReleaseHandle
 		sumWrite, sumOpen    = adscodec.GroupSumWrite, adscodec.GroupSumReadWrite
 		version              = adscodec.GroupSymbolVersion
+		entries              = adscodec.GroupInfoByNameEx
 	)
 	two := []string{"Main.x=5", "Main.state=0300", "--hex"} // no type table
 	plain := []string{"Main.x=5", "Main.x=6"}
@@ -181,7 +182,7 @@ func TestSumWriteByHandle(t *testing.T) {
 		{"enumeration", []string{"Main.x=5", "Main.state=Set"}, nil, 0, []string{`"access": "handle"`, `"accepted": 2`}, 4, 2, 0, 5},
 		{"the flag does not matter", with(plain, flag), nil, 0, []string{`"access": "handle"`}, 2, 2, 0, 6},
 
-		{"a wrong value", []string{"Main.x=5", "Main.x=70000"}, nil, 3, []string{"not_sent"}, 2, 0, 0, 1},
+		{"a wrong value", []string{"Main.x=5", "Main.x=70000"}, nil, 3, []string{"not_sent", `"access": "handle"`}, 2, 0, 0, 1},
 		{"a wrong size", []string{"Main.x=0500", "Main.x=05", "--hex"}, nil, 3, []string{"not_sent"}, 2, 0, 0, 1},
 		{"an unknown symbol", []string{"Main.x=5", "Main.nope=5", flag}, nil, 6, []string{"not_sent", "symbol_not_found"}, 1, 0, 0, 1},
 		{"no type table", []string{"Main.x=5", "Main.state=Set"}, swap(adscodec.GroupUploadInfo2, r701), 8, []string{"not_sent"}, 2, 0, 0, 1},
@@ -198,12 +199,23 @@ func TestSumWriteByHandle(t *testing.T) {
 		{"addresses, the symbol version may not be read", with(plain, flag), all(swap(open, r702), swap(version, r704)), 6, []string{"not_sent", `"adsError": 1796`}, 0, 0, 0, 1},
 		{"addresses, a wrong symbol version", with(plain, flag), all(swap(open, r702), swap(version, noVersion)), 6, []string{"not_sent", "invalid_answer"}, 0, 0, 0, 1},
 		{"addresses, another program", with(plain, flag), all(swap(open, r702), once(swap(version, otherVersion), version)), 6, []string{"not_sent", "stale_types"}, 0, 0, 0, 1},
-		{"addresses, no answer", with(plain, flag), all(swap(open, r702), drop(sumWrite, symbols)), 5, []string{`"outcome": "unknown"`}, 0, 0, 2, 1},
+		{"addresses, no symbol version any more", with(plain, flag), all(swap(open, r702), from(2, swap(version, r701), version)), 6, []string{"not_sent", "stale_types", `"access": "address"`}, 0, 0, 0, 1},
+		{"addresses, a symbol version after all", with(plain, flag), all(swap(open, r702), once(swap(version, r701), version)), 6, []string{"not_sent", "stale_types"}, 0, 0, 0, 1},
+		{"addresses, no answer", with(plain, flag), all(swap(open, r702), drop(sumWrite, symbols)), 5, []string{`"outcome": "unknown"`, `"access": "address"`}, 0, 0, 2, 1},
 
 		{"not permitted", with(plain, flag), swap(open, r704), 6, []string{"not_sent", `"adsError": 1796`}, 0, 0, 0, 1},
 		{"sum read-write not permitted", with(plain, flag), swap(sumOpen, r704), 6, []string{"not_sent", `"adsError": 1796`}, 0, 0, 0, 1},
 		{"one not permitted, one unsupported", with(plain, flag), nth(open, r702, r704), 6, []string{"not_sent", `"adsError": 1796`}, 0, 0, 0, 1},
 		{"the same, one at a time", with(plain, flag), all(swap(sumOpen, r701), once(swap(open, r702), open), swap(open, r704)), 6, []string{"not_sent", `"adsError": 1796`}, 0, 0, 0, 1},
+		// A handle proves that the device has them.
+		{"one handle, one unsupported", with(plain, flag), nth(open, open, r702), 6, []string{"not_sent", `"adsError": 1794`}, 1, 0, 0, 1},
+		{"the same, the other way round", with(plain, flag), nth(open, r702, open), 6, []string{"not_sent", `"adsError": 1794`}, 1, 0, 0, 1},
+		{"the same, one after the other", with(plain, flag), all(swap(sumOpen, r701), from(3, swap(open, r702), open)), 6, []string{"not_sent", `"adsError": 1794`}, 1, 0, 0, 1},
+		{"handles, no entries", with(plain, flag), swap(entries, r702), 6, []string{"not_sent", `"adsError": 1794`}, 2, 0, 0, 1},
+		{"handles, no entries in a sum command", with(plain, flag), swap(entries, r702, sumOpen), 6, []string{"not_sent", `"adsError": 1794`}, 2, 0, 0, 1},
+		{"handles, no sum command for the entries", with(plain, flag), swap(sumOpen, r701, entries), 8, []string{"not_sent", `"adsError": 1793`}, 2, 0, 0, 1},
+		{"handles, no entries, one after the other", with(plain, flag), all(swap(sumOpen, r701), swap(entries, r702)), 6, []string{"not_sent", `"adsError": 1794`}, 2, 0, 0, 1},
+		{"no handles any more after the type table", []string{"Main.x=5", "Main.state=Set", flag}, from(2, swap(open, r702), open), 6, []string{"not_sent", `"adsError": 1794`}, 2, 0, 0, 1},
 		{"no answer to the open", with(plain, flag), drop(open), 5, []string{"not_sent"}, 0, 0, 0, 1},
 
 		{"one at a time", plain, swap(sumOpen, r701), 0, []string{`"access": "handle"`, `"accepted": 2`}, 2, 2, 0, 6},
@@ -212,8 +224,8 @@ func TestSumWriteByHandle(t *testing.T) {
 		{"one invalid handle", with(plain, flag), nth(value, value, r711), 7, []string{`"access": "handle"`, `"accepted": 1`, `"refused": 1`, `"adsError": 1809`}, 2, 2, 0, 5},
 		{"all handles invalid", with(plain, flag), swap(value, r711), 7, []string{`"accepted": 0`, `"refused": 2`}, 2, 2, 0, 1},
 		{"no write by handle", with(plain, flag), swap(value, r702), 7, []string{`"accepted": 0`, `"refused": 2`}, 2, 2, 0, 1},
-		{"no sum write", with(plain, flag), swap(sumWrite, r701, value), 8, []string{`"outcome": "refused"`, "use adsctl write"}, 2, 2, 0, 1},
-		{"no answer to the write", with(plain, flag), drop(sumWrite, value), 5, []string{`"outcome": "unknown"`}, 2, 2, 0, 1},
+		{"no sum write", with(plain, flag), swap(sumWrite, r701, value), 8, []string{`"outcome": "refused"`, "use adsctl write", `"access": "handle"`}, 2, 2, 0, 1},
+		{"no answer to the write", with(plain, flag), drop(sumWrite, value), 5, []string{`"outcome": "unknown"`, `"access": "handle"`}, 2, 2, 0, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, address := refusing(t)
@@ -233,6 +245,9 @@ func TestSumWriteByHandle(t *testing.T) {
 			if b, err := s.Value("Main.x"); err != nil || b[0] != c.x {
 				t.Errorf("Main.x holds %v, want %d: %v", b, c.x, err)
 			}
+			if strings.Contains(out, "no_handles") && strings.Contains(out, `"access"`) {
+				t.Error("an access although none was chosen")
+			}
 			if t.Failed() {
 				t.Logf("%s\n%s", out, errOut)
 			}
@@ -248,6 +263,19 @@ func once(edit func([]byte) []byte, group uint32) func([]byte) []byte {
 			return b
 		}
 		done = true
+		return edit(b)
+	}
+}
+
+// from applies edit to the nth request with a group and to those after it.
+func from(n int, edit func([]byte) []byte, group uint32) func([]byte) []byte {
+	return func(b []byte) []byte {
+		if bytes.Contains(b, le(group)) {
+			n--
+		}
+		if n > 0 {
+			return b
+		}
 		return edit(b)
 	}
 }
@@ -308,6 +336,52 @@ func TestSumWriteCancelled(t *testing.T) {
 				t.Errorf("Main.x holds %v, %v", b, err)
 			}
 		})
+	}
+}
+
+// Explicit places are addresses, also when nothing comes back.
+func TestSumWriteAccessOfPlaces(t *testing.T) {
+	for _, args := range [][]string{{"-H", silent(t)}, {"-H", "127.0.0.1:1"}} {
+		code, out, _ := run(t, append([]string{"sum", "write", "1:0:INT=1", "--yes", "-t", "127.0.0.1.1.1", "--timeout", "100ms", "--format=json"}, args...)...)
+		var f failure
+		decode(t, out, &f)
+		if code == 0 || f.Error.Access != accessAddress || f.Error.Outcome == "" {
+			t.Errorf("exit %d, %s", code, out)
+		}
+	}
+	// The output fails after the write.
+	_, address := refusing(t)
+	var errOut bytes.Buffer
+	if code := Run(t.Context(), []string{"sum", "write", "Main.x=5", "--yes", "--format=json", "-H", address, "-t", "127.0.0.1.1.1"}, failingWriter{}, &errOut); code != errs.ExitInternal || !strings.Contains(errOut.String(), `"access":"handle"`) || !strings.Contains(errOut.String(), `"outcome":"accepted"`) {
+		t.Errorf("exit %d, %s", code, &errOut)
+	}
+}
+
+// The type of a symbol is read after its handle, so it is never older.
+func TestHandleBeforeEntry(t *testing.T) {
+	for _, args := range [][]string{{"sum", "write", "Main.x=5"}, {"write", "Main.x", "5"}} {
+		_, address := refusing(t)
+		p := newTap(t, address, swap(adscodec.GroupSumReadWrite, r701))
+		if code, out, errOut := run(t, append(args, "--yes", "-H", p.address, "-t", "127.0.0.1.1.1")...); code != 0 {
+			t.Errorf("%v: exit %d, %s%s", args, code, out, errOut)
+		}
+		handle, entry := -1, -1
+		p.mu.Lock()
+		for n, b := range p.sent {
+			if bytes.Contains(b, le(adscodec.GroupSumReadWrite)) {
+				continue // refused
+			}
+			if bytes.Contains(b, le(adscodec.GroupHandleByName)) {
+				handle = n
+			}
+			if bytes.Contains(b, le(adscodec.GroupInfoByNameEx)) {
+				entry = n
+			}
+		}
+		p.mu.Unlock()
+		if handle < 0 || entry < handle {
+			t.Errorf("%v: handle in request %d, entry in %d", args, handle, entry)
+		}
 	}
 }
 

@@ -27,7 +27,8 @@ func lacks(err error) bool {
 	return ok && (code == adscodec.CodeServiceNotSupported || code == adscodec.CodeInvalidIndexGroup)
 }
 
-// noHandles is the error of a device that has no handles for symbols.
+// noHandles is the error of a device that has no handles for symbols: it said so
+// for every symbol, and never gave one.
 func noHandles(err error) *errs.Error {
 	e := errs.New(errs.Unsupported, "no_handles", "the device has no handles for symbols: %w", err)
 	e.ADSError = errs.Classify(err).ADSError
@@ -63,7 +64,7 @@ func (w *sumWriter) openOnce(ctx context.Context) error {
 		names[n] = i.text
 	}
 	results, err := d.SumOpen(ctx, names)
-	if lacks(err) {
+	if errors.Is(err, client.ErrNoHandle) && lacks(err) {
 		// No sum read-write, and maybe handles all the same: ask for one after
 		// the other. That changes nothing on the device.
 		w.single, results, err = true, nil, nil
@@ -86,8 +87,10 @@ func (w *sumWriter) openOnce(ctx context.Context) error {
 		} else if missing == nil || lacks(missing) { // any other reason comes first
 			missing = r.Err
 		}
+		// Without ErrNoHandle, the device gave a handle and refused the entry.
+		w.proven = w.proven || r.Err == nil || !errors.Is(r.Err, client.ErrNoHandle)
 	}
-	if lacks(missing) {
+	if lacks(missing) && !w.proven {
 		return noHandles(missing)
 	}
 	return missing

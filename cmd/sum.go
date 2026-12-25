@@ -320,8 +320,12 @@ there.`,
 				if err := confirmed(yes, "sum write"); err != nil {
 					return err
 				}
-				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
-					w := sumWriter{table: &typeTable{a: a, d: d}, items: items, asHex: asHex, sent: sent}
+				w := sumWriter{items: items, asHex: asHex, sent: sent}
+				if items[0].placed {
+					w.access = accessAddress
+				}
+				err := a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+					w.table = &typeTable{a: a, d: d}
 					if items[0].placed {
 						return w.places(ctx, nil)
 					}
@@ -332,6 +336,7 @@ there.`,
 					a.warn("the device has no handles for symbols: writing to addresses, which nothing protects from a change of the PLC program")
 					return w.byAddress(ctx)
 				})
+				return errs.WithAccess(err, w.access)
 			})
 		},
 	}
@@ -351,6 +356,8 @@ type sumWriter struct {
 
 	handles []*client.Handle // open, in the order of the items
 	single  bool             // the device opens and closes one at a time
+	proven  bool             // the device has handles: it gave one
+	access  string           // how the variables are reached, once that is decided
 }
 
 func (w *sumWriter) load() func(context.Context, string) error {
@@ -381,6 +388,7 @@ func (w *sumWriter) byHandle(ctx context.Context) error {
 	if err := w.open(ctx, w.load()); err != nil {
 		return err
 	}
+	w.access = accessHandle
 	if err := w.convert(); err != nil {
 		return err
 	}
@@ -393,13 +401,14 @@ func (w *sumWriter) byHandle(ctx context.Context) error {
 	}
 	*w.sent = true
 	results, err := w.table.d.SumWriteHandles(ctx, writes)
-	return w.done(accessHandle, results, err)
+	return w.done(results, err)
 }
 
 // byAddress writes names to their addresses, for a device without handles. The
 // symbol version is no proof that the addresses are right: an online change
 // does not change it.
 func (w *sumWriter) byAddress(ctx context.Context) error {
+	w.access = accessAddress
 	version, ok, err := symbolVersion(ctx, w.table.d)
 	if err != nil {
 		return err
@@ -411,14 +420,16 @@ func (w *sumWriter) byAddress(ctx context.Context) error {
 		return err
 	}
 	return w.places(ctx, func() error {
-		if !ok {
-			return nil
+		now, still, err := symbolVersion(ctx, w.table.d)
+		switch {
+		case err != nil:
+			return err
+		case still != ok:
+			return errs.New(errs.Protocol, "stale_types", "the device gave a symbol version only before or only after adsctl looked up the addresses")
+		case now != version:
+			return errs.New(errs.Protocol, "stale_types", "the symbol version of the device changed from %d to %d while adsctl looked up the addresses", version, now)
 		}
-		now, _, err := symbolVersion(ctx, w.table.d)
-		if err == nil && now != version {
-			err = errs.New(errs.Protocol, "stale_types", "the symbol version of the device changed from %d to %d while adsctl looked up the addresses", version, now)
-		}
-		return err
+		return nil
 	})
 }
 
@@ -435,14 +446,14 @@ func (w *sumWriter) places(ctx context.Context, check func() error) error {
 	}
 	*w.sent = true
 	results, err := w.table.d.SumWrite(ctx, requests)
-	return w.done(accessAddress, results, err)
+	return w.done(results, err)
 }
 
-func (w *sumWriter) done(access string, results []adscodec.SumResult, err error) error {
+func (w *sumWriter) done(results []adscodec.SumResult, err error) error {
 	if err != nil {
 		return errs.Changed(sumError(err, len(w.items), "write"))
 	}
-	return w.table.a.sumWritten(access, w.table, w.items, results)
+	return w.table.a.sumWritten(w.access, w.table, w.items, results)
 }
 
 // fit converts the value to the type of the symbol and checks its size.
