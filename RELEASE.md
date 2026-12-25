@@ -4,13 +4,12 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.6.1
 
-**Status:** draft
-
 **Previous release:** v0.6.0
 
 ### Fixed
 
 - **`read` and `watch` could show a value with the types of another program after the device had said that the program changed.** For a structure, an array or an enumeration, adsctl opens the symbol, reads the type table, releases the handle and opens the symbol again. When the device refused that release, for example with 0x711, symbol version invalid, adsctl only logged it. The command now ends with that error and shows no value, also when the change came before the type table was read and the value would have been right: run it again. A device with a counter of online changes was checked once more afterwards; one without it was not.
+- **`read` and `sum read` went on after the device had said that the program changed.** Both show their values at the end. When the device answered 0x711 to any request before that, also when `read` released the handle of a value it had, the next symbols were still read with the same type table. The command now stops at once with that error and shows none of the values. The same for elementary types. `watch` keeps what it has shown when a handle is released at its end.
 
 ---
 

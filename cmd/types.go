@@ -122,7 +122,9 @@ func (t *typeTable) open(ctx context.Context, name string, load func(context.Con
 		return h, nil
 	}
 	if err != nil {
-		t.a.release(context.WithoutCancel(ctx), h)
+		if changed := t.a.release(context.WithoutCancel(ctx), h); changed != nil {
+			err = fmt.Errorf("symbol %q: release the first handle: %w", name, changed)
+		}
 		return nil, err
 	}
 	if err := h.Close(ctx); err != nil {

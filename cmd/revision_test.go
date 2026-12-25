@@ -410,13 +410,51 @@ func TestPreliminaryReleaseOfRead(t *testing.T) {
 			}
 		}
 	}
-	// The release after the value was read or shown: it is the second one.
-	for _, args := range [][]string{{"read", "Main.state"}, {"watch", "Main.state", "--count", "1"}} {
-		_, address := refusing(t)
-		p := newTap(t, address, from(2, swap(release, r711), release))
-		exit, out, errOut := run(t, append(args, "-H", p.address, "-t", "127.0.0.1.1.1")...)
-		if exit != 0 || !strings.Contains(out, "Main.state = Old (E_State)") || p.count(release) != 2 {
-			t.Errorf("%v: exit %d, %d releases: %s%s", args, exit, p.count(release), out, errOut)
-		}
+	// The last release of watch comes after the value was shown.
+	_, address := refusing(t)
+	p := newTap(t, address, from(2, swap(release, r711), release))
+	exit, out, errOut := run(t, "watch", "Main.state", "--count", "1", "-H", p.address, "-t", "127.0.0.1.1.1")
+	if exit != 0 || !strings.Contains(out, "Main.state = Old (E_State)") || p.count(release) != 2 {
+		t.Errorf("watch: exit %d, %d releases: %s%s", exit, p.count(release), out, errOut)
+	}
+}
+
+// read shows nothing before its end. So after any answer that the program
+// changed, it sends nothing for the next symbol and shows no value.
+func TestReadStopsAfterProgramChange(t *testing.T) {
+	const release, read, open = adscodec.GroupReleaseHandle, adscodec.GroupValueByHandle, adscodec.GroupHandleByName
+	for name, c := range map[string]struct {
+		device func(*testing.T) (*server.Server, string)
+		group  uint32
+		at     int // which request of the group that the device accepts
+		opened int // handles asked for when it ends
+		args   []string
+	}{
+		// Main.state is opened twice. Its types need two looks at the revision, and
+		// each asks for two handles.
+		"release, no counter":            {refusing, release, 2, 6, []string{"read", "Main.state", "Main.state"}},
+		"release, counter":               {counting, release, 6, 6, []string{"read", "Main.state", "Main.state"}},
+		"release, one symbol":            {refusing, release, 2, 6, []string{"read", "Main.state"}},
+		"release, one symbol, counter":   {counting, release, 6, 6, []string{"read", "Main.state"}},
+		"release, elementary after enum": {refusing, release, 3, 7, []string{"read", "Main.state", "Main.x", "Main.x"}},
+		"release, elementary":            {refusing, release, 1, 1, []string{"read", "Main.x", "Main.state"}},
+		"value of the second":            {refusing, read, 2, 7, []string{"read", "Main.state", "Main.x", "Main.x"}},
+		"handle of the second":           {refusing, open, 3, 7, []string{"read", "Main.state", "Main.x", "Main.x"}},
+		"sum read, second lookup":        {refusing, adscodec.GroupInfoByNameEx, 4, 4, []string{"sum", "read", "Main.state", "Main.x"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, address := c.device(t)
+			p := newTap(t, address, from(c.at, once(swap(c.group, r711), c.group), c.group))
+			exit, out, errOut := run(t, append(c.args, "-H", p.address, "-t", "127.0.0.1.1.1")...)
+			if exit != errs.ExitProtocol || strings.Contains(out, "=") || !strings.Contains(errOut, "0x711") || p.count(open) != c.opened {
+				t.Errorf("exit %d, %d handles: %s%s", exit, p.count(open), out, errOut)
+			}
+		})
+	}
+	// Any other error of the release does not say that.
+	_, address := refusing(t)
+	p := newTap(t, address, from(2, once(swap(release, r704), release), release))
+	if exit, out, errOut := run(t, "read", "Main.state", "Main.x", "-H", p.address, "-t", "127.0.0.1.1.1"); exit != 0 || strings.Count(out, "=") != 2 {
+		t.Errorf("0x704: exit %d: %s%s", exit, out, errOut)
 	}
 }

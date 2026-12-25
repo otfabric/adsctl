@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -389,7 +390,7 @@ how much.`,
 					v, err := a.read(ctx, table, name)
 					if err != nil {
 						e := errs.Classify(err)
-						if e.ADSError == nil || table.broken != nil { // not only this symbol
+						if e.ADSError == nil || table.broken != nil || programChanged(err) { // not only this symbol
 							return err
 						}
 						if failed++; first == nil {
@@ -432,20 +433,35 @@ func (a *app) read(ctx context.Context, table *typeTable, name string) (value, e
 	if err != nil {
 		return value{}, err
 	}
-	defer a.release(context.WithoutCancel(ctx), h)
 	b, err := h.Read(ctx)
+	// Nothing was shown yet, so this release can still tell that the value, and
+	// those before it, may not go with their types.
+	if changed := a.release(context.WithoutCancel(ctx), h); changed != nil {
+		err = fmt.Errorf("release the handle: %w", changed)
+	}
 	if err != nil {
 		return value{}, fmt.Errorf("symbol %q: %w", name, err)
 	}
 	return table.value(h.Symbol(), b), nil
 }
 
-// release closes a handle. ctx must not have ended.
-func (a *app) release(ctx context.Context, h *client.Handle) {
-	if err := h.Close(ctx); err != nil {
-		a.logger.Info("symbol handle not released", "symbol", h.Symbol().Name, "error", err)
+// release closes a handle. ctx must not have ended. It returns an error only
+// when the device answers that the program changed; any other is logged.
+func (a *app) release(ctx context.Context, h *client.Handle) error {
+	err := h.Close(ctx)
+	if err == nil {
+		return nil
 	}
+	a.logger.Info("symbol handle not released", "symbol", h.Symbol().Name, "error", err)
+	if programChanged(err) {
+		return err
+	}
+	return nil
 }
+
+// programChanged tells whether the device answered that a handle is from before
+// a change of the program. No type table read before that is of use any more.
+func programChanged(err error) bool { return errors.Is(err, adscodec.CodeSymbolVersionInvalid) }
 
 func newWriteCmd(a *app) *cobra.Command {
 	var t target
@@ -531,7 +547,7 @@ read, it writes nothing either way.`,
 					if err != nil {
 						return err
 					}
-					defer func() { a.release(context.WithoutCancel(ctx), h) }()
+					defer func() { _ = a.release(context.WithoutCancel(ctx), h) }() // the write was answered
 					table := &typeTable{a: a, d: d}
 					var bound *client.TypedHandle // for a type that needs the table
 					if !asHex {
