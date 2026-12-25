@@ -15,7 +15,9 @@ Do not open a public issue. Report it in a [private advisory](https://github.com
 
 - **The network.** ADS has no encryption and no authentication. Whoever can reach a device, or the path to it, can read and change what adsctl reads and changes. Use protected networks only.
 - **The device.** Its answers are not trusted: go-ads checks and limits them, and adsctl escapes control characters in names, types, comments and strings, so that a device cannot control your terminal. JSON strings are escaped by JSON; escape them again before you print them.
-- **Changes.** `write` and `control` send nothing without `--yes`. This protects against mistakes, not against somebody who can run adsctl.
-- **`adsctl serve`.** It listens on the loopback address unless told otherwise, and lets in only clients with a route. A route is a filter, not authentication: an AMS NetID is what the client says it is. `--insecure-allow-any-client` removes the filter. The number of connections and the memory are limited by go-ads.
+- **Changes.** The commands that change a device, `write`, `sum write`, `control`, `route add`, `route remove` and `route add-with-password`, send nothing without `--yes`. This protects against mistakes, not against somebody who can run adsctl.
+- **The password of a route.** `route add-with-password` sends a user name and password of the device without encryption, as the protocol wants it. Everyone on the path can read them. It sends nothing without `--insecure-send-password-in-clear`, sends them once, and never to a broadcast address. adsctl takes the password from the terminal or from stdin only, and does not print, log or store it. Use an account that has no other purpose, and change its password when the network may have been watched.
+- **Discovery.** Anyone in the network can answer `adsctl discover` with any name and NetID.
+- **`adsctl serve`.** It listens on the loopback address unless told otherwise, and lets in only clients with a route. A route is a filter, not authentication: an AMS NetID is what the client says it is. `--insecure-allow-any-client` removes the filter. The number of connections and the memory are limited by go-ads. `--discovery` tells its name and NetID to everyone who can reach that address.
 
-adsctl reads no credentials and sends no usage data.
+adsctl sends no usage data.

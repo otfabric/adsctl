@@ -5,13 +5,32 @@ Start with `adsctl info -v`. The first line of this table that fits is the place
 | What you see | What it means | What to do |
 |---|---|---|
 | Exit 4 or 5, `no TCP connection to the AMS router` | Nothing answers at `--host` | Check the address, the network, and that a firewall on the device lets in TCP port 48898 |
-| Exit 4 or 5, `connected, but there was no answer at all` | The router dropped the request, almost always because it has no route to you | Add a route on the device for the AMS address in the hint and the IP address of your machine. Or set `--source` to the NetID the route has |
-| Exit 6, `target machine not found (0x7)` | The router works; the NetID in `--target` is not its own | Take the NetID from the device |
+| Exit 4 or 5, `connected, but there was no answer at all` | The router dropped the request, almost always because it has no route to you | Add a route for the AMS address in the hint and the IP address of your machine: on the device, or with [`adsctl route add-with-password`](commands.md#route-add-with-password). Or set `--source` to the NetID the route has |
+| Exit 6, `target machine not found (0x7)` | The router works; the NetID in `--target` is not its own | `adsctl discover` with the address of the device gives its NetID |
 | Exit 6, `target port not found (0x6)` | The device is right; nothing runs on this ADS port | The first PLC runtime is 851 in TwinCAT 3 and 801 in TwinCAT 2. It exists only after a PLC program is activated |
 | `info` works, `symbols` ends with exit 6 or 8 | The port has no symbols | Use the port of the PLC runtime |
 | Exit 6, `symbol not found (0x710)` | The name is wrong, or the program is not loaded | `adsctl symbols part` lists the names that have the part |
 | Exit 6, `not permitted (0x704)` | The variable is read-only | `adsctl symbols` shows the flags |
 | Exit 5 after other requests worked | The device is slow or the network loses packets | `--timeout 20s`; compare the response time in `adsctl info` |
+
+## discover finds nothing
+
+- The device is in another network: a broadcast stays in its own. Ask for the address of the device: `adsctl discover 192.0.2.10`.
+- A firewall drops UDP port 48899, on the device or on your machine. The answers come from port 48899 of the device to a port of adsctl.
+
+## route add-with-password does not work
+
+| What you see | What to do |
+|---|---|
+| `password_in_clear`, exit 2 | Nothing was sent. Read [what the flag means](commands.md#route-add-with-password) first |
+| Exit 6, `not permitted (0x704)` | The user name or password is wrong, or the user may not add routes |
+| Exit 6, `invalid answer`, outcome `unknown` | Usually the same: some devices answer a wrong password that way |
+| Exit 5, outcome `unknown` | No answer: check the address and UDP port 48899, then `adsctl info`, because the device may have the route |
+| It is accepted, and `adsctl info` still gets no answer | The route is for another address: compare the source in `adsctl info -v` with the NetID and address in the answer, and set `--source` and `--route-address` |
+
+## sum read or sum write ends with exit 8
+
+The device has no sum commands. `adsctl read` and `adsctl write` do the same with one request for each symbol.
 
 ## The connection breaks when another tool runs
 

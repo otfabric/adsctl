@@ -19,6 +19,7 @@ import (
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/ams"
+	"github.com/otfabric/go-ads/discovery"
 	"github.com/otfabric/go-ads/server"
 
 	"github.com/otfabric/adsctl/internal/errs"
@@ -139,7 +140,7 @@ func newEvent(e server.Event) (eventRecord, string) {
 }
 
 func newServeCmd(a *app) *cobra.Command {
-	var listen, address, name, config string
+	var listen, discover, address, name, config string
 	var symbols, routes, compat []string
 	var anyClient, allowControl bool
 	cmd := &cobra.Command{
@@ -195,11 +196,12 @@ Symbols come from --symbol name:type[:rw][=value], or from the JSON file of
 				}
 				opts = append(opts, server.WithCompatibility(server.DotNetAddNotification))
 			}
-			return a.serve(cmd.Context(), listen, c, opts, allowControl)
+			return a.serve(cmd.Context(), listen, discover, c, opts, allowControl)
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&listen, "listen", server.DefaultAddress, "TCP `address` to listen on")
+	f.StringVar(&discover, "discovery", "", "Also answer adsctl discover, at this UDP `address`, such as 127.0.0.1:48899")
 	f.StringVar(&address, "address", "127.0.0.1.1.1:851", "AMS `address` of the device, NetID[:port]")
 	f.StringVar(&name, "name", "adsctl", "Name of the device, at most 16 bytes")
 	f.StringVar(&config, "config", "", "JSON `file` with the device")
@@ -210,13 +212,13 @@ Symbols come from --symbol name:type[:rw][=value], or from the JSON file of
 	f.BoolVar(&allowControl, "allow-control", false, "Let clients change the ADS state")
 	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-add-notification"}, cobra.ShellCompDirectiveNoFileComp))
 	_ = cmd.RegisterFlagCompletionFunc("config", cobra.FixedCompletions([]string{"json"}, cobra.ShellCompDirectiveFilterFileExt))
-	for _, n := range []string{"listen", "address", "name", "symbol", "route"} {
+	for _, n := range []string{"listen", "discovery", "address", "name", "symbol", "route"} {
 		_ = cmd.RegisterFlagCompletionFunc(n, cobra.NoFileCompletions)
 	}
 	return cmd
 }
 
-func (a *app) serve(ctx context.Context, listen string, c serveConfig, opts []server.Option, control bool) error {
+func (a *app) serve(ctx context.Context, listen, discover string, c serveConfig, opts []server.Option, control bool) error {
 	addr, err := parseAddr("address", c.Address, plcPort)
 	if err != nil {
 		return err
@@ -271,12 +273,26 @@ func (a *app) serve(ctx context.Context, listen string, c serveConfig, opts []se
 	if err != nil {
 		return err
 	}
+	text, udp := fmt.Sprintf("listening on %s as %s", ln.Addr(), addr), ""
+	if discover != "" {
+		conn, r, err := responder(ctx, discover, addr.NetID, info)
+		if err != nil {
+			_ = ln.Close()
+			return err
+		}
+		done := make(chan struct{})
+		go func() { defer close(done); _ = r.Serve(conn) }()
+		defer func() { _ = r.Close(); <-done }()
+		udp = conn.LocalAddr().String()
+		text += ", discovery on " + udp
+	}
 	a.stream = true
-	if err := a.record("listening", fmt.Sprintf("listening on %s as %s", ln.Addr(), addr), struct {
-		Address string `json:"address"`
-		Target  string `json:"target"`
-		Symbols int    `json:"symbols"`
-	}{ln.Addr().String(), addr.String(), len(c.Symbols)}); err != nil {
+	if err := a.record("listening", text, struct {
+		Address   string `json:"address"`
+		Discovery string `json:"discovery,omitempty"`
+		Target    string `json:"target"`
+		Symbols   int    `json:"symbols"`
+	}{ln.Addr().String(), udp, addr.String(), len(c.Symbols)}); err != nil {
 		_ = ln.Close()
 		return err
 	}
@@ -300,4 +316,15 @@ func (a *app) serve(ctx context.Context, listen string, c serveConfig, opts []se
 	case err := <-served:
 		return err
 	}
+}
+
+// responder answers discovery requests for the device. It refuses requests for
+// routes: the server takes its routes when it starts.
+func responder(ctx context.Context, address string, id ams.NetID, i adscodec.DeviceInfo) (net.PacketConn, *discovery.Responder, error) {
+	r, err := discovery.NewResponder(discovery.Info{NetID: id, Name: i.Name, Version: discovery.Version{Major: i.Major, Minor: i.Minor, Build: i.Build}}, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	conn, err := new(net.ListenConfig).ListenPacket(ctx, "udp4", address)
+	return conn, r, err
 }

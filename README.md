@@ -4,15 +4,18 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI Status](https://github.com/otfabric/adsctl/actions/workflows/ci.yml/badge.svg)](https://github.com/otfabric/adsctl/actions/workflows/ci.yml)
 
-A command-line tool for ADS, the protocol of Beckhoff TwinCAT devices: read the state and the symbols of a device, read, write and watch variables, and simulate a device. Built on [go-ads](https://github.com/otfabric/go-ads); pure Go, one static binary, no TwinCAT installation needed.
+A command-line tool for ADS, the protocol of Beckhoff TwinCAT devices: read the state and the symbols of a device, read, write and watch variables, find devices, manage their routes, and simulate a device. Built on [go-ads](https://github.com/otfabric/go-ads); pure Go, one static binary, no TwinCAT installation needed.
 
 ```sh
 export ADSCTL_HOST=192.0.2.10 ADSCTL_TARGET=192.0.2.10.1.1:851
+adsctl discover                                # the devices in this network
 adsctl info                                    # name, version and state
 adsctl symbols motor                           # the symbols with "motor" in their name
 adsctl read Main.counter Main.speed            # values, by name
 adsctl watch Main.counter                      # a line for every change
 adsctl write Main.setpoint 21.5 --yes          # change a variable
+adsctl sum write Main.a=1 Main.b=2.5 --yes     # several, with one request
+adsctl route list                              # the clients the device answers
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # a simulated device
 ```
 
@@ -53,7 +56,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 ## Before you connect
 
 - **Two addresses.** `--host` is the TCP address of the AMS router (port 48898 by default). `--target` is the AMS address of the device behind it: a NetID and a port, 851 for the first PLC runtime of TwinCAT 3. Without a port, adsctl uses 851.
-- **A route.** A TwinCAT router answers only clients it has a route to. Add one on the device, for the AMS NetID and the IP address of your machine. adsctl uses the local IPv4 address followed by `.1.1` as its NetID; `--source` sets another one. Without a route you get a timeout or a closed connection. adsctl cannot add routes.
+- **A route.** A TwinCAT router answers only clients it has a route to. Add one on the device, for the AMS NetID and the IP address of your machine, or let [`adsctl route add-with-password`](docs/commands.md#route-add-with-password) do it: that sends a password in clear. adsctl uses the local IPv4 address followed by `.1.1` as its NetID; `--source` sets another one. Without a route you get a timeout or a closed connection.
 - **One connection for each IP address.** A TwinCAT router keeps one connection for an IP address. Running adsctl on a machine that has a TwinCAT router of its own, or twice at the same time, can break the other connection.
 - **No protection.** ADS has no encryption and no authentication. Use it on protected networks only ([SECURITY.md](SECURITY.md)).
 
@@ -68,11 +71,18 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl read [name...]` | Reads symbols by name, or a value by index group and offset | no, but [vendor-specific index groups can have side effects](docs/commands.md#read) |
 | `adsctl write [name] value` | Writes a typed value or bytes, by name or by index group and offset | **yes** |
 | `adsctl watch name...` | Prints values as they change, and counts lost samples | no |
+| `adsctl sum read item...` | Reads several values with one request | as `read` |
+| `adsctl sum write item=value...` | Writes several values with one request; an item can fail alone | **yes** |
+| `adsctl discover [address]` | Finds devices, or asks one who it is | no |
+| `adsctl route list` | Lists the routes of a device | no |
+| `adsctl route add name netid address` | Adds a route to a device that already has one for you | **yes** |
+| `adsctl route remove name` | Removes a route | **yes** |
+| `adsctl route add-with-password device` | Adds the first route, with a password **in clear** | **yes** |
 | `adsctl serve` | Simulates a device | its own symbols |
 | `adsctl version` | Prints the version | |
 | `adsctl completion` | Generates a shell completion script | |
 
-A command that can change a device sends nothing without `--yes`. adsctl never repeats a request: after a failed write, the error says whether the change was not sent, refused, accepted or possibly made ([docs/exitcodes.md](docs/exitcodes.md#did-the-write-happen)).
+A command that can change a device sends nothing without `--yes`, and no password without `--insecure-send-password-in-clear`. adsctl never repeats a request: after a failed write, the error says whether the change was not sent, refused, accepted or possibly made ([docs/exitcodes.md](docs/exitcodes.md#did-the-write-happen)).
 
 ## When it does not work
 

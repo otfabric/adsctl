@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/otfabric/adsctl/internal/errs"
 )
 
@@ -234,9 +236,12 @@ func TestCommandsAreDocumented(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := newRootCmd()
-	for _, c := range root.Commands() {
-		if c.Name() == "help" {
+	var all []*cobra.Command
+	for _, c := range newRootCmd().Commands() {
+		all = append(append(all, c), c.Commands()...)
+	}
+	for _, c := range all {
+		if c.Name() == "help" || c.HasSubCommands() {
 			continue
 		}
 		if c.Short == "" || c.Example == "" && c.Name() != "version" {
