@@ -165,7 +165,7 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 			}
 		}
 		for _, h := range handles {
-			a.release(release, h)
+			_ = a.release(release, h) // its samples were shown
 		}
 	}()
 	for i, name := range names {

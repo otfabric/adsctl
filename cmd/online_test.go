@@ -116,12 +116,13 @@ func TestOnlineChange(t *testing.T) {
 		{"sum write, change before the last check", 8, errs.ExitProtocol, "outcome: not_sent", 2, []string{"sum", "write", "Main.x=5", "Main.state=Set", "--yes"}},
 		{"sum read", 1, 0, "Main.x = 2 (INT)\nMain.state = New (E_State)\n", 2, []string{"sum", "read", "Main.x", "Main.state"}},
 		{"sum read, change before the last check", 5, errs.ExitProtocol, "the symbols of the device changed", 2, []string{"sum", "read", "Main.x", "Main.state"}},
-		{"read", 1, 0, "Main.state = New (E_State)\n", 2, []string{"read", "Main.state"}},
+		// The first handle is of the old program, and the device says so.
+		{"read, change before the type table", 1, errs.ExitProtocol, "release the first handle", 2, []string{"read", "Main.state"}},
 		{"write", 1, 0, "Main.state = Set (E_State)\n", 3, []string{"write", "Main.state", "Set", "--yes"}},
 		{"write, change after the type table", 8, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
 		{"write, change while the symbol is opened with its type", 10, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
 		{"write, change before the last check", 12, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
-		{"watch", 1, 0, "Main.state = New (E_State)\n", 2, []string{"watch", "Main.state", "--count", "1"}},
+		{"watch, change before the type table", 1, errs.ExitProtocol, "release the first handle", 2, []string{"watch", "Main.state", "--count", "1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, before := program(t, 1)

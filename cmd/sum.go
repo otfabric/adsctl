@@ -136,6 +136,9 @@ func resolve(ctx context.Context, table *typeTable, items []sumItem, load func(c
 			if err := items[n].find(ctx, table.d); err != nil {
 				return err
 			}
+			if programChanged(items[n].err) {
+				return items[n].err
+			}
 		}
 		return nil
 	}
@@ -225,6 +228,9 @@ not stop the others: every item is printed, and the exit code is 7 when any fail
 						r.Group, r.Offset = &i.symbol.Group, &i.symbol.Offset
 						i.data, i.err = results[0].Data, results[0].Err()
 						results = results[1:]
+					}
+					if programChanged(i.err) {
+						return fmt.Errorf("symbol %q: %w", i.symbol.Name, i.err)
 					}
 					if i.err != nil {
 						failed++

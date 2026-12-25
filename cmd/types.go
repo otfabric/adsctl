@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"strconv"
@@ -32,6 +33,7 @@ type typeTable struct {
 	failed  bool
 	checked time.Time
 	tooLong map[string]bool // symbols that the user was warned about
+	broken  error           // the table may be from another program than the symbols
 }
 
 func elementary(typ string) bool {
@@ -107,7 +109,8 @@ func (t *typeTable) check(ctx context.Context, age time.Duration) error {
 
 // open opens a symbol and calls load with its type. When that reads the table,
 // the symbol is opened again: the program may have changed in between, and the
-// handle and type of the older one do not go with the table.
+// handle and type of the older one do not go with the table. An error when the
+// first handle is released can say so: it is in broken too, and ends the command.
 func (t *typeTable) open(ctx context.Context, name string, load func(context.Context, string) error) (*client.Handle, error) {
 	h, err := t.d.Open(ctx, name)
 	if err != nil {
@@ -118,9 +121,15 @@ func (t *typeTable) open(ctx context.Context, name string, load func(context.Con
 	if err == nil && t.types == had {
 		return h, nil
 	}
-	t.a.release(context.WithoutCancel(ctx), h)
 	if err != nil {
+		if changed := t.a.release(context.WithoutCancel(ctx), h); changed != nil {
+			err = fmt.Errorf("symbol %q: release the first handle: %w", name, changed)
+		}
 		return nil, err
+	}
+	if err := h.Close(ctx); err != nil {
+		t.broken = fmt.Errorf("symbol %q: release the first handle: %w", name, err)
+		return nil, t.broken
 	}
 	return t.d.Open(ctx, name)
 }
