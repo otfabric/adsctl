@@ -29,6 +29,7 @@ const (
 	r701, r702, r704, r711 = refuse + 1, refuse + 2, refuse + 4, refuse + 0x11
 	otherVersion           = 0x200 // reads as a symbol version that is not the real one
 	noVersion              = 0x201 // reads as no bytes
+	zeroVersion            = 0x202 // reads as symbol version 0
 )
 
 func refusing(t *testing.T) (*server.Server, string) {
@@ -40,7 +41,7 @@ func refusing(t *testing.T) (*server.Server, string) {
 		no := func(context.Context, server.Request) ([]byte, error) { return nil, code }
 		err = errors.Join(err, s.HandleChange(n, no), s.HandleRead(n, no))
 	}
-	for group, b := range map[uint32][]byte{otherVersion: {200}, noVersion: {}} {
+	for group, b := range map[uint32][]byte{otherVersion: {200}, noVersion: {}, zeroVersion: {0}} {
 		err = errors.Join(err, s.HandleRead(group, func(context.Context, server.Request) ([]byte, error) { return b, nil }))
 	}
 	if err != nil {

@@ -4,8 +4,6 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.5.0
 
-**Status:** draft
-
 **Previous release:** v0.4.0
 
 `write` and `sum write` look for an online change of the PLC program before they write to a name, and write nothing when they find one. On go-ads v0.6.0. **This is best effort. It is no transaction, and no protection against every online change.**
@@ -21,7 +19,7 @@ Each release gets a section here before it is made: a heading with the version, 
 - **`write` and `sum write` warn on stderr when the device does not tell about online changes**, and write all the same. TwinCAT 2 and `adsctl serve` without the counter are such devices.
 - **When the revision cannot be read, nothing is written**: after a timeout, an invalid answer, or an error at any point, also when the device does not permit access to it (ADS error 0x704). Only a device that answers that it does not have a symbol version (0x701 or 0x702) or the counter is written to with a warning.
 - `read`, `sum read` and `watch` end with `stale_types` after an online change too, when they use the type table and the device has the counter.
-- Writes send more requests: up to 17 for each command.
+- Writes to names send more requests: the looks take up to 17 for each command, and up to 33 when it reads the type table.
 
 ### What this does not do
 

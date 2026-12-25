@@ -128,7 +128,7 @@ For a structure or an array:
 
 The first revision counts for the whole command: the one of the type table is compared with it too, and so is the last one when `--allow-unverified-addresses` leads to addresses. A structure, an array or an enumeration needs the type table, which cannot be read from a device without a symbol version.
 
-The two looks cost up to 17 small requests.
+The two looks cost up to 17 small requests. A command that reads the type table looks twice more, up to 33 in all.
 
 ## watch
 

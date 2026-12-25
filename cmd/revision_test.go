@@ -280,3 +280,40 @@ func TestTypesOfAnotherProgram(t *testing.T) {
 		}
 	}
 }
+
+// No revision is not the same as one whose fields are all zero: a symbol version
+// of 0, and no counter and no time.
+func TestNoRevisionIsNotZero(t *testing.T) {
+	const version, open = adscodec.GroupSymbolVersion, adscodec.GroupHandleByName
+	for name, c := range map[string]struct {
+		edit func([]byte) []byte
+		args []string
+	}{
+		"write":                {nil, []string{"write", "Main.state", "Set"}},
+		"sum write":            {nil, []string{"sum", "write", "Main.x=5", "Main.state=Set"}},
+		"sum write, addresses": {swap(open, r702), []string{"sum", "write", "Main.x=5", "Main.state=Set", "--allow-unverified-addresses"}},
+	} {
+		for _, again := range []bool{false, true} { // the device has none at the end either
+			s, address := refusing(t)
+			asked := 0
+			p := newTap(t, address, func(b []byte) []byte {
+				if bytes.Contains(b, le(version)) {
+					if asked++; asked == 1 || again && asked == 6 { // four are around the type table
+						return swap(version, r701)(b)
+					}
+					return swap(version, zeroVersion)(b)
+				}
+				if c.edit != nil {
+					return c.edit(b)
+				}
+				return b
+			})
+			code, out, errOut := run(t, append(append([]string{}, c.args...), "--yes", "--format=json", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+			x, _ := s.Value("Main.x")
+			state, _ := s.Value("Main.state")
+			if code != errs.ExitProtocol || x[0] != 1 || state[0] != 1 || !strings.Contains(out, "stale_types") || !strings.Contains(out, "not_sent") {
+				t.Errorf("%s, %v: exit %d, %v %v: %s%s", name, again, code, x, state, out, errOut)
+			}
+		}
+	}
+}

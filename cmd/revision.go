@@ -100,8 +100,12 @@ func noDetection(cause error) error {
 	return e
 }
 
-// same compares a later revision with the first one.
+// same compares a later revision with the first one. When there was none, a
+// later one is a change, also when all its fields are zero.
 func (g *guard) same(now client.Revision) error {
+	if !g.known {
+		return errs.New(errs.Protocol, "stale_types", "the device gave no symbol version before adsctl looked up the symbols, and gives one now")
+	}
 	if now != g.revision {
 		return errs.New(errs.Protocol, "stale_types", "the PLC program changed after adsctl began to look up the symbols: %v, now %v", g.revision, now)
 	}
@@ -113,7 +117,7 @@ func (g *guard) check(ctx context.Context) error {
 	if !g.known {
 		_, refused, err := g.supported(ctx)
 		if err == nil && refused == nil {
-			err = errs.New(errs.Protocol, "stale_types", "the device gave no symbol version before adsctl looked up the symbols, and gives one now")
+			err = g.same(client.Revision{})
 		}
 		return err
 	}
