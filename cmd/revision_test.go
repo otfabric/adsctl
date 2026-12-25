@@ -377,3 +377,46 @@ func TestPreliminaryRelease(t *testing.T) {
 		}
 	}
 }
+
+// read and watch release the first handle too, after they read the type table.
+// When that fails, no value is shown: not of this symbol, and not of one after
+// it that would use the same table. An error of the last release changes nothing.
+func TestPreliminaryReleaseOfRead(t *testing.T) {
+	const release = adscodec.GroupReleaseHandle
+	for name, c := range map[string]struct {
+		device func(*testing.T) (*server.Server, string)
+		first  int // which release is the one of the first handle
+		args   []string
+	}{
+		"read":              {counting, 5, []string{"read", "Main.state"}},
+		"read, two":         {counting, 5, []string{"read", "Main.state", "Main.x"}},
+		"read, no counter":  {refusing, 1, []string{"read", "Main.state", "Main.x"}},
+		"watch":             {counting, 5, []string{"watch", "Main.state", "--count", "1"}},
+		"watch, no counter": {refusing, 1, []string{"watch", "Main.state", "--count", "1"}},
+	} {
+		for _, code := range []uint32{r701, r702, r704, r711, 0} {
+			_, address := c.device(t)
+			refused := swap(release, code)
+			if code == 0 {
+				refused = drop(release)
+			}
+			p := newTap(t, address, from(c.first, once(refused, release), release))
+			exit, out, errOut := run(t, append(append([]string{}, c.args...), "--format=json", "--timeout", "1s", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+			what := fmt.Sprintf("%s, 0x%x: exit %d: %s%s", name, 0x700+code-refuse, exit, out, errOut)
+			ads := fmt.Sprintf(`"adsError":%d`, 0x700+code-refuse) // watch prints no spaces
+			all := strings.ReplaceAll(out+errOut, `": `, `":`)
+			if exit == 0 || strings.Contains(all, `"hex"`) || !strings.Contains(all, "release the first handle") || code != 0 && !strings.Contains(all, ads) {
+				t.Error(what)
+			}
+		}
+	}
+	// The release after the value was read or shown: it is the second one.
+	for _, args := range [][]string{{"read", "Main.state"}, {"watch", "Main.state", "--count", "1"}} {
+		_, address := refusing(t)
+		p := newTap(t, address, from(2, swap(release, r711), release))
+		exit, out, errOut := run(t, append(args, "-H", p.address, "-t", "127.0.0.1.1.1")...)
+		if exit != 0 || !strings.Contains(out, "Main.state = Old (E_State)") || p.count(release) != 2 {
+			t.Errorf("%v: exit %d, %d releases: %s%s", args, exit, p.count(release), out, errOut)
+		}
+	}
+}

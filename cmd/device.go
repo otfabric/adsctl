@@ -389,7 +389,7 @@ how much.`,
 					v, err := a.read(ctx, table, name)
 					if err != nil {
 						e := errs.Classify(err)
-						if e.ADSError == nil { // the connection, not the symbol
+						if e.ADSError == nil || table.broken != nil { // not only this symbol
 							return err
 						}
 						if failed++; first == nil {

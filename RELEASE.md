@@ -2,6 +2,18 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.6.1
+
+**Status:** draft
+
+**Previous release:** v0.6.0
+
+### Fixed
+
+- **`read` and `watch` could show a value with the types of another program after the device had said that the program changed.** For a structure, an array or an enumeration, adsctl opens the symbol, reads the type table, releases the handle and opens the symbol again. When the device refused that release, for example with 0x711, symbol version invalid, adsctl only logged it. The command now ends with that error and shows no value, also when the change came before the type table was read and the value would have been right: run it again. A device with a counter of online changes was checked once more afterwards; one without it was not.
+
+---
+
 ## v0.6.0
 
 **Previous release:** v0.5.0
