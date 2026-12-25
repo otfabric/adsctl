@@ -159,6 +159,8 @@ func testClient(t *testing.T, net string) {
 		{0, `{"flag": false, "count": -5, "ratio": 0.001} (ST_Sample)` + "\nMain.array1 = [5, 4, 3, 2, -1] (ARRAY [0..4] OF INT)\nMain.enum1 = Yellow (E_Color)\n", []string{"read", "Main.struct1", "Main.array1", "Main.enum1"}},
 		{0, `Main.struct1 = {"flag": false, "count": -5, "ratio": 0.001} (ST_Sample)`, []string{"watch", "Main.struct1", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length"}},
 		{8, "the device has no sum commands: use adsctl read", []string{"sum", "read", "Main.scratchDint", "Main.watched"}},
+		// It has handles, so the flag must not lead to the addresses.
+		{8, "the device has no sum commands: use adsctl write", []string{"sum", "write", "Main.scratchDint=1", "Main.watched=1", "--yes", "--allow-unverified-addresses"}},
 		{0, "Main.watched = ", []string{"watch", "Main.watched", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length"}},
 		{0, `"lost":0,"malformed":0,"compatibility":`, []string{"watch", "Main.watched", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length", "--format=json"}},
 		{5, "--compat dotnet-notification-length", []string{"watch", "Main.watched", "--count", "1", "--duration", "2s"}},

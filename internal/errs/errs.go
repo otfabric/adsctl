@@ -79,6 +79,7 @@ type Error struct {
 	Code     string  `json:"code"`
 	Message  string  `json:"message"`
 	Outcome  string  `json:"outcome,omitempty"`
+	Access   string  `json:"access,omitempty"`   // how sum write reached the variables, once that was decided
 	ADSError *uint32 `json:"adsError,omitempty"` // the return code of the device
 	Hint     string  `json:"hint,omitempty"`     // what to look at first
 	cause    error
@@ -123,6 +124,17 @@ var hints = map[adscodec.ReturnCode]string{
 func WithOutcome(err error, outcome string) *Error {
 	e := *Classify(err)
 	e.Outcome = outcome
+	return &e
+}
+
+// WithAccess returns err, classified, with how the variables were to be reached.
+// It leaves ErrPartial and nil alone: the result says it then.
+func WithAccess(err error, access string) error {
+	if err == nil || access == "" || errors.Is(err, ErrPartial) {
+		return err
+	}
+	e := *Classify(err)
+	e.Access = access
 	return &e
 }
 

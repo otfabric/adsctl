@@ -18,9 +18,9 @@ The tests of `cmd` run whole commands in the process, against `adsctl serve` on 
 
 | Implementation | adsctl as client | `adsctl serve` |
 |---|---|---|
-| Beckhoff.TwinCAT.Ads (.NET, Beckhoff) | `info`, `state`, `symbols`, `read` by name and by address, `write`, `watch` with `--compat dotnet-notification-length`; `read`, `write` and `watch` of a structure, `read` and `write` of an array and an enumeration, `read` of an alias; it has no sum commands, and `sum read` says so | yes, with `--compat dotnet-add-notification`; sum read and sum write |
+| Beckhoff.TwinCAT.Ads (.NET, Beckhoff) | `info`, `state`, `symbols`, `read` by name and by address, `write`, `watch` with `--compat dotnet-notification-length`; `read`, `write` and `watch` of a structure, `read` and `write` of an array and an enumeration, `read` of an alias; it has no sum commands, and `sum read` and `sum write` say so | yes, with `--compat dotnet-add-notification`; sum read and sum write |
 | AdsLib (C++, Beckhoff) | it has no server | yes; discovery |
-| ads (Rust) | `discover`, `route add-with-password`, `sum write`, `read` by address | yes; sum write, discovery. Its sum read is 0xF083, which go-ads does not have |
+| ads (Rust) | `discover`, `route add-with-password`, `sum write` and `read` by address | yes; sum write, discovery. Its sum read is 0xF083, which go-ads does not have |
 | ads-client (Node.js) | it has no server | yes; sum read and sum write |
 | ads-async (Python) | `sum read`, by name | discovery |
 
