@@ -2,6 +2,30 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.3.2
+
+**Status:** draft
+
+**Previous release:** v0.3.1
+
+A correction of the documentation and of two messages. What adsctl does is the same.
+
+### If you write structures, or use `sum write`
+
+The documentation of v0.3.0 and v0.3.1 said that adsctl writes nothing with the type table of an older PLC program. **That is wrong for an online change.** adsctl compares the symbol version of the device, and according to [Beckhoff](https://infosys.beckhoff.com/content/1033/tc3_adsnetref/7312917643.html) an online change does not change that version.
+
+- `write` and `sum write` of a structure that kept its size can then change other members than you meant.
+- `sum write` uses addresses, which can belong to another variable after an online change, whatever the type.
+- `read` and `watch` can show values under the names of other members.
+
+Do not write structures and do not use `sum write` while someone changes the PLC program. [LIMITATIONS.md](https://github.com/otfabric/adsctl/blob/v0.3.2/LIMITATIONS.md) has the details. This comes from published pages, and was not tested on a TwinCAT device.
+
+### Changed
+
+- The hints of `stale_types` and of the return code 0x711 say what the device reported, not that the PLC program changed.
+
+---
+
 ## v0.3.1
 
 **Previous release:** v0.3.0

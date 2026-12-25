@@ -114,7 +114,7 @@ var hints = map[adscodec.ReturnCode]string{
 	adscodec.CodeInvalidSize:           "the size does not fit the variable: adsctl symbols shows it",
 	adscodec.CodeNotReady:              "adsctl state shows whether the PLC runs",
 	adscodec.CodeSymbolNotFound:        "adsctl symbols with a part of the name finds it; a program that is not loaded has no symbols",
-	adscodec.CodeSymbolVersionInvalid:  "the PLC program changed: run the command again",
+	adscodec.CodeSymbolVersionInvalid:  "the handle became invalid, as after a change of the PLC program: run the command again",
 	adscodec.CodeInvalidState:          "adsctl state shows the state of the device",
 	adscodec.CodeDeviceTimeout:         "the router answers, but the device behind it does not",
 }
@@ -175,7 +175,7 @@ func Classify(err error) *Error {
 		set(Protocol, "invalid_answer")
 	case errors.Is(err, client.ErrStaleTypes):
 		set(Protocol, "stale_types")
-		e.Hint = "the PLC program changed while adsctl used its type table: run the command again"
+		e.Hint = "the symbols of the device changed while adsctl used its type table: run the command again"
 	case errors.Is(err, adscodec.ErrUnsupportedType):
 		set(Unsupported, "unsupported_type")
 	case errors.Is(err, client.ErrLimit), errors.Is(err, adscodec.ErrTypeLimit), errors.Is(err, discovery.ErrLimit):

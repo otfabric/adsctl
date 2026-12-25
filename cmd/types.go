@@ -91,8 +91,8 @@ func (t *typeTable) loadToWrite(ctx context.Context, typ string) error {
 	return &e
 }
 
-// check returns an error when the program of the device is no longer the one
-// that the table describes. It sends nothing when the table was not used, or
+// check returns an error when the symbol version of the device is no longer that
+// of the table. An online change does not change it. check sends nothing when the table was not used, or
 // was checked less than age ago.
 func (t *typeTable) check(ctx context.Context, age time.Duration) error {
 	if t.types == nil || time.Since(t.checked) < age {

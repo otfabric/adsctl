@@ -70,9 +70,11 @@ a symbol are dropped, and the next line says how many. A summary at the end coun
 the samples of every symbol, printed and lost, and the malformed frames. When every
 sample matters, --fail-on-overflow ends the command at the first loss.
 
-Structures and arrays are printed as adsctl read does. When the PLC program
-changes, the command ends with an error, at the first sample of a structure, an
-array or an enumeration that comes a second or more after the last check.`,
+Structures and arrays are printed as adsctl read does. When the symbol version of
+the device changes, the command ends with an error, at the first sample of a
+structure, an array or an enumeration that comes a second or more after the last
+check. An online change of the PLC program does not change that version: start the
+command again after one.`,
 		Example: "  adsctl watch Main.counter --cycle 50ms -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl watch Main.speed --count 10 --duration 1m --format json -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
