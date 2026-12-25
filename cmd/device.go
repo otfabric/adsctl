@@ -450,7 +450,7 @@ func (a *app) release(ctx context.Context, h *client.Handle) {
 func newWriteCmd(a *app) *cobra.Command {
 	var t target
 	var l location
-	var yes, asHex bool
+	var yes, asHex, require bool
 	cmd := &cobra.Command{
 		Use:   "write [name] value",
 		Short: "Write a symbol by name, or a value by index group and offset",
@@ -468,7 +468,13 @@ Without a name, --group and --offset say where to write, and --type what the val
 is. Nothing checks that such a value fits the variable that is there.
 
 A timeout does not prove that nothing was written: the error says whether the
-request was sent. Read the symbol before you repeat it.`,
+request was sent. Read the symbol before you repeat it.
+
+For a name, adsctl also asks for the revision of the PLC program before it opens the
+symbol and right before it writes, and writes nothing when the program changed. That
+is best effort: a change after that is not noticed, and a device without a counter of
+online changes does not tell about them. adsctl then warns; with
+--require-online-change-detection it writes nothing.`,
 		Example: "  adsctl write Main.setpoint 21.5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write Main.motor '{\"speed\": 21.5, \"state\": \"Running\"}' --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write --yes -H 192.0.2.10 -t 192.0.2.10.1.1 -- Main.offset -5\n  adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -479,6 +485,11 @@ request was sent. Read the symbol before you repeat it.`,
 				}
 				if l.used() && (l.typ != "") == asHex {
 					return errs.New(errs.Usage, "usage", "--group and --offset need --type or --hex, not both")
+				}
+				if l.used() {
+					if err := needsNames(require); err != nil {
+						return err
+					}
 				}
 				if err := confirmed(yes, "write"); err != nil {
 					return err
@@ -511,6 +522,10 @@ request was sent. Read the symbol before you repeat it.`,
 					})
 				}
 				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+					g := &guard{a: a, d: d, require: require}
+					if err := g.start(ctx, true); err != nil {
+						return err
+					}
 					h, err := d.Open(ctx, args[0])
 					if err != nil {
 						return err
@@ -530,6 +545,14 @@ request was sent. Read the symbol before you repeat it.`,
 					if uint64(len(data)) != uint64(s.Size) {
 						return errs.Invalid("%s has %d bytes, the value has %d", s.Name, s.Size, len(data))
 					}
+					if table.types == nil {
+						err = g.check(ctx, true)
+					} else {
+						err = g.adopt(table.types)
+					}
+					if err != nil {
+						return err
+					}
 					*sent = true
 					if table.types == nil {
 						err = h.Write(ctx, data)
@@ -544,8 +567,9 @@ request was sent. Read the symbol before you repeat it.`,
 					v := table.value(s, data)
 					return a.accepted("write", "wrote "+v.line(), struct {
 						value
-						Outcome string `json:"outcome"`
-					}{v, errs.Accepted})
+						Outcome   string `json:"outcome"`
+						Detection bool   `json:"onlineChangeDetection"`
+					}{v, errs.Accepted, g.revision.HasOnlineChanges})
 				})
 			})
 		},
@@ -553,6 +577,7 @@ request was sent. Read the symbol before you repeat it.`,
 	t.flags(cmd)
 	l.flags(cmd)
 	yesFlag(cmd, &yes)
+	requireFlag(cmd, &require)
 	cmd.Flags().BoolVar(&asHex, "hex", false, "The value is the bytes of the symbol in hex")
 	return cmd
 }

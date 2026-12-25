@@ -2,6 +2,36 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.5.0
+
+**Status:** draft
+
+**Previous release:** v0.4.0
+
+`write` and `sum write` look for an online change of the PLC program before they write to a name, and write nothing when they find one. On go-ads v0.6.0. **This is best effort. It is no transaction, and no protection against every online change.**
+
+### Added
+
+- **Every write to a name compares the revision of the PLC program** before adsctl opens the symbols with the one right before it writes: the symbol version, and the count of online changes and the compile time that TwinCAT 3 keeps. When it changed, the error is `stale_types` (exit code 6), and nothing is written. Earlier versions compared only the symbol version, only for structures, arrays and enumerations, and an online change does not change it.
+- `--require-online-change-detection` for `write` and `sum write`: write nothing when the device does not tell about online changes (`no_online_change_detection`, exit code 8).
+- `onlineChangeDetection` in the JSON output of `write` and `sum write`: whether the device has the counter.
+
+### Changed
+
+- **`write` and `sum write` warn on stderr when the device does not tell about online changes**, and write all the same. TwinCAT 2 and `adsctl serve` without the counter are such devices.
+- When the revision is not known, for example after a timeout, nothing is written.
+- `read`, `sum read` and `watch` end with `stale_types` after an online change too, when they use the type table and the device has the counter.
+- Writes send more requests: up to 16 for each command.
+
+### What this does not do
+
+- A change after the last look and before the device carries out the write is not noticed.
+- By index group and offset nothing is checked.
+- A sum write is still not atomic.
+- It was tested with simulated devices, and not on a TwinCAT device.
+
+---
+
 ## v0.4.0
 
 **Previous release:** v0.3.2

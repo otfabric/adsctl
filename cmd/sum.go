@@ -261,16 +261,17 @@ type sumWrite struct {
 }
 
 type sumWritten struct {
-	Access   string     `json:"access"`
-	Items    []sumWrite `json:"items"`
-	Accepted int        `json:"accepted"`
-	Refused  int        `json:"refused"`
-	Unknown  int        `json:"unknown"`
+	Access    string     `json:"access"`
+	Detection *bool      `json:"onlineChangeDetection,omitempty"` // of names
+	Items     []sumWrite `json:"items"`
+	Accepted  int        `json:"accepted"`
+	Refused   int        `json:"refused"`
+	Unknown   int        `json:"unknown"`
 }
 
 func newSumWriteCmd(a *app) *cobra.Command {
 	var t target
-	var yes, asHex, addresses bool
+	var yes, asHex, addresses, require bool
 	cmd := &cobra.Command{
 		Use:   "write item=value...",
 		Short: "Write several values with one request",
@@ -290,7 +291,13 @@ can refuse when the PLC program changed. A device without handles is an error. W
 --allow-unverified-addresses adsctl then writes to the addresses of the symbols: do
 not use it while the PLC program is being changed, because an address may belong to
 another variable by then. Nothing checks that a value written to a place fits what is
-there.`,
+there.
+
+For names, adsctl also asks for the revision of the PLC program before it opens the
+symbols and right before it writes, and writes nothing when the program changed. That
+is best effort: a change after that is not noticed, and a device without a counter of
+online changes does not tell about them. adsctl then warns; with
+--require-online-change-detection it writes nothing.`,
 		Example: "  adsctl sum write Main.setpoint=21.5 Main.enable=true --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl sum write 0x4020:4:REAL=21.5 0x4020:8:INT=-5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -317,6 +324,11 @@ there.`,
 						return errs.New(errs.Usage, "usage", "%s and %s: one command writes names or places, not both", items[0].text, i.text)
 					}
 				}
+				if items[0].placed {
+					if err := needsNames(require); err != nil {
+						return err
+					}
+				}
 				if err := confirmed(yes, "sum write"); err != nil {
 					return err
 				}
@@ -327,8 +339,9 @@ there.`,
 				err := a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 					w.table = &typeTable{a: a, d: d}
 					if items[0].placed {
-						return w.places(ctx, nil)
+						return w.places(ctx)
 					}
+					w.guard = &guard{a: a, d: d, require: require}
 					err := w.byHandle(ctx)
 					if e, ok := errors.AsType[*errs.Error](err); !addresses || !ok || e.Code != "no_handles" {
 						return err
@@ -342,6 +355,7 @@ there.`,
 	}
 	t.flags(cmd)
 	yesFlag(cmd, &yes)
+	requireFlag(cmd, &require)
 	cmd.Flags().BoolVar(&asHex, "hex", false, "The values are bytes in hex")
 	cmd.Flags().BoolVar(&addresses, "allow-unverified-addresses", false, "When the device has no handles, write names to their addresses, which can belong to other variables after a change of the PLC program")
 	return cmd
@@ -350,6 +364,7 @@ there.`,
 // sumWriter writes the items of one command, with one request.
 type sumWriter struct {
 	table *typeTable
+	guard *guard // nil for places
 	items []sumItem
 	asHex bool
 	sent  *bool // set right before the request that writes
@@ -385,6 +400,9 @@ func (w *sumWriter) convert() error {
 // was written.
 func (w *sumWriter) byHandle(ctx context.Context) error {
 	defer func() { w.release(ctx) }()
+	if err := w.guard.start(ctx, true); err != nil {
+		return err
+	}
 	if err := w.open(ctx, w.load()); err != nil {
 		return err
 	}
@@ -392,7 +410,7 @@ func (w *sumWriter) byHandle(ctx context.Context) error {
 	if err := w.convert(); err != nil {
 		return err
 	}
-	if err := w.table.check(ctx, 0); err != nil {
+	if err := w.guard.check(ctx, true); err != nil {
 		return err
 	}
 	writes := make([]client.HandleWrite, len(w.handles))
@@ -404,13 +422,12 @@ func (w *sumWriter) byHandle(ctx context.Context) error {
 	return w.done(results, err)
 }
 
-// byAddress writes names to their addresses, for a device without handles. The
-// symbol version is no proof that the addresses are right: an online change
-// does not change it.
+// byAddress writes names to their addresses, for a device without handles. Such
+// a device has no counter of online changes for adsctl to read, and its symbol
+// version is no proof that the addresses are right.
 func (w *sumWriter) byAddress(ctx context.Context) error {
 	w.access = accessAddress
-	version, ok, err := symbolVersion(ctx, w.table.d)
-	if err != nil {
+	if err := w.guard.start(ctx, false); err != nil {
 		return err
 	}
 	if err := resolve(ctx, w.table, w.items, w.load()); err != nil {
@@ -419,30 +436,22 @@ func (w *sumWriter) byAddress(ctx context.Context) error {
 	if err := w.convert(); err != nil {
 		return err
 	}
-	return w.places(ctx, func() error {
-		now, still, err := symbolVersion(ctx, w.table.d)
-		switch {
-		case err != nil:
+	if w.table.types != nil {
+		if err := w.guard.adopt(w.table.types); err != nil {
 			return err
-		case still != ok:
-			return errs.New(errs.Protocol, "stale_types", "the device gave a symbol version only before or only after adsctl looked up the addresses")
-		case now != version:
-			return errs.New(errs.Protocol, "stale_types", "the symbol version of the device changed from %d to %d while adsctl looked up the addresses", version, now)
 		}
-		return nil
-	})
+	}
+	if err := w.guard.check(ctx, false); err != nil {
+		return err
+	}
+	return w.places(ctx)
 }
 
-// places writes to the places of the items, after check.
-func (w *sumWriter) places(ctx context.Context, check func() error) error {
+// places writes to the places of the items.
+func (w *sumWriter) places(ctx context.Context) error {
 	requests := make([]adscodec.WriteRequest, len(w.items))
 	for n, i := range w.items {
 		requests[n] = adscodec.WriteRequest{Group: i.symbol.Group, Offset: i.symbol.Offset, Data: i.data}
-	}
-	if check != nil {
-		if err := check(); err != nil {
-			return err
-		}
 	}
 	*w.sent = true
 	results, err := w.table.d.SumWrite(ctx, requests)
@@ -453,7 +462,7 @@ func (w *sumWriter) done(results []adscodec.SumResult, err error) error {
 	if err != nil {
 		return errs.Changed(sumError(err, len(w.items), "write"))
 	}
-	return w.table.a.sumWritten(w.access, w.table, w.items, results)
+	return w.sumWritten(results)
 }
 
 // fit converts the value to the type of the symbol and checks its size.
@@ -472,8 +481,12 @@ func (i *sumItem) fit(types *adscodec.Types, asHex bool) error {
 	return nil
 }
 
-func (a *app) sumWritten(access string, table *typeTable, items []sumItem, results []adscodec.SumResult) error {
-	out := sumWritten{Access: access}
+func (w *sumWriter) sumWritten(results []adscodec.SumResult) error {
+	a, table, items := w.table.a, w.table, w.items
+	out := sumWritten{Access: w.access}
+	if w.guard != nil {
+		out.Detection = &w.guard.revision.HasOnlineChanges
+	}
 	var lines []string
 	for n, i := range items {
 		s := i.symbol
