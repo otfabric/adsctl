@@ -4,10 +4,11 @@
 - **Discovery is IPv4 only**, and a search stays in the networks of this machine.
 - **Structures are written as a whole**, and only when that is safe: not pointers, references, unions, function blocks, or structures with bytes that no member explains. Write their members one by one ([docs/commands.md](docs/commands.md#write)).
 - **`TIME` and dates are numbers**, those the device keeps, and only when the device describes them; bytes in hex otherwise.
-- **A type table can be outdated.** adsctl checks the version of the PLC program after a read, before a write, and once a second while it watches. A change between that check and the write is not seen, nor are exactly 256 changes. `watch` can print values under the wrong names for up to a second after a change.
+- **An online change of the PLC program is not noticed.** adsctl compares the symbol version of the device after a read, before a write, and once a second while it watches. According to [Beckhoff](https://infosys.beckhoff.com/content/1033/tc3_adsnetref/7312917643.html), an online change does not change that version. `read` and `watch` can then show values under the names of other members, and `write` and `sum write` can change other members than you meant, when a structure kept its size. Do not write structures while someone changes the program.
+- **Other changes can be missed too**: one between that check and the write, and exactly 256 changes, because the version is one byte. `watch` can print values under the wrong names for up to a second.
 - **The type table and the symbol table have to fit one answer** of at most 16 MiB.
 - **A value of more than 16 MiB as JSON** is shown as bytes in hex.
-- **`sum write` with elementary types only** does not notice a change of the PLC program between the lookup of an address and the write.
+- **`sum write` uses addresses, not names.** An online change between the lookup of an address and the write can give the address to another variable, whatever the type. With elementary types only, adsctl does not compare the symbol version either.
 - **No structures by index group and offset**, except as bytes, and no command that lists the types.
 - **`STRING` is Latin-1.** The code page of the device is not used, so other characters come out wrong; `hex` in the JSON output has the bytes.
 - **One request for each symbol** in `read`; `sum read` uses one for all. adsctl does not promise for either that the values are from one PLC cycle.

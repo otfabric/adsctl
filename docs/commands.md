@@ -61,7 +61,7 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 - A part has a name of its own: `Main.motor.speed`, `Main.list[3]`.
 - Of a type that the device does not describe you get the bytes in hex. A `TIME` or a date that it does describe is the number the device keeps.
 - A value that takes more than 16 MiB as JSON is shown as bytes in hex, with a warning. That takes long member names in a large array.
-- For the first symbol that is not elementary, adsctl reads the type table of the device: a few more requests, and on a large PLC program megabytes. Without a usable table, a warning says so and you get bytes. When the PLC program changes meanwhile, the command ends with an error and prints no values.
+- For the first symbol that is not elementary, adsctl reads the type table of the device: a few more requests, and on a large PLC program megabytes. Without a usable table, a warning says so and you get bytes. When the symbol version of the device changes meanwhile, the command ends with an error and prints no values. An online change does not change that version ([LIMITATIONS.md](../LIMITATIONS.md)).
 - When the device refuses some of the symbols, the others are still printed and the exit code is 7. When it refuses all, the exit code is that of the first.
 - The symbols are read one after the other, so the values are not from one PLC cycle.
 
@@ -100,7 +100,7 @@ For a structure or an array:
 - **All of it is written.** If you read a structure, change a member and write it back, you also write the other members, which the PLC may have changed in between. To change one member, write that: `adsctl write Main.motor.speed 21.5 --yes`.
 - A missing, unknown or repeated member is an error, and so is a missing element.
 - adsctl refuses pointers, references, unions, function blocks, and structures with bytes that no member explains: writing those could damage the running program. Write the members one by one.
-- Just before it writes, adsctl asks the device whether its PLC program is still the one of the type table. If not, it writes nothing: the outcome is `not_sent`. A change in the moment after that is not seen, nor are exactly 256 changes, because the device counts them in one byte.
+- Just before it writes a structure, an array or an enumeration, adsctl compares the symbol version of the device with that of the type table. If they differ, it writes nothing: the outcome is `not_sent`. **An online change does not change that version, so adsctl does not notice it.** Do not write structures while someone changes the program ([LIMITATIONS.md](../LIMITATIONS.md)).
 - `--type` takes elementary types and strings only. By index group and offset, give a structure as bytes with `--hex`.
 
 ## watch
@@ -119,7 +119,7 @@ For a structure or an array:
 - The time is that of the device. A change that comes and goes within a cycle is not seen.
 - When adsctl cannot keep up, the oldest samples of a symbol are dropped and its next line ends with `[n lost]`.
 - With `--count`, ending before that many samples is an error: 5 after `--duration`, 130 after Ctrl-C. Without it, both are a normal end.
-- Structures, arrays and enumerations are printed as [`read`](#read) does. Such a sample makes adsctl ask the device, once a second at most, whether its PLC program is still the same. When it changed, the command ends with exit code 6 (`stale_types`). In the second before that, a value can be under the name of another member.
+- Structures, arrays and enumerations are printed as [`read`](#read) does. Such a sample makes adsctl ask the device, once a second at most, for its symbol version. When it changed, the command ends with exit code 6 (`stale_types`). In the second before that, and after an online change, which does not change the version, a value can be under the name of another member.
 - A lost connection ends the command with exit code 4. It does not reconnect.
 - At the end, a line on stderr counts the samples printed, the samples lost by adsctl, the malformed frames, and the frames accepted because of `--compat`; a warning names each symbol with losses, also when no sample followed them. With `--format json` it is a `summary` record on stdout. A device can also leave out samples of its own; ADS does not report those.
 
@@ -133,7 +133,7 @@ For a structure or an array:
 | `0x4020:8:REAL` | `<group>:<offset>:<type>` |
 | `0x4020:8:4` | `<group>:<offset>:<length>`: bytes, in hex |
 
-- adsctl looks up each name first, with a request of its own, and twice when one of them needs the type table. The values are then from the PLC program that the table describes, or the command ends with an error.
+- adsctl looks up each name first, with a request of its own, and twice when one of them needs the type table. When the symbol version of the device changed meanwhile, the command ends with an error. An online change does not change that version.
 - Every item is printed, also when it failed. The exit code is 7 when any failed, and when all did.
 - A device can have no sum commands: exit code 8. Some devices answer for all items with the error of one: `adsctl read` shows which.
 - A sum command has at most 500 items.
@@ -147,8 +147,8 @@ For a structure or an array:
 - **Every item has an outcome**: `accepted`, `refused` or `unknown` ([exitcodes.md](exitcodes.md#did-the-write-happen)). The last line counts them. The exit code is 7 when any item was not accepted.
 - **An error of the whole request is about every item.** After a timeout the outcome is `unknown`: the device may have written all of them, some or none. Read them before you repeat it.
 - adsctl looks up the names and converts all values first. When one is wrong, nothing is written.
-- The request has the addresses of the symbols, not their names. When one of the names is a structure, an array or an enumeration, adsctl reads the type table, looks up every address again, and writes nothing when the PLC program is not the same just before the write.
-- With elementary types only, by address, or with `--hex`, there is no such check. Do not use `sum write` while the PLC program is being changed: an address may belong to another variable by then. `adsctl write` uses the name.
+- The request has the addresses of the symbols, not their names. When one of the names is a structure, an array or an enumeration, adsctl reads the type table, looks up every address again, and writes nothing when the symbol version is not the same just before the write.
+- **Do not use `sum write` while someone changes the PLC program**: an address may belong to another variable by then. An online change does not change the symbol version, so the check above does not notice it, and with elementary types only, by address, or with `--hex`, there is no check. `adsctl write` uses a handle that it gets with the name just before.
 - Nothing checks that a value written to `<group>:<offset>` fits the variable that is there.
 
 ## discover

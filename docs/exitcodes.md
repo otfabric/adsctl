@@ -32,7 +32,7 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `symbol_not_found` | `protocol` | ADS error 0x710 |
 | `ads_error` | `protocol` | Any other ADS error; `adsError` has its number |
 | `invalid_answer` | `protocol` | |
-| `stale_types` | `protocol` | The PLC program changed after adsctl read its type table |
+| `stale_types` | `protocol` | The symbol version of the device changed after adsctl read its type table. An online change does not cause this |
 | `unsupported` | `unsupported` | ADS error 0x701 |
 | `unsupported_type` | `unsupported` | |
 | `limit` | `unsupported` | Larger or deeper than go-ads allows |

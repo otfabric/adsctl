@@ -110,7 +110,7 @@ func TestOnlineChange(t *testing.T) {
 		{"sum write", 1, 0, "Main.state = Set (E_State): accepted", 3, []string{"sum", "write", "Main.x=5", "Main.state=Set", "--yes"}},
 		{"sum write, change before the last check", 3, errs.ExitProtocol, "outcome: not_sent", 2, []string{"sum", "write", "Main.x=5", "Main.state=Set", "--yes"}},
 		{"sum read", 1, 0, "Main.x = 2 (INT)\nMain.state = New (E_State)\n", 2, []string{"sum", "read", "Main.x", "Main.state"}},
-		{"sum read, change before the last check", 3, errs.ExitProtocol, "the PLC program changed", 2, []string{"sum", "read", "Main.x", "Main.state"}},
+		{"sum read, change before the last check", 3, errs.ExitProtocol, "the symbols of the device changed", 2, []string{"sum", "read", "Main.x", "Main.state"}},
 		{"read", 1, 0, "Main.state = New (E_State)\n", 2, []string{"read", "Main.state"}},
 		{"write", 1, 0, "Main.state = Set (E_State)\n", 3, []string{"write", "Main.state", "Set", "--yes"}},
 		{"write, change before the last check", 3, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
