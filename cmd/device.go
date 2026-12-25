@@ -27,12 +27,17 @@ const (
 type target struct {
 	host, target, source string
 	compat               []string
+	system               bool // the system service, whatever port target has
 }
 
 func (t *target) flags(cmd *cobra.Command) {
 	f := cmd.PersistentFlags()
 	f.StringVarP(&t.host, "host", "H", env("ADSCTL_HOST", ""), "TCP `address` of the AMS router, with an optional port (env ADSCTL_HOST)")
-	f.StringVarP(&t.target, "target", "t", env("ADSCTL_TARGET", ""), "AMS `address` of the device, NetID[:port]; port 851 by default (env ADSCTL_TARGET)")
+	usage := "AMS `address` of the device, NetID[:port]; port 851 by default (env ADSCTL_TARGET)"
+	if t.system {
+		usage = "AMS `address` of the device, NetID; a port is not used (env ADSCTL_TARGET)"
+	}
+	f.StringVarP(&t.target, "target", "t", env("ADSCTL_TARGET", ""), usage)
 	f.StringVar(&t.source, "source", env("ADSCTL_SOURCE", ""), "AMS `address` of adsctl, NetID[:port], to which the device needs a route; the local IPv4 address with .1.1 by default (env ADSCTL_SOURCE)")
 	f.StringSliceVar(&t.compat, "compat", nil, "Accept a known `deviation`: dotnet-notification-length")
 	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-notification-length"}, cobra.ShellCompDirectiveNoFileComp))
@@ -49,6 +54,9 @@ func (a *app) connect(ctx context.Context, t *target, do func(context.Context, *
 	addr, err := parseAddr("--target", t.target, plcPort)
 	if err != nil {
 		return err
+	}
+	if t.system {
+		addr.Port = adscodec.PortSystemService
 	}
 	opts := []client.Option{client.WithRequestTimeout(a.timeout), client.WithLogger(a.logger)}
 	if t.source != "" {
@@ -205,7 +213,7 @@ reach the state: read it with adsctl state.`,
 		},
 	}
 	t.flags(cmd)
-	cmd.Flags().BoolVar(&yes, "yes", false, "Do it: without this flag nothing is sent")
+	yesFlag(cmd, &yes)
 	cmd.Flags().Uint16Var(&deviceState, "device-state", 0, "Device state to send with it")
 	return cmd
 }
@@ -522,7 +530,7 @@ request was sent. Read the symbol before you repeat it.`,
 	}
 	t.flags(cmd)
 	l.flags(cmd)
-	cmd.Flags().BoolVar(&yes, "yes", false, "Do it: without this flag nothing is sent")
+	yesFlag(cmd, &yes)
 	cmd.Flags().BoolVar(&asHex, "hex", false, "The value is the bytes of the symbol in hex")
 	return cmd
 }

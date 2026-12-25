@@ -5,6 +5,7 @@
 | Flag | Default | Meaning |
 |---|---|---|
 | `--listen` | `127.0.0.1:48898` | TCP address. Port 0 takes a free one, which the first line names |
+| `--discovery` | off | UDP address at which it answers `adsctl discover`, such as `127.0.0.1:48899`. To be found by a broadcast, `:48899` |
 | `--address` | `127.0.0.1.1.1:851` | AMS address of the device |
 | `--name` | `adsctl` | Name of the device, at most 16 bytes |
 | `--symbol` | | `name:type[:rw][=value]`, repeatable |
@@ -15,6 +16,7 @@
 | `--compat` | none | `dotnet-add-notification`: accept the subscriptions of the .NET client of Beckhoff, which leaves out the reserved bytes |
 
 - **Clients.** Only clients with a route get in: the NetID they use and the IP address they connect from. ADS can prove neither, so this keeps out mistakes, not attackers. Without `--route`, routes in the file or `--insecure-allow-any-client`, `serve` does not start.
+- **Discovery.** With `--discovery` it says its NetID, name and version to whoever asks, without a route. It refuses requests to add a route: its routes are those it starts with.
 - **Symbols.** Without `rw`, clients cannot write a symbol. Without a value it is zero. The values are those of [`adsctl write`](commands.md#write).
 
 ```sh

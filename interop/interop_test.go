@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,12 +20,13 @@ import (
 
 const subnet = "10.215.0."
 
-// The images of ads-interop v0.1.0, from the manifest.json of its release.
+// The images of ads-interop v0.3.0, from the manifest.json of its release.
 var images = map[string]string{
-	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:f0aa2e18f10f674e6ba5c52b2cb7c71f932ffa1531fcbad922d231f683d6e170",
-	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:c8faade2d3914163ca4caf7dd11f949a737497a54c15982d5c64877cc657455e",
-	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:f5ad9078d460bb2d8a4c67ef5b8204238adfb76cdb819e472ff9f729a2be9afc",
-	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:24e754fcfffef0655510fa3bfd9cabe6298490cb290efc2f66bc89d2d12824bc",
+	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:913f85e36896e7d221c0adb4059b8f5455677791d0cd876e4dd083ee08b7d730",
+	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:8ef2ea01b15173a35b4f92ab082aa03e09a00b12195070b3c418e154d3b5dd32",
+	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:4b1302bb93d030e49be38943a7e8a433a1711f46df25ed03aabcafecf3b89395",
+	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:daf192e53cbce63aa2795172c6313bdb84ea70f18d9120a360ed3af10b9dfb46",
+	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:c4441ab5c5356b56d5f620057fd22455b7b212798bd96b138cbceaa02fcbe155",
 }
 
 func docker(t *testing.T, args ...string) string {
@@ -94,6 +96,8 @@ func TestInterop(t *testing.T) {
 	t.Cleanup(func() { docker(t, "network", "rm", net) })
 	t.Run("client", func(t *testing.T) { t.Parallel(); testClient(t, net) })
 	t.Run("server", func(t *testing.T) { t.Parallel(); testServer(t, net) })
+	t.Run("ads-async", func(t *testing.T) { t.Parallel(); testAsync(t, net) })
+	t.Run("ads-rs", func(t *testing.T) { t.Parallel(); testRust(t, net) })
 }
 
 // testClient runs the commands of adsctl against the server of Beckhoff's
@@ -147,6 +151,7 @@ func testClient(t *testing.T, net string) {
 		{0, "(DINT)", []string{"@read", "Main.scratchDint"}},
 		{7, `= "café"`, []string{"read", "Main.scratchString", "Main.nope"}},
 		{6, "symbol not found", []string{"read", "Main.nope"}},
+		{8, "the device has no sum commands: use adsctl read", []string{"sum", "read", "Main.scratchDint", "Main.watched"}},
 		{0, "Main.watched = ", []string{"watch", "Main.watched", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length"}},
 		{0, `"lost":0,"malformed":0,"compatibility":`, []string{"watch", "Main.watched", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length", "--format=json"}},
 		{5, "--compat dotnet-notification-length", []string{"watch", "Main.watched", "--count", "1", "--duration", "2s"}},
@@ -181,8 +186,8 @@ func testServer(t *testing.T, net string) {
 		t.Fatal(err)
 	}
 	args := []string{"--network", net, "--ip", subnet + "20", "-v", dir + ":/srv:ro", "--entrypoint", "/srv/adsctl", "--no-healthcheck", images["adslib"],
-		"serve", "--listen", ":48898", "--address", "192.0.2.10.1.1:851", "--compat", "dotnet-add-notification", "--symbol", "Main.x:DINT:rw=7", "--symbol", "Main.ro:INT=5"}
-	clients := []string{"beckhoff-dotnet", "adslib", "ads-rs", "ads-client"}
+		"serve", "--listen", ":48898", "--address", "192.0.2.10.1.1:851", "--discovery", ":48899", "--compat", "dotnet-add-notification", "--symbol", "Main.x:DINT:rw=7", "--symbol", "Main.ro:INT=5"}
+	clients := []string{"beckhoff-dotnet", "adslib", "ads-rs", "ads-client", "ads-async"}
 	for i := range clients {
 		args = append(args, "--route", fmt.Sprintf("192.0.2.%d.1.1=%s%d", 40+i, subnet, 40+i))
 	}
@@ -192,6 +197,16 @@ func testServer(t *testing.T, net string) {
 			t.Fatal("adsctl serve does not listen")
 		}
 	}
+	// What the libraries do not offer, or offer in another form: ads-rs reads
+	// with 0xF083, which go-ads does not have.
+	without := map[string][]string{
+		"beckhoff-dotnet": {"identify"},
+		"adslib":          {"sum-read", "sum-write"},
+		"ads-rs":          {"sum-read"},
+		"ads-client":      {"identify"},
+		"ads-async":       {"state", "read", "write", "notify", "sum-read", "sum-write"},
+	}
+	const x, ro = "16416:0", "16416:4" // the places of the symbols
 	for i, adapter := range clients {
 		run := func(op string, flags ...string) (bool, string) {
 			cmd := exec.Command("docker", append([]string{"run", "--rm", "--network", net, "--ip", fmt.Sprintf("%s%d", subnet, 40+i), images[adapter], "client", op,
@@ -213,7 +228,16 @@ func testServer(t *testing.T, net string) {
 			{true, data, []string{"read", "--symbol", "Main.x", "--length", "4"}},
 			{false, `1796`, []string{"write", "--symbol", "Main.ro", "--data", "0100"}},
 			{true, `ff020304`, []string{"notify", "--symbol", "Main.x", "--data", "ff020304"}},
+			{true, `"name":"adsctl"`, []string{"identify"}},
+			{true, `[{"adsError":0,"data":"ff020304"},{"adsError":0,"data":"0500"},{"adsError":1794,"data":""}]`, []string{"sum-read", "--items", x + ":4," + ro + ":2,1:0:2"}},
+			{true, `[{"adsError":0},{"adsError":1796}]`, []string{"sum-write", "--items", x + ":" + data + "," + ro + ":0100"}},
 		} {
+			if slices.Contains(without[adapter], c.args[0]) {
+				continue
+			}
+			if c.args[0] == "identify" && adapter == "adslib" { // it reads only the NetID
+				c.want = `"netId":"192.0.2.10.1.1"`
+			}
 			if ok, out := run(c.args[0], c.args[1:]...); ok != c.ok || !strings.Contains(out, c.want) {
 				t.Errorf("%s %v: %s", adapter, c.args, out)
 			}
@@ -222,5 +246,75 @@ func testServer(t *testing.T, net string) {
 	docker(t, "stop", id)
 	if code := docker(t, "inspect", "-f", "{{.State.ExitCode}}", id); code != "0" {
 		t.Errorf("adsctl serve: exit %s after SIGTERM", code)
+	}
+}
+
+// peer starts the server of an adapter, and returns the ID of its container
+// and a function that runs adsctl on it.
+func peer(t *testing.T, net, adapter string, n int) (string, func(stdin string, args ...string) (int, string)) {
+	t.Helper()
+	const source = "192.0.2.31.1.1"
+	id := container(t, "--network", net, "--ip", fmt.Sprintf("%s%d", subnet, n), "-p", "127.0.0.1::48898", "-p", "127.0.0.1::48899/udp", images[adapter], "server", "--route", source+"="+subnet+"1")
+	for deadline := time.Now().Add(30 * time.Second); docker(t, "inspect", "-f", "{{.State.Health.Status}}", id) != "healthy"; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the server of %s is not healthy", adapter)
+		}
+	}
+	bin := build(t, "adsctl")
+	return id, func(stdin string, args ...string) (int, string) {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = append(os.Environ(), "ADSCTL_HOST="+docker(t, "port", id, "48898/tcp"), "ADSCTL_TARGET=192.0.2.10.1.1:851", "ADSCTL_SOURCE="+source)
+		cmd.Stdin = strings.NewReader(stdin)
+		out, _ := cmd.CombinedOutput()
+		return cmd.ProcessState.ExitCode(), string(out)
+	}
+}
+
+type step struct {
+	code  int
+	want  string
+	stdin string
+	args  []string
+}
+
+func (s step) check(t *testing.T, run func(string, ...string) (int, string)) {
+	t.Helper()
+	if code, out := run(s.stdin, s.args...); code != s.code || !strings.Contains(out, s.want) {
+		t.Errorf("%v: exit %d, want %d with %q:\n%s", s.args, code, s.code, s.want, out)
+	}
+}
+
+// testAsync reads from the server of ads-async, which has sum read by name. It
+// answers for all items with the error of one.
+func testAsync(t *testing.T, net string) {
+	_, run := peer(t, net, "ads-async", 11)
+	for _, s := range []step{
+		{0, "Main.int1 = ", "", []string{"sum", "read", "Main.int1", "Main.dint1"}},
+		{7, "Main.nope: symbol", "", []string{"sum", "read", "Main.int1", "Main.nope"}},
+		{6, "all 2 items: ", "", []string{"sum", "read", "Main.int1", "1:0:2"}},
+	} {
+		s.check(t, run)
+	}
+}
+
+// testRust runs what only the server of the ads crate has: sum write, and the
+// answers on UDP. It keeps no route.
+func testRust(t *testing.T, net string) {
+	id, run := peer(t, net, "ads-rs", 12)
+	udp := docker(t, "port", id, "48899/udp")
+	add := []string{"route", "add-with-password", udp, "--password-stdin", "--timeout", "3s", "--user", "Administrator"}
+	agreed := append(append([]string{}, add...), "--yes", "--insecure-send-password-in-clear")
+	for _, s := range []step{
+		{0, "192.0.2.10.1.1  3.1.4024", "", []string{"discover", udp}},
+		{0, "accepted the route me to 192.0.2.31.1.1", "1\n", append(append([]string{}, agreed...), "--name", "me")},
+		{6, "outcome: refused", "wrong\n", agreed},
+		{2, "outcome: not_sent", "1\n", append(append([]string{}, add...), "--yes")},
+		{0, "2 accepted, 0 refused, 0 unknown", "", []string{"sum", "write", "0x4020:40:DINT=-5", "0x4020:50:INT=7", "--yes"}},
+		{0, "0x4020:0x28 = -5 (DINT)", "", []string{"read", "-g", "0x4020", "-o", "40", "--type", "DINT"}},
+		{7, "0x1:0x0 = 7 (INT): refused: ", "", []string{"sum", "write", "0x4020:40:DINT=6", "1:0:INT=7", "0x4020:50:INT=8", "--yes"}},
+		{0, "= 6 (DINT)", "", []string{"read", "-g", "0x4020", "-o", "40", "--type", "DINT"}},
+		{0, "= 8 (INT)", "", []string{"read", "-g", "0x4020", "-o", "50", "--type", "INT"}},
+	} {
+		s.check(t, run)
 	}
 }

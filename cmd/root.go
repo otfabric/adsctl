@@ -29,7 +29,10 @@ func SetBuildMeta(version, tag, commit, buildDate string) {
 
 // app is one run of adsctl.
 type app struct {
+	in          io.Reader
+	terminal    terminal // of in, or nil
 	out, errOut io.Writer
+	prompt      io.Writer // stderr, also with --quiet
 	format      string
 	json        bool
 	verbose     int
@@ -54,8 +57,8 @@ func newRoot(a *app) *cobra.Command {
 		Use:   "adsctl",
 		Short: "Command-line tool for ADS, the protocol of Beckhoff TwinCAT devices",
 		Long: `adsctl talks ADS, the protocol of Beckhoff TwinCAT devices: it reads the state
-and the symbols of a device, reads, writes and watches variables, and can play a
-device itself.
+and the symbols of a device, reads, writes and watches variables, finds devices and
+manages their routes, and can play a device itself.
 
 A device is named by two addresses: --host, the TCP address of its AMS router,
 and --target, its AMS NetID and port. The router answers only clients it has a
@@ -90,7 +93,7 @@ ADS has no encryption and no authentication: use it on protected networks.`,
 	f.CountVarP(&a.verbose, "verbose", "v", "Log connections to stderr")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "Write no warnings or log to stderr")
 	_ = root.RegisterFlagCompletionFunc("format", cobra.FixedCompletions([]string{"text", "json"}, cobra.ShellCompDirectiveNoFileComp))
-	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newServeCmd(a), newVersionCmd(a))
+	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newSumCmd(a), newDiscoverCmd(a), newRouteCmd(a), newServeCmd(a), newVersionCmd(a))
 	return root
 }
 
@@ -169,6 +172,10 @@ func confirmed(yes bool, what string) error {
 	return errs.New(errs.Usage, "confirmation_required", "%s changes the device: add --yes to do it", what)
 }
 
+func yesFlag(cmd *cobra.Command, yes *bool) {
+	cmd.Flags().BoolVar(yes, "yes", false, "Do it: without this flag nothing is sent")
+}
+
 // outputGrace is how long a write may take after the signal that ends adsctl.
 const outputGrace = time.Second
 
@@ -184,10 +191,14 @@ func Execute() int {
 
 // Run executes adsctl with args and returns the exit code.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return runWith(ctx, args, os.Stdin, newTerminal(os.Stdin), stdout, stderr)
+}
+
+func runWith(ctx context.Context, args []string, stdin io.Reader, t terminal, stdout, stderr io.Writer) int {
 	// Goroutines of go-ads write the log, and a pipe that nobody reads must not
 	// keep the process from ending.
 	stdout, stderr = output.NewBounded(ctx, stdout, outputGrace), output.NewBounded(ctx, stderr, outputGrace)
-	a := &app{out: stdout, errOut: stderr}
+	a := &app{in: stdin, terminal: t, out: stdout, errOut: stderr, prompt: stderr}
 	root := newRoot(a)
 	root.SetArgs(args)
 	root.SetOut(stdout)

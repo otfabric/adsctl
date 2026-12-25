@@ -4,6 +4,9 @@
 - [Flags of the commands that connect](#flags-of-the-commands-that-connect)
 - [info](#info), [state](#state), [control](#control)
 - [symbols](#symbols), [read](#read), [write](#write), [watch](#watch)
+- [sum read](#sum-read), [sum write](#sum-write)
+- [discover](#discover)
+- [route list](#route-list), [route add](#route-add), [route remove](#route-remove), [route add-with-password](#route-add-with-password)
 - [serve](#serve)
 - [version](#version), [completion](#completion)
 - [Recipes](#recipes)
@@ -19,10 +22,12 @@
 
 ## Flags of the commands that connect
 
+All except `discover`, `route add-with-password`, `serve`, `version` and `completion`:
+
 | Flag | Default | Meaning |
 |---|---|---|
 | `-H`, `--host` | `ADSCTL_HOST` | TCP address of the AMS router, port 48898 when it has none |
-| `-t`, `--target` | `ADSCTL_TARGET` | AMS address of the device, `NetID[:port]`, port 851 when it has none |
+| `-t`, `--target` | `ADSCTL_TARGET` | AMS address of the device, `NetID[:port]`, port 851 when it has none. The `route` commands always use port 10000, the system service |
 | `--source` | `ADSCTL_SOURCE`, else the local IPv4 address with `.1.1` | AMS address of adsctl, port 33000 when it has none. Needed on an IPv6 connection |
 | `--compat` | none | `dotnet-notification-length`: accept the notifications of the .NET server of Beckhoff, whose length field is 4 too small. Only `watch` needs it |
 
@@ -101,6 +106,85 @@ A value that does not fit is refused before anything is written.
 - A lost connection ends the command with exit code 4. It does not reconnect.
 - At the end, a line on stderr counts the samples printed, the samples lost by adsctl, the malformed frames, and the frames accepted because of `--compat`; a warning names each symbol with losses, also when no sample followed them. With `--format json` it is a `summary` record on stdout. A device can also leave out samples of its own; ADS does not report those.
 
+## sum read
+
+`adsctl sum read item...` reads several values with one request, the ADS sum command 0xF080. An item is one of:
+
+| Item | Reads |
+|---|---|
+| `Main.counter` | A symbol, with its type |
+| `0x4020:8:REAL` | `<group>:<offset>:<type>` |
+| `0x4020:8:4` | `<group>:<offset>:<length>`: bytes, in hex |
+
+- adsctl looks up each name first, with a request of its own.
+- Every item is printed, also when it failed. The exit code is 7 when any failed, and when all did.
+- A device can have no sum commands: exit code 8. Some devices answer for all items with the error of one: `adsctl read` shows which.
+- A sum command has at most 500 items.
+- ADS does not say how many bytes the device had for an item. Ask for the size of the variable.
+
+## sum write
+
+`adsctl sum write item=value... --yes` writes several values with one request (0xF081). An item is a name or `<group>:<offset>:<type>`, and the values are those of [`write`](#write). With `--hex` all values are bytes, and a place is `<group>:<offset>`.
+
+- **It is not atomic.** The device writes what it can, and an item that fails does not undo the others.
+- **Every item has an outcome**: `accepted`, `refused` or `unknown` ([exitcodes.md](exitcodes.md#did-the-write-happen)). The last line counts them. The exit code is 7 when any item was not accepted.
+- **An error of the whole request is about every item.** After a timeout the outcome is `unknown`: the device may have written all of them, some or none. Read them before you repeat it.
+- adsctl looks up the names and converts all values first. When one is wrong, nothing is written.
+- The request has the addresses of the symbols, not their names. Do not use it while the PLC program is being changed: an address may belong to another variable by then. `adsctl write` uses the name.
+- Nothing checks that a value written to `<group>:<offset>` fits the variable that is there.
+
+## discover
+
+`adsctl discover` searches the networks this machine is connected to for TwinCAT devices, with a broadcast on UDP port 48899. `adsctl discover 192.0.2.10` asks one device. The answer has the NetID that `--target` needs, the TwinCAT version, the version of the operating system and the name. A device answers without a route.
+
+| Flag | Meaning |
+|---|---|
+| `--broadcast` | Broadcast address to search, instead of those of every network of this machine; repeatable |
+
+- A search waits the whole `--timeout`. Nobody answering is not an error: the list is empty, and a warning says so.
+- Routers do not pass broadcasts on. For another network, give the address of the device.
+- When a part of the search failed, what was found is printed and the exit code is 7.
+- Nothing proves who sent an answer. Compare the NetID with the device before you change it.
+
+## route list
+
+`adsctl route list` lists the routes of a device: the clients its AMS router answers. `--target` names the device; its port is not used.
+
+## route add
+
+`adsctl route add name netid address --yes` adds a route for another client, over ADS and without a password. The device needs a route to this machine already. With `--temporary` the route is gone after a restart of TwinCAT.
+
+Whoever has a route can read and change the device. `accepted` means that the device took the request: read `adsctl route list` afterwards.
+
+## route remove
+
+`adsctl route remove name --yes` removes a route. Some devices were seen to accept that and keep the route: read `adsctl route list` afterwards.
+
+**Do not remove the route to your own machine** unless you mean to: adsctl does not reach the device without it. `adsctl info` shows its NetID as the source.
+
+## route add-with-password
+
+`adsctl route add-with-password device --user name --insecure-send-password-in-clear --yes` adds the first route to a device, the one for this machine. It asks the device on UDP port 48899, with a user of the device who may add routes.
+
+**The user name and password are not encrypted.** Everyone on the path to the device can read them. So it needs two flags, and sends nothing without both:
+
+| Flag | Meaning |
+|---|---|
+| `--yes` | Agrees to the change |
+| `--insecure-send-password-in-clear` | Agrees to send the user name and password without encryption |
+| `-u`, `--user` | The user; required |
+| `--password-stdin` | Reads the password from the first line of stdin. Without it, adsctl asks for it on the terminal |
+| `--source` | NetID the route is for, or `ADSCTL_SOURCE`; the local IPv4 address with `.1.1` by default |
+| `--route-address` | IP address or host name the route is for; the local IPv4 address by default |
+| `--name` | Name of the route; the address by default |
+| `--temporary` | The route is gone after a restart of TwinCAT |
+
+- There is no flag or environment variable for the password: other users and programs of the machine could see it.
+- The password is sent once, to one device. adsctl refuses broadcast addresses.
+- When no valid answer comes, the outcome is `unknown`. Devices were seen to answer a wrong password that way. `adsctl info` shows whether the route works.
+- TwinCAT 3 was seen to store the address the request came from, not `--route-address`.
+- Where a password in clear is not acceptable, add the route on the device itself.
+
 ## serve
 
 `adsctl serve` simulates a device. See [serve.md](serve.md).
@@ -128,6 +212,52 @@ export ADSCTL_HOST=127.0.0.1 ADSCTL_TARGET=127.0.0.1.1.1
 adsctl symbols
 adsctl write Main.counter 6 --yes
 adsctl read Main.counter Main.name
+```
+
+### Try sum commands and discovery without a device
+
+```sh
+adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --discovery 127.0.0.1:48899 --symbol Main.a:INT:rw=1 --symbol Main.b:REAL:rw=2.5 --symbol Main.ro:INT=3
+```
+
+In another terminal:
+
+```sh
+export ADSCTL_HOST=127.0.0.1 ADSCTL_TARGET=127.0.0.1.1.1
+adsctl discover 127.0.0.1
+adsctl sum read Main.a Main.b Main.ro
+adsctl sum write Main.a=5 Main.b=7.5 --yes
+adsctl sum write Main.a=6 Main.ro=4 --yes      # Main.ro is refused, Main.a is written: exit code 7
+```
+
+### Reach a device for the first time
+
+Find it, add a route to this machine, and see whether it works. adsctl asks for the password, which goes over the network in clear:
+
+```sh
+adsctl discover
+adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-password-in-clear --yes
+adsctl info -H 192.0.2.10 -t 192.0.2.10.1.1
+```
+
+In a script, the password comes from stdin, here from a file only you can read:
+
+```sh
+adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-password-in-clear --yes --password-stdin < ~/.ads-password
+```
+
+### Let another machine in, and out again
+
+```sh
+adsctl route add engineering 192.0.2.40.1.1 192.0.2.40 --yes
+adsctl route list
+adsctl route remove engineering --yes && adsctl route list
+```
+
+### Find the items of a sum write that failed
+
+```sh
+adsctl sum write Main.a=6 Main.ro=4 --yes --format json | jq -r '.result.items[] | select(.outcome != "accepted") | [.name, .outcome, .error.message] | @tsv'
 ```
 
 ### Is the PLC running?

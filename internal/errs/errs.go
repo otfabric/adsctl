@@ -13,6 +13,7 @@ import (
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/ams"
 	"github.com/otfabric/go-ads/client"
+	"github.com/otfabric/go-ads/discovery"
 	"github.com/otfabric/go-ads/server"
 )
 
@@ -130,7 +131,7 @@ func WithOutcome(err error, outcome string) *Error {
 func Changed(err error) *Error {
 	code, refused := errors.AsType[adscodec.ReturnCode](err)
 	switch {
-	case errors.Is(err, client.ErrNotSent):
+	case errors.Is(err, client.ErrNotSent), errors.Is(err, discovery.ErrNotSent):
 		return WithOutcome(err, NotSent)
 	case refused && !noAnswer[code]:
 		return WithOutcome(err, Refused)
@@ -170,11 +171,11 @@ func Classify(err error) *Error {
 		set(Transport, "connection_lost")
 	case errors.Is(err, client.ErrOverflow):
 		set(Partial, "overflow")
-	case errors.Is(err, client.ErrInvalidAnswer), errors.Is(err, adscodec.ErrMalformed):
+	case errors.Is(err, client.ErrInvalidAnswer), errors.Is(err, discovery.ErrInvalidAnswer), errors.Is(err, adscodec.ErrMalformed):
 		set(Protocol, "invalid_answer")
 	case errors.Is(err, adscodec.ErrUnsupportedType):
 		set(Unsupported, "unsupported_type")
-	case errors.Is(err, client.ErrLimit):
+	case errors.Is(err, client.ErrLimit), errors.Is(err, discovery.ErrLimit):
 		set(Unsupported, "limit")
 	case errors.Is(err, adscodec.ErrValue), errors.Is(err, ams.ErrInvalidAddress), errors.Is(err, server.ErrSymbol):
 		set(InvalidInput, "invalid_value")
@@ -182,6 +183,8 @@ func Classify(err error) *Error {
 		set(Timeout, "timeout")
 	case isNet:
 		set(Transport, "network")
+	case errors.Is(err, discovery.ErrNotSent): // what is left is an address it cannot use
+		set(InvalidInput, "invalid_value")
 	}
 	return e
 }

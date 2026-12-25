@@ -32,6 +32,12 @@ A command that ends by itself writes one document:
 | `symbols` | `symbols`: a list of `name`, `type`, `size`, `indexGroup`, `indexOffset`, `readOnly`, `persistent`, `flags` (all of them, as a number), `comment` |
 | `read` | `symbols`: a list of [values](#values), in the order of the arguments. One that the device refused has `name` and `error` instead. Read by index group and offset, it is one value with `indexGroup` and `indexOffset` |
 | `write` | The [value](#values) that was written, and `outcome`; by index group and offset, with `indexGroup` and `indexOffset` |
+| `sum read` | `items`: a list of [values](#values) with `indexGroup` and `indexOffset`, in the order of the arguments, and `failed`, their number that failed. One that failed has `error` in place of the value, and no index group when the device does not have the symbol |
+| `sum write` | `items`: the [values](#values) that were to be written, each with `indexGroup`, `indexOffset`, `outcome` and, when it was not accepted, `error`. `accepted`, `refused` and `unknown` count them |
+| `discover` | `devices`: a list of `address`, `netId`, `name` and, when the device gives them, `version`, `osVersion` and `fingerprint`. `error` when a part of the search failed |
+| `route list` | `routes`: a list of `name`, `netId`, `address`, `temporary`, `transport` (1 is TCP), `flags` and `timeout`, the last three as the device sends them |
+| `route add`, `route add-with-password` | `device`, `name`, `netId`, `address`, `temporary`, `outcome`: what was asked for |
+| `route remove` | `device`, `name`, `outcome` |
 
 ## Values
 
@@ -69,7 +75,7 @@ The last record has the `type` `summary`, also when the command failed after it 
 
 | `type` | `record` |
 |---|---|
-| `listening` | The first line: `address`, `target`, `symbols` (their number) |
+| `listening` | The first line: `address`, `target`, `symbols` (their number), and `discovery`, the UDP address, with `--discovery` |
 | `event` | `time`, `event`, `connection`, `remote`, and `reason` when there is one |
 
 An `event` is `ConnectionAccepted`, `ConnectionRefused`, `ConnectionClosed`, `ChangeDone` or `ChangeRefused`. The last two are about a request that writes, and also have `source` (the AMS address of the client), `command` (the ADS command), `indexGroup`, `indexOffset` and, when refused, `adsError`.
@@ -91,7 +97,7 @@ A failure writes one document to stdout. When stdout itself fails, it goes to st
 }
 ```
 
-`kind`, `code` and `outcome` are in [exitcodes.md](exitcodes.md). `outcome` is there for `write` and `control`, `adsError` when the device answered with an error, and `hint`, a text for people, when adsctl knows the usual cause. The texts of `message` and `hint` can change.
+`kind`, `code` and `outcome` are in [exitcodes.md](exitcodes.md). `outcome` is there for the commands that change a device, `adsError` when the device answered with an error, and `hint`, a text for people, when adsctl knows the usual cause. The texts of `message` and `hint` can change.
 
 ## version
 
