@@ -2,6 +2,39 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.3.0
+
+**Previous release:** v0.2.0
+
+Structures, arrays and enumerations, on go-ads v0.3.0.
+
+### Added
+
+- `read`, `watch` and `sum read` show structures and arrays as JSON, with the names of enumerations, and aliases as what they stand for.
+- `write` and `sum write` take JSON for a structure or an array, and the name of a value for an enumeration.
+- `serve` has types in its configuration file, and arrays without a declaration. Clients can read its type table and reach the parts of a symbol by name.
+- In JSON output, `enumName` has the name of an enumeration's value.
+- Error code `stale_types`: the PLC program changed while adsctl used its type table.
+
+### Changed
+
+- **For structures, arrays, enumerations and aliases, text output has the value in place of the bytes in hex**, and JSON output has `value` as well. `hex` is still there: a script that took the hex from the text needs `--format json` now.
+- `write` of such a type without `--hex` was refused, and is a typed write now.
+- Reading them takes more requests, for the type table. Elementary types and strings do not.
+
+### Safety
+
+- All of a structure is written, so `write` wants every member. To change one, write that: `Main.motor.speed`.
+- Pointers, references, unions, function blocks and structures with unexplained bytes are refused.
+- A value of more than 16 MiB as JSON is shown as bytes in hex, with a warning. The outcome of a write stays what it was.
+- Nothing is written with the type table of an older PLC program: adsctl asks the device just before the write. `sum write` then also looks up its addresses again. A change in the moment after that is not seen, and `sum write` with elementary types only has no such check ([LIMITATIONS.md](LIMITATIONS.md)).
+
+### Limitations
+
+- Not tested against a real TwinCAT device. Against another implementation, Beckhoff's .NET server, adsctl was tested with one structure, one array, one enumeration and one alias; not with nested structures, several dimensions, unions or bits.
+
+---
+
 ## v0.2.0
 
 **Previous release:** v0.1.1

@@ -5,6 +5,7 @@ package cmd
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -55,84 +56,125 @@ func parseAddr(flag, s string, port uint16) (ams.Addr, error) {
 	return a, nil
 }
 
+// maxZero bounds the bytes that encodeText makes to see what a type holds.
+const maxZero = 16 << 20
+
 // encodeText converts the text of a value to the bytes of a type.
-func encodeText(typ, s string) ([]byte, error) {
-	size, err := adscodec.SizeOf(typ)
+func encodeText(types *adscodec.Types, typ, s string) ([]byte, error) {
+	_, b, err := parseText(types, typ, s)
+	return b, err
+}
+
+// parseText converts the text of a value for a type: JSON for a structure or an
+// array, a name or a number for an enumeration. types can be nil: it is needed
+// for types that are not elementary.
+func parseText(types *adscodec.Types, typ, s string) (v any, b []byte, err error) {
+	if v, err = textValue(types, typ, s); err != nil {
+		return nil, nil, err
+	}
+	b, err = types.Encode(typ, v)
+	switch {
+	case errors.Is(err, adscodec.ErrUnsupportedType):
+		return nil, nil, errs.New(errs.Unsupported, "unsupported_type", "%w: write its members one by one, or give the bytes with --hex", err)
+	case errors.Is(err, adscodec.ErrValue):
+		return nil, nil, errs.Invalid("value %q for %s: %w", s, typ, err)
+	}
+	return v, b, err
+}
+
+func textValue(types *adscodec.Types, typ, s string) (any, error) {
+	size, err := types.SizeOf(typ)
 	if err != nil {
 		return nil, errs.New(errs.Unsupported, "unsupported_type", "%w: give the bytes with --hex", err)
 	}
-	zero, err := adscodec.DecodeValue(typ, make([]byte, size))
+	if _, ok := types.Composed(adscodec.DataType{Type: typ}); ok {
+		return parseJSON(s)
+	}
+	if size > maxZero {
+		return nil, errs.New(errs.Unsupported, "limit", "%s has %d bytes", typ, size)
+	}
+	zero, err := types.Decode(typ, make([]byte, size))
 	if err != nil {
 		return nil, err
 	}
-	var v any
 	switch zero.(type) {
+	case map[string]any: // a structure without members
+		return parseJSON(s)
+	case []byte: // Encode refuses it
+		return nil, nil
 	case string:
-		v = s
+		return s, nil
 	case bool:
 		switch strings.ToLower(s) {
 		case "true", "1", "on":
-			v = true
+			return true, nil
 		case "false", "0", "off":
-			v = false
-		default:
-			return nil, errs.Invalid("value %q: want true or false for %s", s, typ)
+			return false, nil
 		}
+		return nil, errs.Invalid("value %q: want true or false for %s", s, typ)
 	case float64:
 		f, err := strconv.ParseFloat(s, 64)
 		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || strings.ContainsAny(s, "xX_") {
 			return nil, errs.Invalid("value %q: want a decimal number for %s", s, typ)
 		}
-		v = f
-	default:
-		if digits, ok := strings.CutPrefix(s, "-"); ok {
-			n, err := strconv.ParseInt("-"+digits, 10, 64)
-			if err != nil {
-				return nil, errs.Invalid("value %q: want an integer for %s", s, typ)
-			}
-			v = n
-		} else {
-			if v, err = parseUint("value", s, 64); err != nil {
-				return nil, err
-			}
+		return f, nil
+	}
+	if digits, ok := strings.CutPrefix(s, "-"); ok {
+		n, err := strconv.ParseInt("-"+digits, 10, 64)
+		if err != nil {
+			return nil, errs.Invalid("value %q: want an integer for %s", s, typ)
 		}
+		return n, nil
 	}
-	b, err := adscodec.EncodeValue(typ, v)
-	if err != nil {
-		return nil, errs.Invalid("value %q for %s: %w", s, typ, err)
+	if !elementary(typ) && s != "" && (s[0] < '0' || s[0] > '9') {
+		return s, nil // a name, when it is an enumeration
 	}
-	return b, nil
+	return parseUint("value", s, 64)
 }
 
 // value is what a symbol holds: decoded when the type is known, and always the
 // bytes.
 type value struct {
-	Name  string `json:"name"`
-	Type  string `json:"type,omitempty"`
-	Value any    `json:"value,omitempty"`
-	Hex   string `json:"hex"`
-	text  string // for people
+	Name     string `json:"name"`
+	Type     string `json:"type,omitempty"`
+	Value    any    `json:"value,omitempty"`
+	EnumName string `json:"enumName,omitempty"`
+	Hex      string `json:"hex"`
+	text     string // for people
+	tooLong  bool   // as JSON, so there are only the bytes
 }
 
-func newValue(s adscodec.Symbol, b []byte) value {
+func newValue(types *adscodec.Types, s adscodec.Symbol, b []byte) value {
 	v := value{Name: s.Name, Type: s.Type, Hex: hex.EncodeToString(b)}
-	d, err := adscodec.DecodeValue(s.Type, b)
-	if err != nil { // a structure, an array or an alias: bytes only
-		v.text = "0x" + v.Hex
+	d, err := types.Decode(s.Type, b)
+	bytesOnly := func() value {
+		v.Value, v.text = nil, "0x"+v.Hex
 		return v
 	}
-	v.Value, v.text = d, fmt.Sprint(d)
+	if err != nil { // nothing describes the type
+		return bytesOnly()
+	}
+	doc, ok := render(types, s.Type, d, false)
+	if v.tooLong = !ok; v.tooLong {
+		return bytesOnly()
+	}
+	v.Value = json.RawMessage(doc)
 	switch d := d.(type) {
 	case string:
 		v.text = strconv.Quote(d) // it cannot control the terminal
 	case float64:
-		bits := 64
-		if len(b) == 4 {
-			bits = 32 // the shortest text that gives the same REAL
+		v.text = formatFloat(d, len(b) == 4)
+	case []byte:
+		return bytesOnly()
+	case int64, uint64:
+		v.text = fmt.Sprint(d)
+		if name, ok := types.EnumName(s.Type, d); ok {
+			v.EnumName, v.text = name, output.Safe(name)
 		}
-		v.text = strconv.FormatFloat(d, 'g', -1, bits)
-		if v.Value = json.Number(v.text); math.IsInf(d, 0) || math.IsNaN(d) {
-			v.Value = v.text // JSON has no number for it
+	default:
+		if v.text, ok = render(types, s.Type, d, true); !ok {
+			v.tooLong = true
+			return bytesOnly()
 		}
 	}
 	return v

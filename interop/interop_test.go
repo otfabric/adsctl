@@ -151,6 +151,13 @@ func testClient(t *testing.T, net string) {
 		{0, "(DINT)", []string{"@read", "Main.scratchDint"}},
 		{7, `= "café"`, []string{"read", "Main.scratchString", "Main.nope"}},
 		{6, "symbol not found", []string{"read", "Main.nope"}},
+		{0, `Main.struct1 = {"flag": true, "count": 77, "ratio": -0.25} (ST_Sample)` + "\nMain.array1 = [1, -2, 300, -400, 32767] (ARRAY [0..4] OF INT)\nMain.enum1 = Green (E_Color)\nMain.alias1 = 1234 (T_Level)\n",
+			[]string{"read", "Main.struct1", "Main.array1", "Main.enum1", "Main.alias1"}},
+		{0, "wrote", []string{"write", "Main.struct1", `{"flag": false, "count": -5, "ratio": 1e-3}`, "--yes"}},
+		{0, "wrote", []string{"write", "Main.array1", "[5, 4, 3, 2, -1]", "--yes"}},
+		{0, "wrote", []string{"write", "Main.enum1", "Yellow", "--yes"}},
+		{0, `{"flag": false, "count": -5, "ratio": 0.001} (ST_Sample)` + "\nMain.array1 = [5, 4, 3, 2, -1] (ARRAY [0..4] OF INT)\nMain.enum1 = Yellow (E_Color)\n", []string{"read", "Main.struct1", "Main.array1", "Main.enum1"}},
+		{0, `Main.struct1 = {"flag": false, "count": -5, "ratio": 0.001} (ST_Sample)`, []string{"watch", "Main.struct1", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length"}},
 		{8, "the device has no sum commands: use adsctl read", []string{"sum", "read", "Main.scratchDint", "Main.watched"}},
 		{0, "Main.watched = ", []string{"watch", "Main.watched", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length"}},
 		{0, `"lost":0,"malformed":0,"compatibility":`, []string{"watch", "Main.watched", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length", "--format=json"}},
@@ -185,8 +192,16 @@ func testServer(t *testing.T, net string) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	const config = `{
+		"types": [
+			{"name": "E_State", "values": {"Idle": 0, "Running": 1}},
+			{"name": "ST_Motor", "members": [{"name": "on", "type": "BOOL"}, {"name": "speed", "type": "REAL"}, {"name": "state", "type": "E_State"}]}],
+		"symbols": [{"name": "Main.motor", "type": "ST_Motor", "writable": true, "value": {"on": true, "speed": 1.5, "state": "Running"}}]}`
+	if err := os.WriteFile(filepath.Join(dir, "device.json"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	args := []string{"--network", net, "--ip", subnet + "20", "-v", dir + ":/srv:ro", "--entrypoint", "/srv/adsctl", "--no-healthcheck", images["adslib"],
-		"serve", "--listen", ":48898", "--address", "192.0.2.10.1.1:851", "--discovery", ":48899", "--compat", "dotnet-add-notification", "--symbol", "Main.x:DINT:rw=7", "--symbol", "Main.ro:INT=5"}
+		"serve", "--listen", ":48898", "--address", "192.0.2.10.1.1:851", "--discovery", ":48899", "--compat", "dotnet-add-notification", "--config", "/srv/device.json", "--symbol", "Main.x:DINT:rw=7", "--symbol", "Main.ro:INT=5"}
 	clients := []string{"beckhoff-dotnet", "adslib", "ads-rs", "ads-client", "ads-async"}
 	for i := range clients {
 		args = append(args, "--route", fmt.Sprintf("192.0.2.%d.1.1=%s%d", 40+i, subnet, 40+i))
@@ -206,7 +221,7 @@ func testServer(t *testing.T, net string) {
 		"ads-client":      {"identify"},
 		"ads-async":       {"state", "read", "write", "notify", "sum-read", "sum-write"},
 	}
-	const x, ro = "16416:0", "16416:4" // the places of the symbols
+	const x, ro = "16416:12", "16416:16" // the places of the symbols
 	for i, adapter := range clients {
 		run := func(op string, flags ...string) (bool, string) {
 			cmd := exec.Command("docker", append([]string{"run", "--rm", "--network", net, "--ip", fmt.Sprintf("%s%d", subnet, 40+i), images[adapter], "client", op,
@@ -227,6 +242,8 @@ func testServer(t *testing.T, net string) {
 			{true, ``, []string{"write", "--symbol", "Main.x", "--data", data}},
 			{true, data, []string{"read", "--symbol", "Main.x", "--length", "4"}},
 			{false, `1796`, []string{"write", "--symbol", "Main.ro", "--data", "0100"}},
+			{true, `010000000000c03f01000000`, []string{"read", "--symbol", "Main.motor", "--length", "12"}},
+			{true, `0000c03f`, []string{"read", "--symbol", "Main.motor.speed", "--length", "4"}},
 			{true, `ff020304`, []string{"notify", "--symbol", "Main.x", "--data", "ff020304"}},
 			{true, `"name":"adsctl"`, []string{"identify"}},
 			{true, `[{"adsError":0,"data":"ff020304"},{"adsError":0,"data":"0500"},{"adsError":1794,"data":""}]`, []string{"sum-read", "--items", x + ":4," + ro + ":2,1:0:2"}},

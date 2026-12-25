@@ -173,11 +173,14 @@ func Classify(err error) *Error {
 		set(Partial, "overflow")
 	case errors.Is(err, client.ErrInvalidAnswer), errors.Is(err, discovery.ErrInvalidAnswer), errors.Is(err, adscodec.ErrMalformed):
 		set(Protocol, "invalid_answer")
+	case errors.Is(err, client.ErrStaleTypes):
+		set(Protocol, "stale_types")
+		e.Hint = "the PLC program changed while adsctl used its type table: run the command again"
 	case errors.Is(err, adscodec.ErrUnsupportedType):
 		set(Unsupported, "unsupported_type")
-	case errors.Is(err, client.ErrLimit), errors.Is(err, discovery.ErrLimit):
+	case errors.Is(err, client.ErrLimit), errors.Is(err, adscodec.ErrTypeLimit), errors.Is(err, discovery.ErrLimit):
 		set(Unsupported, "limit")
-	case errors.Is(err, adscodec.ErrValue), errors.Is(err, ams.ErrInvalidAddress), errors.Is(err, server.ErrSymbol):
+	case errors.Is(err, adscodec.ErrValue), errors.Is(err, ams.ErrInvalidAddress), errors.Is(err, server.ErrSymbol), errors.Is(err, server.ErrType):
 		set(InvalidInput, "invalid_value")
 	case isNet && netErr.Timeout():
 		set(Timeout, "timeout")

@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: MIT
+
+package cmd
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf16"
+
+	"github.com/otfabric/go-ads/adscodec"
+	"github.com/otfabric/go-ads/client"
+
+	"github.com/otfabric/adsctl/internal/errs"
+	"github.com/otfabric/adsctl/internal/output"
+)
+
+// typeTable is the type table of a device. It is read when the first symbol
+// needs it: elementary types and strings do without.
+type typeTable struct {
+	a       *app
+	d       *client.Device
+	types   *client.Types
+	codec   *adscodec.Types // the same table; nil when there is none
+	failed  bool
+	checked time.Time
+	tooLong map[string]bool // symbols that the user was warned about
+}
+
+func elementary(typ string) bool {
+	_, err := adscodec.SizeOf(typ)
+	return err == nil
+}
+
+// load reads the table when typ needs it.
+func (t *typeTable) load(ctx context.Context, typ string) error {
+	if t.codec != nil || elementary(typ) {
+		return nil
+	}
+	types, err := t.d.Types(ctx)
+	if err != nil {
+		return err
+	}
+	codec, err := adscodec.NewTypes(types.List(), adscodec.TypeLimits{})
+	if err != nil {
+		return err
+	}
+	t.types, t.codec, t.checked = types, codec, time.Now()
+	return nil
+}
+
+// loadToShow is load for a value to show. A device without a usable table is
+// no error: the value is shown as bytes then.
+func (t *typeTable) loadToShow(ctx context.Context, typ string) error {
+	if t.failed {
+		return nil
+	}
+	err := t.load(ctx, typ)
+	if err == nil || errors.Is(err, client.ErrStaleTypes) {
+		return err
+	}
+	switch e := errs.Classify(err); e.Kind {
+	case errs.Transport, errs.Timeout, errs.Interrupted:
+		return err
+	default:
+		t.failed = true
+		t.a.warn("structures, arrays and enumerations are shown as bytes: the device gives no usable type table: %s", output.Safe(e.Message))
+		return nil
+	}
+}
+
+// loadToWrite is load for a value to write.
+func (t *typeTable) loadToWrite(ctx context.Context, typ string) error {
+	err := t.load(ctx, typ)
+	if err == nil {
+		return nil
+	}
+	e := *errs.Classify(err)
+	if e.Kind == errs.Protocol || e.Kind == errs.Unsupported {
+		if !errors.Is(err, client.ErrStaleTypes) {
+			e.Hint = "without the type table of the device, only the bytes can be written, with --hex"
+		}
+	}
+	return &e
+}
+
+// check returns an error when the program of the device is no longer the one
+// that the table describes. It sends nothing when the table was not used, or
+// was checked less than age ago.
+func (t *typeTable) check(ctx context.Context, age time.Duration) error {
+	if t.types == nil || time.Since(t.checked) < age {
+		return nil
+	}
+	if err := t.types.Check(ctx); err != nil {
+		return err
+	}
+	t.checked = time.Now()
+	return nil
+}
+
+// open opens a symbol and calls load with its type. When that reads the table,
+// the symbol is opened again: the program may have changed in between, and the
+// handle and type of the older one do not go with the table.
+func (t *typeTable) open(ctx context.Context, name string, load func(context.Context, string) error) (*client.Handle, error) {
+	h, err := t.d.Open(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	had := t.types
+	err = load(ctx, h.Symbol().Type)
+	if err == nil && t.types == had {
+		return h, nil
+	}
+	t.a.release(context.WithoutCancel(ctx), h)
+	if err != nil {
+		return nil, err
+	}
+	return t.d.Open(ctx, name)
+}
+
+// value returns what to print for a symbol.
+func (t *typeTable) value(s adscodec.Symbol, b []byte) value {
+	v := newValue(t.codec, s, b)
+	if v.tooLong && !t.tooLong[s.Name] {
+		if t.tooLong == nil {
+			t.tooLong = map[string]bool{}
+		}
+		t.tooLong[s.Name] = true
+		t.a.warn("%s is shown as bytes: as JSON it takes more than %d MiB", output.Safe(s.Name), maxRendered>>20)
+	}
+	return v
+}
+
+// maxRendered bounds the JSON of one value. The names of the members come with
+// every element of an array, so a few bytes can stand for a lot of it.
+const maxRendered = 16 << 20
+
+// renderer writes a decoded value as JSON, with the members of a structure in
+// the order of the device.
+type renderer struct {
+	types *adscodec.Types
+	// forPeople adds spaces and the names of enumerations, and escapes what
+	// could control a terminal.
+	forPeople bool
+	b         []byte
+	full      bool // it takes more than maxRendered
+}
+
+// render returns false when the text is longer than maxRendered.
+func render(types *adscodec.Types, typ string, v any, forPeople bool) (string, bool) {
+	r := renderer{types: types, forPeople: forPeople}
+	r.value(adscodec.DataType{Type: typ}, v)
+	return string(r.b), !r.full
+}
+
+// add appends s, or nothing any more once the text is too long.
+func (r *renderer) add(s string) {
+	if r.full = r.full || len(r.b)+len(s) > maxRendered; !r.full {
+		r.b = append(r.b, s...)
+	}
+}
+
+func (r *renderer) next(first bool) {
+	if first {
+		return
+	}
+	r.add(",")
+	r.space()
+}
+
+func (r *renderer) space() {
+	if r.forPeople {
+		r.add(" ")
+	}
+}
+
+// value writes v, which is of the type of item: a member, or an entry with
+// only a type.
+func (r *renderer) value(item adscodec.DataType, v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		e, _ := r.types.Composed(item)
+		r.add("{")
+		first := true
+		for _, m := range e.Members {
+			if r.full {
+				return
+			}
+			f, ok := v[m.Name]
+			if !ok { // it has no bytes in the structure
+				continue
+			}
+			r.next(first)
+			first = false
+			r.string(m.Name)
+			r.add(":")
+			r.space()
+			r.value(m, f)
+		}
+		r.add("}")
+	case []any:
+		e, _ := r.types.Composed(item)
+		r.array(adscodec.DataType{Type: e.Type}, len(e.Dimensions), v)
+	case string:
+		r.string(v)
+	case []byte:
+		r.string("0x" + hex.EncodeToString(v))
+	case float64:
+		text := formatFloat(v, r.isReal(item))
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			r.string(text) // JSON has no number for it
+			return
+		}
+		r.add(text)
+	case bool:
+		r.add(strconv.FormatBool(v))
+	case int64:
+		if !r.enum(item, v) {
+			r.add(strconv.FormatInt(v, 10))
+		}
+	case uint64:
+		if !r.enum(item, v) {
+			r.add(strconv.FormatUint(v, 10))
+		}
+	}
+}
+
+func (r *renderer) array(element adscodec.DataType, dimensions int, list []any) {
+	r.add("[")
+	for i, v := range list {
+		if r.full {
+			return
+		}
+		r.next(i == 0)
+		if inner, ok := v.([]any); ok && dimensions > 1 {
+			r.array(element, dimensions-1, inner)
+		} else {
+			r.value(element, v)
+		}
+	}
+	r.add("]")
+}
+
+func (r *renderer) enum(item adscodec.DataType, v any) bool {
+	if !r.forPeople {
+		return false
+	}
+	name, ok := r.types.EnumName(item.Type, v)
+	if ok {
+		r.string(name)
+	}
+	return ok
+}
+
+func (r *renderer) isReal(item adscodec.DataType) bool {
+	n, err := r.types.SizeOf(item.Type)
+	return err == nil && n == 4 || err != nil && item.Size == 4
+}
+
+func (r *renderer) string(s string) {
+	var quoted strings.Builder
+	e := json.NewEncoder(&quoted)
+	e.SetEscapeHTML(false)
+	_ = e.Encode(s) // a string has no error
+	text := strings.TrimSuffix(quoted.String(), "\n")
+	if !r.forPeople {
+		r.add(text)
+		return
+	}
+	for _, c := range text {
+		if r.full {
+			return
+		}
+		if unicode.IsPrint(c) {
+			r.add(string(c))
+			continue
+		}
+		for _, u := range utf16.Encode([]rune{c}) {
+			r.add(`\u` + hex.EncodeToString([]byte{byte(u >> 8), byte(u)}))
+		}
+	}
+}
+
+// formatFloat returns the shortest text that gives the same REAL or LREAL.
+func formatFloat(f float64, isReal bool) string {
+	bits := 64
+	if isReal {
+		bits = 32
+	}
+	return strconv.FormatFloat(f, 'g', -1, bits)
+}
+
+// maxJSONDepth is more than any type that go-ads converts.
+const maxJSONDepth = 100
+
+// parseJSON reads the value of a structure or an array. A name that comes twice
+// is an error: one of the two values would be lost.
+func parseJSON(s string) (any, error) {
+	d := json.NewDecoder(strings.NewReader(s))
+	d.UseNumber()
+	v, err := jsonValue(d, 0)
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			err = errors.New("it is empty")
+		}
+		return nil, errs.Invalid("the value is not valid JSON: %w", err)
+	}
+	if _, err := d.Token(); !errors.Is(err, io.EOF) {
+		return nil, errs.Invalid("the value has text after the JSON")
+	}
+	return v, nil
+}
+
+func jsonValue(d *json.Decoder, depth int) (any, error) {
+	if depth > maxJSONDepth {
+		return nil, errs.Invalid("more than %d levels", maxJSONDepth)
+	}
+	token, err := d.Token()
+	if err != nil {
+		return nil, err
+	}
+	switch token := token.(type) {
+	case json.Number:
+		return jsonNumber(token)
+	case json.Delim:
+		if token == '[' {
+			list := []any{}
+			for d.More() {
+				v, err := jsonValue(d, depth+1)
+				if err != nil {
+					return nil, err
+				}
+				list = append(list, v)
+			}
+			_, err := d.Token()
+			return list, err
+		}
+		fields := map[string]any{}
+		for d.More() {
+			key, err := d.Token()
+			if err != nil {
+				return nil, err
+			}
+			name, _ := key.(string)
+			if _, ok := fields[name]; ok {
+				return nil, errs.Invalid("%q comes twice", name)
+			}
+			if fields[name], err = jsonValue(d, depth+1); err != nil {
+				return nil, err
+			}
+		}
+		_, err := d.Token()
+		return fields, err
+	}
+	return token, nil // a string, a boolean or nil
+}
+
+func jsonNumber(n json.Number) (any, error) {
+	if i, err := n.Int64(); err == nil {
+		return i, nil
+	}
+	if u, err := strconv.ParseUint(n.String(), 10, 64); err == nil {
+		return u, nil
+	}
+	f, err := n.Float64()
+	if err != nil {
+		return nil, errs.Invalid("%s is too large", n)
+	}
+	return f, nil
+}

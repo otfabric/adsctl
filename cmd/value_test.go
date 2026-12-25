@@ -22,7 +22,7 @@ func FuzzValue(f *testing.F) {
 	f.Add("a", "LREAL", []byte{0, 0, 0, 0, 0, 0, 0xf8, 0x7f})
 	f.Add("a\n", "ST_\u202eMotor", []byte{})
 	f.Fuzz(func(t *testing.T, name, typ string, b []byte) {
-		v := newValue(adscodec.Symbol{Name: name, Type: typ}, b)
+		v := newValue(nil, adscodec.Symbol{Name: name, Type: typ}, b)
 		if i := strings.IndexFunc(v.line(), func(r rune) bool { return !unicode.IsPrint(r) }); i >= 0 {
 			t.Errorf("control character at %d of %q", i, v.line())
 		}

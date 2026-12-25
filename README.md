@@ -12,6 +12,7 @@ adsctl discover                                # the devices in this network
 adsctl info                                    # name, version and state
 adsctl symbols motor                           # the symbols with "motor" in their name
 adsctl read Main.counter Main.speed            # values, by name
+adsctl read Main.motor                         # a structure, as {"on": true, "speed": 21.5, "state": "Running"}
 adsctl watch Main.counter                      # a line for every change
 adsctl write Main.setpoint 21.5 --yes          # change a variable
 adsctl sum write Main.a=1 Main.b=2.5 --yes     # several, with one request
@@ -68,8 +69,8 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl state` | ADS state of a device | no |
 | `adsctl control run\|stop\|reset\|config\|reconfig` | Asks the device to change its state | **yes** |
 | `adsctl symbols [text]` | Lists the symbols with type, size, address and flags | no |
-| `adsctl read [name...]` | Reads symbols by name, or a value by index group and offset | no, but [vendor-specific index groups can have side effects](docs/commands.md#read) |
-| `adsctl write [name] value` | Writes a typed value or bytes, by name or by index group and offset | **yes** |
+| `adsctl read [name...]` | Reads symbols by name, also structures, arrays and enumerations, or a value by index group and offset | no, but [vendor-specific index groups can have side effects](docs/commands.md#read) |
+| `adsctl write [name] value` | Writes a typed value, a structure or an array as JSON, or bytes, by name or by index group and offset | **yes** |
 | `adsctl watch name...` | Prints values as they change, and counts lost samples | no |
 | `adsctl sum read item...` | Reads several values with one request | as `read` |
 | `adsctl sum write item=value...` | Writes several values with one request; an item can fail alone | **yes** |

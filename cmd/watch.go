@@ -17,6 +17,10 @@ import (
 	"github.com/otfabric/adsctl/internal/output"
 )
 
+// typesAge is how long watch trusts the type table before it asks the device
+// again whether its program is still the same.
+const typesAge = time.Second
+
 // sampled is a sample with the symbol it belongs to.
 type sampled struct {
 	index  int // of the name on the command line
@@ -64,7 +68,11 @@ A device usually sends the current value first.
 The time is that of the device. When adsctl cannot keep up, the oldest samples of
 a symbol are dropped, and the next line says how many. A summary at the end counts
 the samples of every symbol, printed and lost, and the malformed frames. When every
-sample matters, --fail-on-overflow ends the command at the first loss.`,
+sample matters, --fail-on-overflow ends the command at the first loss.
+
+Structures and arrays are printed as adsctl read does. When the PLC program
+changes, the command ends with an error, at the first sample of a structure, an
+array or an enumeration that comes a second or more after the last check.`,
 		Example: "  adsctl watch Main.counter --cycle 50ms -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl watch Main.speed --count 10 --duration 1m --format json -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -139,6 +147,7 @@ func limited(err error) bool {
 // watch prints samples until one of the ends that the flags, a signal or a
 // failure give. It returns the subscriptions it had, which have ended.
 func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, names []string, r client.SubscribeRequest, count uint64, duration time.Duration) (subs []subscription, err error) {
+	table := &typeTable{a: a, d: d}
 	samples, failed, ended := make(chan sampled), make(chan error), make(chan struct{})
 	// One time limit for all that has to be released at the device.
 	var release context.Context
@@ -158,7 +167,7 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 		}
 	}()
 	for i, name := range names {
-		h, err := d.Open(ctx, name)
+		h, err := table.open(ctx, name, table.loadToShow)
 		if err != nil {
 			return subs, err
 		}
@@ -191,7 +200,16 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 	for n := uint64(0); count == 0 || n < count; n++ {
 		select {
 		case got := <-samples:
-			rec := sampleRecord{got.Time.Format(time.RFC3339Nano), newValue(got.symbol, got.Data), got.Lost}
+			if !elementary(got.symbol.Type) {
+				if err := table.check(ctx, typesAge); err != nil {
+					if ctx.Err() != nil {
+						n-- // it was not printed: the end is handled above
+						continue
+					}
+					return subs, err
+				}
+			}
+			rec := sampleRecord{got.Time.Format(time.RFC3339Nano), table.value(got.symbol, got.Data), got.Lost}
 			line := rec.Time + " " + rec.line()
 			if got.Lost > 0 {
 				line += fmt.Sprintf(" [%d lost]", got.Lost)

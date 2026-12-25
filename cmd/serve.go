@@ -33,6 +33,7 @@ const maxConfig = 16 << 20
 type serveConfig struct {
 	Address string        `json:"address"`
 	Name    string        `json:"name"`
+	Types   []serveType   `json:"types"`
 	Symbols []serveSymbol `json:"symbols"`
 	Routes  []serveRoute  `json:"routes"`
 	Version *serveVersion `json:"version"`
@@ -50,12 +51,25 @@ type serveRoute struct {
 }
 
 type serveSymbol struct {
-	Name     string `json:"name"`
-	Type     string `json:"type"`
-	Value    string `json:"value"`
-	Hex      string `json:"hex"` // for types adsctl cannot encode
-	Writable bool   `json:"writable"`
-	Comment  string `json:"comment"`
+	Name     string    `json:"name"`
+	Type     string    `json:"type"`
+	Value    serveText `json:"value"`
+	Hex      string    `json:"hex"` // for types that are not declared
+	Writable bool      `json:"writable"`
+	Comment  string    `json:"comment"`
+}
+
+// serveText is the text of a value. In the file it can also be the JSON itself:
+// an object, an array, a number or a boolean.
+type serveText string
+
+// UnmarshalJSON implements [json.Unmarshaler].
+func (t *serveText) UnmarshalJSON(b []byte) error {
+	if b[0] == '"' {
+		return json.Unmarshal(b, (*string)(t))
+	}
+	*t = serveText(b)
+	return nil
 }
 
 // parseSymbol takes name:type[:rw][=value].
@@ -65,10 +79,10 @@ func parseSymbol(s string) (serveSymbol, error) {
 	if len(p) < 2 || len(p) > 3 || len(p) == 3 && p[2] != "rw" {
 		return serveSymbol{}, errs.Invalid("--symbol %q: want name:type[:rw][=value]", s)
 	}
-	return serveSymbol{Name: p[0], Type: p[1], Writable: len(p) == 3, Value: value}, nil
+	return serveSymbol{Name: p[0], Type: p[1], Writable: len(p) == 3, Value: serveText(value)}, nil
 }
 
-func (s serveSymbol) symbol() (server.Symbol, error) {
+func (s serveSymbol) symbol(types *adscodec.Types) (server.Symbol, error) {
 	out := server.Symbol{Name: s.Name, Type: s.Type, Comment: s.Comment, Writable: s.Writable}
 	var err error
 	switch {
@@ -78,7 +92,7 @@ func (s serveSymbol) symbol() (server.Symbol, error) {
 		out.Data, err = parseHex("hex", s.Hex)
 		out.Size = len(out.Data)
 	case s.Value != "":
-		out.Data, err = encodeText(s.Type, s.Value)
+		out.Data, err = encodeText(types, s.Type, string(s.Value))
 	}
 	if err != nil {
 		return out, errs.Invalid("symbol %q: %w", s.Name, err)
@@ -154,7 +168,7 @@ connects from. ADS cannot prove either. Clients can write symbols with rw only, 
 change the ADS state with --allow-control only.
 
 Symbols come from --symbol name:type[:rw][=value], or from the JSON file of
---config (docs/serve.md).`,
+--config, which can also declare structures and enumerations (docs/serve.md).`,
 		Example: `  adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5
   adsctl serve --config device.json --listen 192.0.2.10:48898`,
 		Args: cobra.NoArgs,
@@ -254,8 +268,19 @@ func (a *app) serve(ctx context.Context, listen, discover string, c serveConfig,
 		return errs.Invalid("%w", err)
 	}
 	defer func() { _ = s.Close(); <-s.Done() }()
+	entries, err := layoutTypes(c.Types, c.Symbols)
+	if err != nil {
+		return err
+	}
+	types, err := adscodec.NewTypes(entries, adscodec.TypeLimits{})
+	if err != nil {
+		return errs.Invalid("types: %w", err)
+	}
+	if err := s.AddTypes(entries...); err != nil {
+		return errs.Invalid("%w", err)
+	}
 	for _, sym := range c.Symbols {
-		v, err := sym.symbol()
+		v, err := sym.symbol(types)
 		if err != nil {
 			return err
 		}

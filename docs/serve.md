@@ -17,16 +17,17 @@
 
 - **Clients.** Only clients with a route get in: the NetID they use and the IP address they connect from. ADS can prove neither, so this keeps out mistakes, not attackers. Without `--route`, routes in the file or `--insecure-allow-any-client`, `serve` does not start.
 - **Discovery.** With `--discovery` it says its NetID, name and version to whoever asks, without a route. It refuses requests to add a route: its routes are those it starts with.
+- **Structures.** Types come from the [configuration file](#configuration-file); arrays need no declaration. Clients can read the type table, and reach a part by name: `Main.motor.speed`, `Main.list[1]`.
 - **Symbols.** Without `rw`, clients cannot write a symbol. Without a value it is zero. The values are those of [`adsctl write`](commands.md#write).
 
 ```sh
 adsctl serve --route 192.0.2.30.1.1=192.0.2.30 --listen 192.0.2.10:48898 --address 192.0.2.10.1.1:851 \
-  --symbol Main.speed:REAL:rw=21.5 --symbol Main.running:BOOL=true
+  --symbol Main.speed:REAL:rw=21.5 --symbol Main.running:BOOL=true --symbol 'Main.list:ARRAY [1..3] OF INT:rw=[1, 2, 3]'
 ```
 
 ## Configuration file
 
-`--config device.json` has the same things, and also comments, versions and types that adsctl does not know:
+`--config device.json` has the same things, and also comments, versions and types:
 
 ```json
 {
@@ -34,15 +35,28 @@ adsctl serve --route 192.0.2.30.1.1=192.0.2.30 --listen 192.0.2.10:48898 --addre
   "name": "Plc30 App",
   "version": {"major": 3, "minor": 1, "build": 4024},
   "routes": [{"netId": "192.0.2.30.1.1", "ip": "192.0.2.30"}],
+  "types": [
+    {"name": "E_State", "values": {"Idle": 0, "Running": 1, "Fault": 2}},
+    {"name": "T_Speed", "base": "REAL"},
+    {"name": "ST_Motor", "members": [
+      {"name": "on", "type": "BOOL"},
+      {"name": "speed", "type": "T_Speed", "comment": "m/s"},
+      {"name": "state", "type": "E_State"}
+    ]}
+  ],
   "symbols": [
-    {"name": "Main.speed", "type": "REAL", "value": "21.5", "writable": true, "comment": "m/s"},
-    {"name": "Main.motor", "type": "ST_Motor", "hex": "0100000000002c42"}
+    {"name": "Main.speed", "type": "REAL", "value": 21.5, "writable": true, "comment": "m/s"},
+    {"name": "Main.motor", "type": "ST_Motor", "value": {"on": true, "speed": 21.5, "state": "Running"}, "writable": true},
+    {"name": "Main.motors", "type": "ARRAY [1..2] OF ST_Motor"},
+    {"name": "Main.other", "type": "FB_Unknown", "hex": "0100000000002c42"}
   ]
 }
 ```
 
 - Every key is optional; an unknown key is an error.
-- `value` is text, also for a number. `hex` is the bytes of a symbol of any type, and sets its size. A symbol has one of them, or none.
+- `value` is JSON, or the text that `adsctl write` takes. `hex` is the bytes of a symbol of any type, also one that is not declared, and sets its size. A symbol has one of them, or none.
+- A type has `members` (a structure), `values` (an enumeration, of `INT` unless it has a `base`), or only a `base` (an alias). The order of the types has no meaning.
+- Each member is aligned to its size, up to 8 bytes, and a structure to its largest member, as TwinCAT 3 does by default. There is no way to declare another alignment, a union, a pointer or a function block.
 - `--address` and `--name` replace what the file says; `--symbol` and `--route` add to it.
 - The file has at most 16 MiB.
 

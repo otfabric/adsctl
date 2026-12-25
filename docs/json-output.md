@@ -44,10 +44,13 @@ A command that ends by itself writes one document:
 | Key | |
 |---|---|
 | `name`, `type` | As the device gives them. By index group and offset, `name` is `<group>:<offset>` and `type` is that of `--type`, or not present |
-| `value` | A boolean, a number or a string. Not present for a type adsctl does not decode |
+| `value` | A boolean, a number or a string; an object for a structure, and an array for an array, one in the other for several dimensions. Not present for a type that the device does not describe, or when it would take more than 16 MiB |
+| `enumName` | The name of the value of an enumeration, when it has one |
 | `hex` | The bytes, always |
 
 `LINT` and `ULINT` go beyond the 53 bits that JavaScript and jq keep exactly: use `hex` where that matters. `NaN`, `+Inf` and `-Inf` are strings, because JSON has no number for them.
+
+In `value`, an enumeration is always its number, also inside a structure, so that it has one type. A part that the device does not describe is a string of hex digits with `0x`. `adsctl write` takes `value` as it is, apart from such parts and `NaN` and the infinities.
 
 ## Streams
 
