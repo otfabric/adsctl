@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,15 +30,33 @@ import (
 // maxConfig bounds the configuration file.
 const maxConfig = 16 << 20
 
-// serveConfig is the file of --config (docs/serve.md).
+// serveConfig is the file of --config (docs/serve.md). It has one device, or a
+// list of them.
 type serveConfig struct {
+	serveDevice
+
+	Listen  string        `json:"listen"`
+	Routes  []serveRoute  `json:"routes"`
+	Devices []serveDevice `json:"devices"`
+}
+
+type serveDevice struct {
 	Address string        `json:"address"`
 	Name    string        `json:"name"`
 	Types   []serveType   `json:"types"`
 	Symbols []serveSymbol `json:"symbols"`
-	Routes  []serveRoute  `json:"routes"`
 	Version *serveVersion `json:"version"`
 }
+
+func (d serveDevice) empty() bool {
+	return d.Address == "" && d.Name == "" && d.Types == nil && d.Symbols == nil && d.Version == nil
+}
+
+// defaultName is that of a device without another one.
+const defaultName = "adsctl"
+
+// maxDevices bounds the devices of a file.
+const maxDevices = 1000
 
 type serveVersion struct {
 	Major uint8  `json:"major"`
@@ -131,6 +150,7 @@ type eventRecord struct {
 	Remote      string  `json:"remote"`
 	Reason      string  `json:"reason,omitempty"`
 	Source      string  `json:"source,omitempty"`
+	Target      string  `json:"target,omitempty"`
 	Command     uint16  `json:"command,omitempty"`
 	IndexGroup  *uint32 `json:"indexGroup,omitempty"`
 	IndexOffset *uint32 `json:"indexOffset,omitempty"`
@@ -141,8 +161,8 @@ func newEvent(e server.Event) (eventRecord, string) {
 	r := eventRecord{Time: e.Time.UTC().Format(time.RFC3339Nano), Event: e.Kind.String(), Connection: e.ConnID, Remote: e.Remote.String(), Reason: e.Reason}
 	text := fmt.Sprintf("%s %s #%d %s", r.Time, r.Event, r.Connection, r.Remote)
 	if e.Kind == server.ChangeDone || e.Kind == server.ChangeRefused {
-		r.Source, r.Command, r.IndexGroup, r.IndexOffset, r.ADSError = e.Source.String(), e.Command, &e.Group, &e.Offset, uint32(e.Code)
-		text += fmt.Sprintf(" from %s: command %d, group %#x, offset %#x", r.Source, e.Command, e.Group, e.Offset)
+		r.Source, r.Target, r.Command, r.IndexGroup, r.IndexOffset, r.ADSError = e.Source.String(), e.Target.String(), e.Command, &e.Group, &e.Offset, uint32(e.Code)
+		text += fmt.Sprintf(" from %s to %s: command %d, group %#x, offset %#x", r.Source, r.Target, e.Command, e.Group, e.Offset)
 		if e.Code != adscodec.CodeOK {
 			text += ": " + e.Code.Error()
 		}
@@ -168,7 +188,8 @@ connects from. ADS cannot prove either. Clients can write symbols with rw only, 
 change the ADS state with --allow-control only.
 
 Symbols come from --symbol name:type[:rw][=value], or from the JSON file of
---config, which can also declare structures and enumerations (docs/serve.md).`,
+--config, which can also declare structures and enumerations, and several devices
+behind one address (docs/serve.md).`,
 		Example: `  adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5
   adsctl serve --config device.json --listen 192.0.2.10:48898`,
 		Args: cobra.NoArgs,
@@ -178,6 +199,19 @@ Symbols come from --symbol name:type[:rw][=value], or from the JSON file of
 				var err error
 				if c, err = readConfig(config); err != nil {
 					return err
+				}
+			}
+			if c.Listen == "" || cmd.Flags().Changed("listen") {
+				c.Listen = listen
+			}
+			if len(c.Devices) > 0 {
+				if !c.empty() {
+					return errs.Invalid("--config %s: devices, or one device next to the routes, not both", config)
+				}
+				for _, n := range []string{"address", "name", "symbol"} {
+					if cmd.Flags().Changed(n) {
+						return errs.New(errs.Usage, "usage", "--%s is for one device, and the file has a list of devices", n)
+					}
 				}
 			}
 			if c.Address == "" || cmd.Flags().Changed("address") {
@@ -200,9 +234,9 @@ Symbols come from --symbol name:type[:rw][=value], or from the JSON file of
 			if len(c.Routes) == 0 && !anyClient {
 				return errs.New(errs.Usage, "usage", "nobody could connect: name the clients with --route netid=ip, or use --insecure-allow-any-client")
 			}
-			var opts []server.Option
+			var shared, opts []server.Option // of the router, and of each device
 			if anyClient {
-				opts = append(opts, server.InsecureAllowAnyClient())
+				shared = append(shared, server.InsecureAllowAnyClient())
 			}
 			for _, s := range compat {
 				if s != "dotnet-add-notification" {
@@ -210,15 +244,15 @@ Symbols come from --symbol name:type[:rw][=value], or from the JSON file of
 				}
 				opts = append(opts, server.WithCompatibility(server.DotNetAddNotification))
 			}
-			return a.serve(cmd.Context(), listen, discover, c, opts, allowControl)
+			return a.serve(cmd.Context(), discover, c, shared, opts, allowControl)
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&listen, "listen", server.DefaultAddress, "TCP `address` to listen on")
 	f.StringVar(&discover, "discovery", "", "Also answer adsctl discover, at this UDP `address`, such as 127.0.0.1:48899")
 	f.StringVar(&address, "address", "127.0.0.1.1.1:851", "AMS `address` of the device, NetID[:port]")
-	f.StringVar(&name, "name", "adsctl", "Name of the device, at most 16 bytes")
-	f.StringVar(&config, "config", "", "JSON `file` with the device")
+	f.StringVar(&name, "name", defaultName, "Name of the device, at most 16 bytes")
+	f.StringVar(&config, "config", "", "JSON `file` with the device, or with several")
 	f.StringArrayVar(&symbols, "symbol", nil, "Symbol `name:type[:rw][=value]`; repeatable")
 	f.StringArrayVar(&routes, "route", nil, "Client to let in, `netid=ip`; repeatable")
 	f.StringSliceVar(&compat, "compat", nil, "Accept a known `deviation`: dotnet-add-notification")
@@ -232,10 +266,63 @@ Symbols come from --symbol name:type[:rw][=value], or from the JSON file of
 	return cmd
 }
 
-func (a *app) serve(ctx context.Context, listen, discover string, c serveConfig, opts []server.Option, control bool) error {
-	addr, err := parseAddr("address", c.Address, plcPort)
+// device makes one of the devices.
+func (d serveDevice) device(opts []server.Option, control bool) (*server.Server, error) {
+	addr, err := parseAddr("address", d.Address, plcPort)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	s, err := server.New(addr, append([]server.Option{server.WithInfo(d.info())}, opts...)...)
+	if err != nil {
+		return nil, errs.Invalid("%w", err)
+	}
+	entries, err := layoutTypes(d.Types, d.Symbols)
+	if err != nil {
+		return nil, err
+	}
+	types, err := adscodec.NewTypes(entries, adscodec.TypeLimits{})
+	if err = errors.Join(err, s.AddTypes(entries...)); err != nil {
+		return nil, errs.Invalid("types: %w", err)
+	}
+	for _, sym := range d.Symbols {
+		v, err := sym.symbol(types)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.AddSymbol(v); err != nil {
+			return nil, errs.Invalid("%w", err)
+		}
+	}
+	if control {
+		s.HandleControl(func(_ context.Context, r server.Request) ([]byte, error) {
+			s.SetState(adscodec.DeviceState{ADS: r.ADSState, Device: r.DeviceState})
+			return nil, nil
+		})
+	}
+	return s, nil
+}
+
+func (d serveDevice) info() adscodec.DeviceInfo {
+	info := adscodec.DeviceInfo{Name: d.Name}
+	if v := d.Version; v != nil {
+		info.Major, info.Minor, info.Build = v.Major, v.Minor, v.Build
+	}
+	return info
+}
+
+type servedDevice struct {
+	Target  string `json:"target"`
+	Name    string `json:"name"`
+	Symbols int    `json:"symbols"`
+}
+
+func (a *app) serve(ctx context.Context, discover string, c serveConfig, shared, opts []server.Option, control bool) error {
+	devices := c.Devices
+	if len(devices) == 0 {
+		devices = []serveDevice{c.serveDevice}
+	}
+	if len(devices) > maxDevices {
+		return errs.Invalid("%d devices: at most %d", len(devices), maxDevices)
 	}
 	for _, r := range c.Routes {
 		id, err := ams.ParseNetID(r.NetID)
@@ -246,15 +333,11 @@ func (a *app) serve(ctx context.Context, listen, discover string, c serveConfig,
 		if err != nil {
 			return errs.Invalid("route of %s: %w", r.NetID, err)
 		}
-		opts = append(opts, server.WithRoute(id, ip.Unmap()))
-	}
-	info := adscodec.DeviceInfo{Name: c.Name}
-	if v := c.Version; v != nil {
-		info.Major, info.Minor, info.Build = v.Major, v.Minor, v.Build
+		shared = append(shared, server.WithRoute(id, ip.Unmap()))
 	}
 	// The first failed write to stdout ends the server.
 	failed := make(chan error, 1)
-	opts = append(opts, server.WithInfo(info), server.WithEvents(func(e server.Event) {
+	router, err := server.NewRouter(append(shared, server.WithEvents(func(e server.Event) {
 		r, text := newEvent(e)
 		if err := a.record("event", text, r); err != nil {
 			select {
@@ -262,45 +345,43 @@ func (a *app) serve(ctx context.Context, listen, discover string, c serveConfig,
 			default:
 			}
 		}
-	}))
-	s, err := server.New(addr, opts...)
+	}))...)
 	if err != nil {
 		return errs.Invalid("%w", err)
 	}
-	defer func() { _ = s.Close(); <-s.Done() }()
-	entries, err := layoutTypes(c.Types, c.Symbols)
-	if err != nil {
-		return err
-	}
-	types, err := adscodec.NewTypes(entries, adscodec.TypeLimits{})
-	if err != nil {
-		return errs.Invalid("types: %w", err)
-	}
-	if err := s.AddTypes(entries...); err != nil {
-		return errs.Invalid("%w", err)
-	}
-	for _, sym := range c.Symbols {
-		v, err := sym.symbol(types)
-		if err != nil {
-			return err
+	defer func() { _ = router.Close(); <-router.Done() }()
+	var first ams.Addr
+	var list []servedDevice
+	var names []string
+	symbols := 0
+	for i, d := range devices {
+		d.Name = cmp.Or(d.Name, defaultName)
+		if d.Address == "" { // --address is the default of a single one
+			return errs.Invalid("device %d of the file has no address", i+1)
 		}
-		if err := s.AddSymbol(v); err != nil {
+		s, err := d.device(opts, control)
+		if err == nil {
+			err = router.Add(s)
+		}
+		if err != nil {
+			if len(devices) > 1 {
+				return errs.Invalid("device %s: %w", d.Address, err)
+			}
 			return errs.Invalid("%w", err)
 		}
+		if i == 0 {
+			first = s.Addr()
+		}
+		symbols += len(d.Symbols)
+		list, names = append(list, servedDevice{s.Addr().String(), d.Name, len(d.Symbols)}), append(names, s.Addr().String())
 	}
-	if control {
-		s.HandleControl(func(_ context.Context, r server.Request) ([]byte, error) {
-			s.SetState(adscodec.DeviceState{ADS: r.ADSState, Device: r.DeviceState})
-			return nil, nil
-		})
-	}
-	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", listen)
+	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", c.Listen)
 	if err != nil {
 		return err
 	}
-	text, udp := fmt.Sprintf("listening on %s as %s", ln.Addr(), addr), ""
+	text, udp := fmt.Sprintf("listening on %s as %s", ln.Addr(), strings.Join(names, ", ")), ""
 	if discover != "" {
-		conn, r, err := responder(ctx, discover, addr.NetID, info)
+		conn, r, err := responder(ctx, discover, first.NetID, list[0].Name, devices[0].info())
 		if err != nil {
 			_ = ln.Close()
 			return err
@@ -313,26 +394,27 @@ func (a *app) serve(ctx context.Context, listen, discover string, c serveConfig,
 	}
 	a.stream = true
 	if err := a.record("listening", text, struct {
-		Address   string `json:"address"`
-		Discovery string `json:"discovery,omitempty"`
-		Target    string `json:"target"`
-		Symbols   int    `json:"symbols"`
-	}{ln.Addr().String(), udp, addr.String(), len(c.Symbols)}); err != nil {
+		Address   string         `json:"address"`
+		Discovery string         `json:"discovery,omitempty"`
+		Target    string         `json:"target"`
+		Symbols   int            `json:"symbols"`
+		Devices   []servedDevice `json:"devices"`
+	}{ln.Addr().String(), udp, first.String(), symbols, list}); err != nil {
 		_ = ln.Close()
 		return err
 	}
 	served := make(chan error, 1)
-	go func() { served <- s.Serve(ln) }()
+	go func() { served <- router.Serve(ln) }()
 	select {
 	case <-ctx.Done():
-		_ = s.Close()
-		<-s.Done()
+		_ = router.Close()
+		<-router.Done()
 		select {
 		case err := <-failed:
 			return err
 		default:
 		}
-		if n := s.Stats().EventsDropped; n > 0 {
+		if n := router.Stats().EventsDropped; n > 0 {
 			a.warn("%d events were not printed", n)
 		}
 		return nil
@@ -345,8 +427,8 @@ func (a *app) serve(ctx context.Context, listen, discover string, c serveConfig,
 
 // responder answers discovery requests for the device. It refuses requests for
 // routes: the server takes its routes when it starts.
-func responder(ctx context.Context, address string, id ams.NetID, i adscodec.DeviceInfo) (net.PacketConn, *discovery.Responder, error) {
-	r, err := discovery.NewResponder(discovery.Info{NetID: id, Name: i.Name, Version: discovery.Version{Major: i.Major, Minor: i.Minor, Build: i.Build}}, nil)
+func responder(ctx context.Context, address string, id ams.NetID, name string, i adscodec.DeviceInfo) (net.PacketConn, *discovery.Responder, error) {
+	r, err := discovery.NewResponder(discovery.Info{NetID: id, Name: name, Version: discovery.Version{Major: i.Major, Minor: i.Minor, Build: i.Build}}, nil)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -21,9 +21,9 @@ const (
 )
 
 // counting is refusing with a program that counts its online changes.
-func counting(t *testing.T) (*server.Server, string) {
+func counting(t *testing.T, opts ...server.Option) (*server.Server, string) {
 	t.Helper()
-	s, address := refusing(t)
+	s, address := refusing(t, opts...)
 	if err := errors.Join(s.AddSymbol(server.Symbol{Name: counter, Type: "UDINT", Writable: true}), s.AddSymbol(server.Symbol{Name: compiled, Type: "DT", Size: 4})); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestWriteAfterOnlineChange(t *testing.T) {
 func TestNoOnlineChangeDetection(t *testing.T) {
 	const version = adscodec.GroupSymbolVersion
 	for name, c := range map[string]struct {
-		device func(*testing.T) (*server.Server, string)
+		device func(*testing.T, ...server.Option) (*server.Server, string)
 		edit   func([]byte) []byte
 		reason string
 	}{
@@ -386,7 +386,7 @@ func TestPreliminaryReleaseOfRead(t *testing.T) {
 	t.Parallel()
 	const release = adscodec.GroupReleaseHandle
 	for name, c := range map[string]struct {
-		device func(*testing.T) (*server.Server, string)
+		device func(*testing.T, ...server.Option) (*server.Server, string)
 		first  int // which release is the one of the first handle
 		args   []string
 	}{
@@ -394,6 +394,7 @@ func TestPreliminaryReleaseOfRead(t *testing.T) {
 		"read, two":         {counting, 5, []string{"read", "Main.state", "Main.x"}},
 		"read, no counter":  {refusing, 1, []string{"read", "Main.state", "Main.x"}},
 		"watch":             {counting, 5, []string{"watch", "Main.state", "--count", "1"}},
+		"watch, reconnect":  {counting, 5, []string{"watch", "Main.state", "--count", "1", "--reconnect"}},
 		"watch, no counter": {refusing, 1, []string{"watch", "Main.state", "--count", "1"}},
 	} {
 		for _, code := range []uint32{r701, r702, r704, r711, 0} {
@@ -412,6 +413,12 @@ func TestPreliminaryReleaseOfRead(t *testing.T) {
 			}
 		}
 	}
+	// With --reconnect, the second one is before the subscription.
+	_, looked := refusing(t)
+	second := newTap(t, looked, from(2, swap(release, r711), release))
+	if exit, out, errOut := run(t, "watch", "Main.state", "--reconnect", "-H", second.address, "-t", "127.0.0.1.1.1"); exit != 6 || out != "" {
+		t.Errorf("watch --reconnect: exit %d, %s%s", exit, out, errOut)
+	}
 	// The last release of watch comes after the value was shown.
 	_, address := refusing(t)
 	p := newTap(t, address, from(2, swap(release, r711), release))
@@ -426,7 +433,7 @@ func TestPreliminaryReleaseOfRead(t *testing.T) {
 func TestReadStopsAfterProgramChange(t *testing.T) {
 	const release, read, open = adscodec.GroupReleaseHandle, adscodec.GroupValueByHandle, adscodec.GroupHandleByName
 	for name, c := range map[string]struct {
-		device func(*testing.T) (*server.Server, string)
+		device func(*testing.T, ...server.Option) (*server.Server, string)
 		group  uint32
 		at     int // which request of the group that the device accepts
 		opened int // handles asked for when it ends

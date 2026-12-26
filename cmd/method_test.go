@@ -573,7 +573,7 @@ func TestMethodsLargeValues(t *testing.T) {
 func TestCallResultTogether(t *testing.T) {
 	t.Parallel()
 	const elements = 30000
-	s, address := counting(t)
+	s, address := counting(t, server.WithHandlerTimeout(2*time.Minute), server.WithFrameTimeout(2*time.Minute))
 	block(t, s)
 	name := strings.Repeat("m", 200)
 	value := map[string]any{"l": slices.Repeat([]any{map[string]any{name: 0}}, elements)}
@@ -611,7 +611,9 @@ func TestCallResultTogether(t *testing.T) {
 		{0, "Wide", "text"}, {errs.ExitPartial, "Wide", "json"},
 	} {
 		calls.Store(0)
-		code, out, errOut := run(t, append(to(address), "call", "Main.long#"+c.name, "--yes", "--format="+c.format)...)
+		// The amount of data is what is tested, not the time: with the race detector and
+		// coverage a call takes many seconds, also in the device.
+		code, out, errOut := runFor(t, 5*time.Minute, append(to(address), "call", "Main.long#"+c.name, "--yes", "--timeout=2m", "--format="+c.format)...)
 		if code != c.code || calls.Load() != 1 || len(out) > maxRendered || code != 0 && (len(out) > 1000 || !strings.Contains(out+errOut, "result_unavailable") && c.format == "json" || !strings.Contains(out+errOut, "accepted") || !strings.Contains(out+errOut, "all its values together take more than 16 MiB")) {
 			t.Errorf("%s, %s: exit %d, %d calls, %d bytes, %.300s", c.name, c.format, code, calls.Load(), len(out), errOut)
 		}

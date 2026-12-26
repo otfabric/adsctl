@@ -2,6 +2,23 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.10.0
+
+**Date:** 2026-12-26
+**Previous release:** v0.9.0
+
+On go-ads v0.11.1. `watch` can go on after a lost connection, and `serve` can be several devices. Without the new flags, commands, exit codes and JSON documents stay as they are, apart from the added keys below. Tested against the reference implementations of ads-interop v0.6.0; not verified with a TwinCAT device.
+
+### Added
+
+- **`watch --reconnect`** connects and subscribes again, with waits that grow from `--reconnect-min-wait` (1 s) to `--reconnect-max-wait` (30 s). Each symbol has a gap before its next sample, as a line or as a record of the type `gap`: samples may be missing there. A structure, an array or an enumeration comes back only when the device describes it as before; otherwise the command ends with `stale_types`.
+- **`watch --fail-on-gap`** ends with exit code 7 and the code `gap` at the first gap, also when the device ends a subscription while the connection stays.
+- With either, the summary of `watch` has sums over all connections, and the keys `connections`, `gaps`, `unverified`, `unattributed` and `interrupted`. No loss is left out: what cannot be assigned to a symbol is counted apart.
+- **`serve` with several devices** behind one address: `devices` in the file of `--config`, each with its own address, name, version, types and symbols. `listen` is a key of the file too.
+- The JSON output of `serve` has `devices` in `listening`, and `target` in the events about a change. The text of such an event names the device as well.
+
+---
+
 ## v0.9.0
 
 **Date:** 2026-12-26

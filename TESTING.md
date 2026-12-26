@@ -12,19 +12,21 @@
 
 The tests of `cmd` run whole commands in the process, against `adsctl serve` on a loopback port. No test needs hardware.
 
+`cmd/reconnect_test.go` injects failures: a relay between adsctl and the device cuts and refuses connections, a device behind a router gets another program with the same or other types, a program changes without notice, and the output stops until samples are lost. Each checks the exit code, the order of samples and gaps, and that the numbers of the summary add up. An overflow at the same moment as `--count`, `--duration` or a signal is forced by output that is blocked until the queue is full.
+
 ## Interoperability
 
 `make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.6.0, pinned by digest in `interop/interop_test.go`. `ADS_INTEROP_<ADAPTER>_IMAGE` names another image. The pull request gate runs it on amd64 and arm64.
 
 | Implementation | adsctl as client | `adsctl serve` |
 |---|---|---|
-| Beckhoff.TwinCAT.Ads (.NET, Beckhoff) | `info`, `state`, `symbols`, `read` by name and by address, `write`, `watch` with `--compat dotnet-notification-length`; `read`, `write` and `watch` of a structure, `read` and `write` of an array and an enumeration, `read` of an alias; `methods`, and `call` of five methods: mixed sizes, outputs between inputs, a string, a structure, nothing; it has no sum commands, and `sum read` and `sum write` say so | yes, with `--compat dotnet-add-notification`; sum read and sum write |
+| Beckhoff.TwinCAT.Ads (.NET, Beckhoff) | `info`, `state`, `symbols`, `read` by name and by address, `write`, `watch` with `--compat dotnet-notification-length`; `read`, `write` and `watch` of a structure, `read` and `write` of an array and an enumeration, `read` of an alias; `methods`, `watch --reconnect` of an array and an enumeration through three cuts of the connection; and `call` of five methods: mixed sizes, outputs between inputs, a string, a structure, nothing; it has no sum commands, and `sum read` and `sum write` say so | yes, with `--compat dotnet-add-notification`; sum read and sum write |
 | AdsLib (C++, Beckhoff) | it has no server | yes; discovery |
 | ads (Rust) | `discover`, `route add-with-password`, `sum write` and `read` by address | yes; sum write, discovery. Its sum read is 0xF083, which go-ads does not have |
 | ads-client (Node.js) | it has no server | yes; sum read and sum write |
 | ads-async (Python) | `sum read`, by name | discovery |
 
-Every client except ads-async reads the state, reads and writes symbols, is refused a write to a read-only symbol, and gets a notification. Each also reads a structure of `adsctl serve`, and one member of it by name.
+Every client except ads-async reads the state, reads and writes symbols, is refused a write to a read-only symbol, and gets a notification. Each also reads a structure of `adsctl serve`, and one member of it by name. All seven, ads-async included, read a symbol of the same name from a second device behind the same address, and get nothing from a port without a device.
 
 The server of ads keeps no route: the test of `route add-with-password` shows that the messages are right and that a wrong password is refused, not that a TwinCAT device installs a route.
 

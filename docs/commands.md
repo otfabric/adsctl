@@ -150,14 +150,40 @@ The two looks cost up to 17 small requests. `sum write` looks twice more when it
 | `--cyclic` | off | A sample every cycle, not only when the value changed |
 | `--count` | no limit | End after this many samples, of all symbols together |
 | `--duration` | no limit | End after this time |
+| `--reconnect` | off | [Connect again](#watch-after-a-lost-connection) when the connection is lost, and print a gap for each symbol |
+| `--reconnect-min-wait` | `1s` | Wait before the first attempt to connect again. It doubles after each that fails, and has some randomness. With `--reconnect` only |
+| `--reconnect-max-wait` | `30s` | Longest wait between two attempts. With `--reconnect` only |
+| `--fail-on-gap` | off | End with exit code 7 at the first gap, when samples may be missing |
 | `--fail-on-overflow` | off | End with exit code 7 at the first lost sample, for when every sample matters, also when `--count`, `--duration` or Ctrl-C ends the watch at that moment. Samples that were still waiting are not printed |
 
 - The time is that of the device. A change that comes and goes within a cycle is not seen.
 - When adsctl cannot keep up, the oldest samples of a symbol are dropped and its next line ends with `[n lost]`.
 - With `--count`, ending before that many samples is an error: 5 after `--duration`, 130 after Ctrl-C. Without it, both are a normal end.
 - Structures, arrays and enumerations are printed as [`read`](#read) does. Such a sample makes adsctl ask the device, once a second at most, for the [revision of the program](#online-changes). When it changed, the command ends with exit code 6 (`stale_types`). In the second before that, a value can be under the name of another member, and for as long as you watch when the device does not count online changes.
-- A lost connection ends the command with exit code 4. It does not reconnect.
+- A lost connection ends the command with exit code 4, unless you give `--reconnect` or `--fail-on-gap`.
 - At the end, a line on stderr counts the samples printed, the samples lost by adsctl, the malformed frames, and the frames accepted because of `--compat`; a warning names each symbol with losses, also when no sample followed them. With `--format json` it is a `summary` record on stdout. A device can also leave out samples of its own; ADS does not report those.
+
+### Watch after a lost connection
+
+With `--reconnect`, a lost connection does not end the command. adsctl connects again and subscribes again, and each symbol has a line with its gap before its next sample:
+
+```text
+2026-12-26T19:06:41.1Z Main.speed = 21.5 (REAL)
+2026-12-26T19:06:43.7Z Main.speed: gap, samples may be missing since 2026-12-26T19:06:41.1Z: ads: connection lost: EOF
+2026-12-26T19:06:44.9Z Main.speed = 23 (REAL)
+```
+
+- The time of a gap is when adsctl noticed it, by the clock of this machine. `since` is the time of the last sample, by the device.
+- A device can also end a subscription while the connection stays, as when a PLC program is downloaded. That is a gap too, with the reason that the device ended it.
+- The first connection has to work, and every symbol has to be there: a wrong address or name ends the command at once.
+- Afterwards it ends when a symbol is gone (exit code 6), or when its type is not described as before (`stale_types`, 6): another size, member or name of an enumeration, or no description at all. A value is never shown with the types of another program as far as the device tells.
+- Samples that arrived before a gap, and whose types can no longer be checked, are not shown. The summary counts them as not shown, apart from the lost ones. The last of them waits for `--timeout`: when the types can be checked by then, it is shown, and otherwise the command ends, as with `stale_types` after a change of the program without a gap. It does not take another sample for that.
+- `--count` counts samples of all connections, and no gaps. `--duration` goes on while there is no connection. Both, and Ctrl-C, end the command as without `--reconnect`; the summary then says for which symbols no sample came after the last gap.
+- `--fail-on-overflow` is about samples that adsctl received and had to drop, and `--fail-on-gap` about those it may never have received. With `--reconnect` it counts the losses of all connections. Give both when every sample matters. `--fail-on-gap` needs no `--reconnect`, and with it adsctl does not connect again.
+- The summary has the sum over all connections. Losses right before a gap or the end are in the total; with several symbols, nothing tells of which one they were, and they are counted apart.
+- A connection that breaks without a word, such as a pulled cable, is noticed only after some minutes, by the keep-alive of the operating system. Until then `watch` prints nothing, as when no value changes. With `--cyclic` you can tell the two apart.
+- Nothing is written to the device on the way, and no other request is repeated.
+- Two commands with `--reconnect` from one machine to one router can take the connection from each other for ever ([troubleshooting](troubleshooting.md#the-connection-breaks-when-another-tool-runs)).
 
 ## sum read
 
@@ -279,7 +305,7 @@ Whoever has a route can read and change the device. `accepted` means that the de
 
 ## serve
 
-`adsctl serve` simulates a device. See [serve.md](serve.md).
+`adsctl serve` simulates a device, or several behind one address. See [serve.md](serve.md).
 
 ## version
 
@@ -395,6 +421,41 @@ fi
 
 ```sh
 adsctl watch Main.speed --cycle 10ms --duration 1m --format json | jq -r 'select(.type == "sample") | .record | [.time, .value] | @csv' > speed.csv
+```
+
+### Watch for days, through restarts of the PLC
+
+```sh
+adsctl watch Main.speed Main.state --reconnect --format json > samples.jsonl
+jq -r 'select(.type == "gap") | .record | [.time, .name, .since, .reason.code] | @tsv' samples.jsonl      # where samples may be missing
+```
+
+### Record without a gap, or fail
+
+```sh
+adsctl watch Main.speed --cyclic --cycle 10ms --duration 1m --fail-on-gap --fail-on-overflow --format json > speed.jsonl || echo "not complete"
+```
+
+### Simulate two PLCs behind one address
+
+```sh
+cat > plant.json <<'EOF'
+{
+  "routes": [{"netId": "127.0.0.1.1.1", "ip": "127.0.0.1"}],
+  "devices": [
+    {"address": "192.0.2.10.1.1:851", "name": "PLC1", "symbols": [{"name": "Main.speed", "type": "REAL", "value": 21.5}]},
+    {"address": "192.0.2.10.1.1:852", "name": "PLC2", "symbols": [{"name": "Main.speed", "type": "REAL", "value": 42}]}
+  ]
+}
+EOF
+adsctl serve --config plant.json
+```
+
+In another terminal:
+
+```sh
+adsctl read Main.speed -H 127.0.0.1 -t 192.0.2.10.1.1:851      # Main.speed = 21.5 (REAL)
+adsctl read Main.speed -H 127.0.0.1 -t 192.0.2.10.1.1:852      # Main.speed = 42 (REAL)
 ```
 
 ### Wait for the next change

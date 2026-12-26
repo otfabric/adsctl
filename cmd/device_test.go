@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -386,5 +387,77 @@ func TestServeConfig(t *testing.T) {
 	}
 	if code, _, _ := run(t, "serve", "--route", route, "--config", file(strings.Repeat(" ", maxConfig+1))); code != errs.ExitInvalidInput {
 		t.Errorf("a large file: exit %d", code)
+	}
+}
+
+// Several devices behind one address: each has its own symbols and types, and the
+// routes are those of all.
+func TestServeDevices(t *testing.T) {
+	file := func(text string) string {
+		name := filepath.Join(t.TempDir(), "devices.json")
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	device := func(port int, more string) string {
+		return fmt.Sprintf(`{"address": "192.0.2.1.1.1:%d"%s}`, port, more)
+	}
+	config := file(`{"listen": "192.0.2.1:1", "routes": [{"netId": "127.0.0.1.1.1", "ip": "127.0.0.1"}], "devices": [` +
+		device(851, `, "name": "PLC1", "version": {"major": 3}, "types": [{"name": "E", "values": {"On": 1}}], "symbols": [{"name": "Main.x", "type": "E", "value": "On", "writable": true}]`) + "," +
+		device(852, `, "types": [{"name": "E", "values": {"Off": 2}}], "symbols": [{"name": "Main.x", "type": "E", "value": "Off", "writable": true}, {"name": "Main.y", "type": "INT"}]`) + `]}`)
+	address, stop := serve(t, "--config", config, "--allow-control") // --listen of the command line counts
+	for _, c := range []struct {
+		code int
+		want string
+		args []string
+	}{
+		{0, "PLC1", []string{"info", "-t", "192.0.2.1.1.1:851"}},
+		{0, "adsctl", []string{"info", "-t", "192.0.2.1.1.1:852"}},
+		{0, "Main.x = On (E)", []string{"read", "Main.x", "-t", "192.0.2.1.1.1:851"}},
+		{0, "Main.x = Off (E)", []string{"read", "Main.x", "-t", "192.0.2.1.1.1:852"}},
+		{0, "wrote", []string{"write", "Main.x", "7", "--yes", "-t", "192.0.2.1.1.1:852"}},
+		{0, "Main.x = On (E)", []string{"read", "Main.x", "-t", "192.0.2.1.1.1:851"}},
+		{0, "", []string{"control", "stop", "--yes", "-t", "192.0.2.1.1.1:852"}},
+		{0, "Run", []string{"state", "-t", "192.0.2.1.1.1:851"}},
+		{0, "Stop", []string{"state", "-t", "192.0.2.1.1.1:852"}},
+		{6, "nothing runs on this ADS port", []string{"state", "-t", "192.0.2.1.1.1:853"}},
+		{6, "does not know this AMS NetID", []string{"state", "-t", "192.0.2.2.1.1:851"}},
+	} {
+		if code, out, errOut := run(t, append(c.args, "-H", address)...); code != c.code || !strings.Contains(out+errOut, c.want) {
+			t.Errorf("%v: exit %d, %s%s", c.args, code, out, errOut)
+		}
+	}
+	if events := stop(); !strings.Contains(events, `"target":"192.0.2.1.1.1:852"`) || strings.Contains(events, `"target":"192.0.2.1.1.1:851"`) {
+		t.Errorf("only the second device was changed: %s", events)
+	}
+
+	many := strings.TrimSuffix(strings.Repeat(device(851, "")+",", maxDevices+1), ",")
+	for text, want := range map[string]string{
+		`{"devices": [` + device(851, "") + "," + device(851, "") + `]}`:     "already",
+		`{"devices": [{"name": "a"}]}`:                                       "device 1 of the file has no address",
+		`{"address": "192.0.2.1.1.1", "devices": [` + device(851, "") + `]}`: "not both",
+		`{"devices": [` + device(851, "") + `, {"address": "nope"}]}`:        "nope",
+		`{"devices": [` + device(851, `, "routes": []`) + `]}`:               "routes",
+		`{"devices": [` + device(851, `, "symbols": [{"name": "a"}]`) + `]}`: "a",
+		`{"devices": [` + device(851, `, "types": [{"name": "INT"}]`) + `]}`: "cannot be declared",
+		`{"devices": [` + many + `]}`:                                        "at most 1000",
+	} {
+		if code, _, errOut := run(t, "serve", "--route", route, "--listen", "127.0.0.1:0", "--config", file(text)); code != errs.ExitInvalidInput || want != "already" && !strings.Contains(errOut, want) {
+			t.Errorf("%.80s: exit %d, %s", text, code, errOut)
+		}
+	}
+	open, _ := serve(t, "--insecure-allow-any-client", "--symbol", "a:INT=1")
+	if code, out, errOut := run(t, "read", "a", "-H", open, "-t", "127.0.0.1.1.1", "--source", "192.0.2.9.1.1"); code != 0 {
+		t.Errorf("a client without a route: exit %d, %s%s", code, out, errOut)
+	}
+	for _, flag := range []string{"--address=192.0.2.1.1.1", "--name=a", "--symbol=a:INT"} {
+		if code, _, errOut := run(t, "serve", "--config", config, flag); code != errs.ExitUsage {
+			t.Errorf("%s: exit %d, %s", flag, code, errOut)
+		}
+	}
+	// The address of the file counts without --listen. It is not one of this machine.
+	if code, _, errOut := run(t, "serve", "--config", config); code != errs.ExitTransport || !strings.Contains(errOut, "192.0.2.1:1") {
+		t.Errorf("exit %d, %s", code, errOut)
 	}
 }

@@ -68,6 +68,14 @@ In `value`, an enumeration is always its number, also inside a structure, so tha
 
 `type` is `sample`; the record is a [value](#values) with `time`, the time of the device, and `lost`, the number of samples of this symbol dropped before this one, when there are any.
 
+With `--reconnect` or `--fail-on-gap` there are also records of the `type` `gap`, before the next sample of the symbol:
+
+```json
+{"schemaVersion":"1.0","type":"gap","record":{"time":"2026-12-26T19:06:43.7Z","name":"Main.x","since":"2026-12-26T19:06:41.1Z","reason":{"kind":"transport","code":"connection_lost","message":"ads: connection lost: EOF"}}}
+```
+
+`time` is when adsctl noticed, by the clock of this machine. `since` is the time of the last sample, by the device, and is not there when there was none. `reason` is an [error](#errors) with the code `connection_lost` or `invalidated`.
+
 The last record has the `type` `summary`, also when the command failed after it connected; an error document follows it then.
 
 | Key | |
@@ -78,14 +86,24 @@ The last record has the `type` `summary`, also when the command failed after it 
 | `compatibility` | Frames accepted because of `--compat` |
 | `subscriptions` | For each symbol that was subscribed: `name`, `samples`, `lost`, and `error` when the subscription ended by itself. `lost` also counts losses after the last sample |
 
+With `--reconnect` or `--fail-on-gap`, all of these are sums over every connection, and there are more keys. One that is not there is 0 or false.
+
+| Key | |
+|---|---|
+| `connections` | Connections made, the first included |
+| `gaps` | Gaps of all symbols |
+| `unverified` | Samples that were received and not shown, because the connection or the program they came from had ended |
+| `unattributed` | Those of `lost` that were right before a gap or the end, when there are several symbols: of which one is not known. `lost` of the subscriptions and `unattributed` add up to `lost` |
+| In `subscriptions` | `gaps`, `unverified`, and `interrupted`: no sample came after the last gap |
+
 ### serve
 
 | `type` | `record` |
 |---|---|
-| `listening` | The first line: `address`, `target`, `symbols` (their number), and `discovery`, the UDP address, with `--discovery` |
+| `listening` | The first line: `address`; `target`, the AMS address of the first device; `symbols`, their number in all devices; `devices`, each with `target`, `name` and `symbols`; and `discovery`, the UDP address, with `--discovery` |
 | `event` | `time`, `event`, `connection`, `remote`, and `reason` when there is one |
 
-An `event` is `ConnectionAccepted`, `ConnectionRefused`, `ConnectionClosed`, `ChangeDone` or `ChangeRefused`. The last two are about a request that writes, and also have `source` (the AMS address of the client), `command` (the ADS command), `indexGroup`, `indexOffset` and, when refused, `adsError`.
+An `event` is `ConnectionAccepted`, `ConnectionRefused`, `ConnectionClosed`, `ChangeDone` or `ChangeRefused`. The last two are about a request that writes, and also have `source` (the AMS address of the client), `target` (that of the device), `command` (the ADS command), `indexGroup`, `indexOffset` and, when refused, `adsError`.
 
 ## Errors
 
