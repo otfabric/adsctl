@@ -4,10 +4,10 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.10.0
 
-**Status:** draft
+**Date:** 2026-12-26
 **Previous release:** v0.9.0
 
-On go-ads v0.11.0. `watch` can go on after a lost connection, and `serve` can be several devices. Without the new flags, commands, exit codes and JSON documents stay as they are, apart from the added keys below. Tested against the reference implementations of ads-interop v0.6.0; not verified with a TwinCAT device.
+On go-ads v0.11.1. `watch` can go on after a lost connection, and `serve` can be several devices. Without the new flags, commands, exit codes and JSON documents stay as they are, apart from the added keys below. Tested against the reference implementations of ads-interop v0.6.0; not verified with a TwinCAT device.
 
 ### Added
 

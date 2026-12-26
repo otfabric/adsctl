@@ -27,6 +27,9 @@ type source interface {
 	// show returns the value of a sample. When it cannot be told what the bytes mean,
 	// ok is false, and an error ends the watch.
 	show(ctx context.Context, got sampled) (v value, ok bool, err error)
+	// pending returns a sample that waits to be shown, or nil, and how long until its
+	// time is over. Then show gets it again, and shows it or fails.
+	pending() (got *sampled, wait time.Duration)
 	// lost is closed when nothing will come any more, for the reason that err returns.
 	lost() <-chan struct{}
 	err() error
@@ -67,6 +70,8 @@ func (s *connection) show(ctx context.Context, got sampled) (value, bool, error)
 	return s.table.value(symbol, got.Data), true, nil
 }
 
+func (s *connection) pending() (*sampled, time.Duration) { return nil, 0 }
+
 func (s *connection) lost() <-chan struct{} { return s.c.Disconnected() }
 func (s *connection) err() error            { return s.c.Err() }
 
@@ -91,6 +96,7 @@ type view struct {
 	symbol     adscodec.Symbol
 	table      *typeTable    // nil after a gap: it is from another connection or program
 	failing    time.Time     // since when samples cannot be shown; zero when they can
+	last       sampled       // the last one of those
 	unverified uint64        // samples that could not be shown
 	lost       atomic.Uint64 // that a sample after them told
 }
@@ -152,7 +158,10 @@ func (s *session) show(ctx context.Context, got sampled) (value, bool, error) {
 		}
 		// After the end of the connection or a change of the program, a gap is on its
 		// way. Until then nobody knows what the bytes mean.
-		v.unverified++
+		if !got.again {
+			v.unverified++
+		}
+		v.last, v.last.again = got, true
 		if v.failing.IsZero() {
 			v.failing = time.Now()
 		}
@@ -160,6 +169,9 @@ func (s *session) show(ctx context.Context, got sampled) (value, bool, error) {
 			return value{}, false, err
 		}
 		return value{}, false, nil
+	}
+	if got.again {
+		v.unverified--
 	}
 	v.failing = time.Time{}
 	return v.table.value(v.symbol, got.Data), true, nil
@@ -179,6 +191,19 @@ func (s *session) verify(ctx context.Context, v *view) error {
 	}
 	v.table = now.table
 	return nil
+}
+
+func (s *session) pending() (*sampled, time.Duration) {
+	var first *view // that could not be shown for the longest time
+	for _, v := range s.views {
+		if !v.failing.IsZero() && (first == nil || v.failing.Before(first.failing)) {
+			first = v
+		}
+	}
+	if first == nil {
+		return nil, 0
+	}
+	return &first.last, s.a.timeout - time.Since(first.failing) + time.Millisecond // after it, not at it
 }
 
 func (s *session) lost() <-chan struct{}   { return nil }

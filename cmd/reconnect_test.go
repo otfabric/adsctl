@@ -351,6 +351,30 @@ func TestWatchReconnectOnlineChange(t *testing.T) {
 	}
 }
 
+// One change after the program changed, and then none any more: the command does not
+// wait for another sample to notice that the time is over.
+func TestWatchReconnectNoMoreSamples(t *testing.T) {
+	t.Parallel()
+	s, address := plc(t)
+	var changed time.Time
+	out := &script{steps: []step{{`"type":"sample"`, func() {
+		online(t, s, "Main.new")
+		time.Sleep(typesAge + 100*time.Millisecond) // the types are looked at again after that
+		if err := s.SetValue("Main.state", []byte{1, 0}); err != nil {
+			t.Error(err)
+		}
+		changed = time.Now()
+	}}}}
+	code, errOut := watching(t, t.Context(), address, out, append([]string{"Main.state", "--timeout", "500ms"}, again...)...)
+	types, end := out.lines(t)
+	if code != errs.ExitProtocol || types != "sample summary error:stale_types" || end.Samples != 1 || end.Unverified != 1 {
+		t.Errorf("exit %d, %s, %+v, %s", code, types, end, errOut)
+	}
+	if took := time.Since(changed); took < 500*time.Millisecond || took > 10*time.Second {
+		t.Errorf("ended after %v", took)
+	}
+}
+
 // Losses count over all connections, also those that no later sample tells of.
 func TestWatchReconnectLost(t *testing.T) {
 	t.Parallel()
@@ -471,7 +495,27 @@ func TestSessionShows(t *testing.T) {
 		if _, ok, err := s.show(ended, got); ok || !errors.Is(err, context.Canceled) || v.unverified != 1 {
 			t.Errorf("after a signal: %v, %v", ok, err)
 		}
-		v.symbol.Name = "Main.nope"
+		// A sample that waited is shown when the types are known in time after all.
+		v.table, v.symbol.Attributes, v.unverified, v.failing = s.table, nil, 0, time.Time{}
+		if waiting, _ := s.pending(); waiting != nil {
+			t.Error("nothing waits")
+		}
+		v.table, v.symbol.Name = nil, "Main.nope"
+		if _, ok, err := s.show(ctx, got); ok || err != nil {
+			t.Errorf("%v, %v", ok, err)
+		}
+		waiting, wait := s.pending()
+		if waiting == nil || wait <= 0 || wait > a.timeout+time.Millisecond || v.unverified != 1 {
+			t.Fatalf("%v, %v, %d", wait, waiting, v.unverified)
+		}
+		v.symbol.Name = "Main.state"
+		if shown, ok, err := s.show(ctx, *waiting); !ok || err != nil || shown.EnumName != "Old" || v.unverified != 0 {
+			t.Errorf("%+v, %v, %v, %d", shown, ok, err, v.unverified)
+		}
+		if waiting, _ := s.pending(); waiting != nil {
+			t.Error("it was shown")
+		}
+		v.table, v.symbol.Name = nil, "Main.nope"
 		if err := s.verify(ctx, v); !errors.Is(err, adscodec.CodeSymbolNotFound) {
 			t.Error(err)
 		}
@@ -506,7 +550,7 @@ func TestWatchFinish(t *testing.T) {
 		}
 	}
 	stats := client.Stats{SamplesLost: 9, Malformed: 1}
-	if err := a.finish(&target{}, summary{Connections: 2}, stats, subs(), nil); err != nil {
+	if err := a.finish(&target{}, summary{Connections: 2}, stats, subs(), false, nil); err != nil {
 		t.Error(err)
 	}
 	for _, want := range []string{"a: 2 samples lost\n", "a: 3 samples not shown", "a: no sample came after the last gap", "7 samples lost right before a gap or the end",
@@ -515,8 +559,21 @@ func TestWatchFinish(t *testing.T) {
 			t.Errorf("no %q in %s", want, &errOut)
 		}
 	}
+	// With --fail-on-overflow the losses decide, also those of no symbol.
+	unknown := subs()[1:]
+	for _, end := range []error{nil, context.Canceled, errs.New(errs.Timeout, "timeout", "1 of 2 samples")} {
+		if err := a.finish(&target{}, summary{Connections: 2}, stats, append(subs()[1:], unknown...), true, end); !errors.Is(err, client.ErrOverflow) || !strings.Contains(err.Error(), "9 samples lost") {
+			t.Error(err)
+		}
+	}
+	if err := a.finish(&target{}, summary{Connections: 2}, stats, subs(), true, client.ErrConnectionLost); !errors.Is(err, client.ErrConnectionLost) {
+		t.Error("another failure stays the reason:", err)
+	}
+	if err := a.finish(&target{}, summary{Connections: 2}, client.Stats{}, subs()[1:], true, nil); err != nil {
+		t.Error("nothing was lost:", err)
+	}
 	a.json = true
-	if err := a.finish(&target{}, summary{}, stats, subs(), nil); errs.Classify(err).Code != "output" {
+	if err := a.finish(&target{}, summary{}, stats, subs(), false, nil); errs.Classify(err).Code != "output" {
 		t.Error(err)
 	}
 }
@@ -528,5 +585,70 @@ func TestWatchRefused(t *testing.T) {
 		if code, _, errOut := run(t, append(append([]string{"watch", "Main.state", "Main.state"}, flags...), to(address)...)...); code != errs.ExitProtocol || !strings.Contains(errOut, `symbol "Main.state"`) {
 			t.Errorf("%v: exit %d, %s", flags, code, errOut)
 		}
+	}
+}
+
+// A loss counts when --count, --duration or a signal ends the watch at the same time:
+// the subscription is removed then, and does not always say itself why it ended.
+func TestWatchOverflowAndEnd(t *testing.T) {
+	t.Parallel()
+	for _, reconnect := range []bool{false, true} {
+		for _, c := range []struct {
+			end  string
+			args []string
+		}{
+			{"count", []string{"--count", "1"}},
+			{"duration", []string{"--duration", "1s"}},
+			{"count and duration", []string{"--count", "1000", "--duration", "1s"}},
+			{"signal", nil},
+			{"count and signal", []string{"--count", "1000"}},
+		} {
+			t.Run(fmt.Sprintf("%s, reconnect %v", c.end, reconnect), func(t *testing.T) {
+				t.Parallel()
+				s, address := program(t, 1)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				// The first line is taken only when the queue is full and the time is over.
+				out := &script{steps: []step{{`"type":"sample"`, func() {
+					// No more come after the overflow, which ends the subscription.
+					for last := uint64(0); s.Stats().Notifications > last; time.Sleep(time.Second) {
+						last = s.Stats().Notifications
+					}
+					if strings.Contains(c.end, "signal") {
+						cancel()
+					}
+				}}}}
+				args := append([]string{"Main.x", "--cyclic", "--cycle", "10ms", "--fail-on-overflow", "--format=json"}, c.args...)
+				if reconnect {
+					args = append(args, "--reconnect")
+				}
+				code, errOut := watching(t, ctx, address, out, args...)
+				types, end := out.lines(t)
+				if code != errs.ExitPartial || types != "sample summary error:overflow" || end.Lost == 0 || end.Subscriptions[0].Error == nil || end.Subscriptions[0].Error.Code != "overflow" {
+					t.Errorf("exit %d, %s, %+v, %s", code, types, end, errOut)
+				}
+			})
+		}
+	}
+}
+
+// full takes everything up to the first gap.
+type full struct{ script }
+
+func (f *full) Write(b []byte) (int, error) {
+	if bytes.Contains(b, []byte(`"type":"gap"`)) {
+		return 0, errors.New("disk full")
+	}
+	return f.script.Write(b)
+}
+
+// A gap that cannot be written ends the command, as a sample does.
+func TestWatchGapOutput(t *testing.T) {
+	t.Parallel()
+	_, address := program(t, 1)
+	r := newRelay(t, address)
+	out := &full{script{steps: []step{{`"type":"sample"`, func() { r.cut(false) }}}}}
+	if code, errOut := watching(t, t.Context(), r.address, out, append([]string{"Main.x"}, again...)...); code == errs.ExitOK || strings.Contains(out.String(), "summary") {
+		t.Errorf("exit %d, %s%s", code, &out.script, errOut)
 	}
 }

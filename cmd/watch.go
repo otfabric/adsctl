@@ -25,7 +25,8 @@ const typesAge = time.Second
 type sampled struct {
 	index int // of the name on the command line
 	client.Sample
-	gap *client.Gap
+	gap   *client.Gap
+	again bool // it could not be shown before
 }
 
 type sampleRecord struct {
@@ -151,12 +152,12 @@ the first gap instead.`,
 					_ = s.s.Close()
 					stop()
 					<-followed
-					return a.finish(&t, sum, total.total, subs, watchErr)
+					return a.finish(&t, sum, total.total, subs, failOnOverflow, watchErr)
 				})
 			}
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, c *client.Client, d *client.Device) error {
 				subs, watchErr := a.watch(ctx, &connection{a: a, c: c, d: d, table: &typeTable{a: a, d: d}}, args, r, false, count, duration)
-				return a.finish(&t, summary{}, c.Stats(), subs, watchErr)
+				return a.finish(&t, summary{}, c.Stats(), subs, failOnOverflow, watchErr)
 			})
 		},
 	}
@@ -184,7 +185,7 @@ func limited(err error) bool {
 }
 
 // finish prints the summary, and returns the error of the command.
-func (a *app) finish(t *target, s summary, stats client.Stats, subs []*subscription, watchErr error) error {
+func (a *app) finish(t *target, s summary, stats client.Stats, subs []*subscription, failOnOverflow bool, watchErr error) error {
 	if e, ok := errors.AsType[*errs.Error](watchErr); ok && e.Code == "output" {
 		return watchErr
 	}
@@ -198,7 +199,12 @@ func (a *app) finish(t *target, s summary, stats client.Stats, subs []*subscript
 			}
 		}
 		s.Samples, s.Gaps, s.Unverified, known = s.Samples+sub.Samples, s.Gaps+sub.Gaps, s.Unverified+sub.Unverified, known+sub.Lost
-		if err := sub.sub.Err(); err != nil {
+		err := sub.sub.Err()
+		if err == nil && failOnOverflow && sub.Lost > 0 {
+			// A subscription that is removed right after a loss does not say so.
+			err = client.ErrOverflow
+		}
+		if err != nil {
 			sub.Error = errs.Classify(err)
 			// A loss counts too when a limit or a signal ended the watch before the
 			// loss was seen.
@@ -209,6 +215,9 @@ func (a *app) finish(t *target, s summary, stats client.Stats, subs []*subscript
 	}
 	if s.Connections > 0 && s.Lost > known {
 		s.Unattributed = s.Lost - known
+	}
+	if failOnOverflow && s.Lost > 0 && limited(watchErr) {
+		watchErr = fmt.Errorf("%d samples lost: %w", s.Lost, client.ErrOverflow)
 	}
 	if a.json {
 		if err := a.record("summary", "", s); err != nil {
@@ -285,36 +294,52 @@ func (a *app) watch(ctx context.Context, src source, names []string, r client.Su
 		defer timer.Stop()
 		over = timer.C
 	}
-	for n := uint64(0); count == 0 || n < count; {
+	n := uint64(0)
+	show := func(got sampled) error {
+		v, ok, err := src.show(ctx, got)
+		if err != nil && ctx.Err() == nil {
+			return err
+		}
+		s := subs[got.index]
+		if got.gap != nil {
+			s.Gaps, s.Interrupted = s.Gaps+1, true
+			if err := a.gap(s.Name, got.gap); err != nil {
+				return err
+			}
+			if failOnGap {
+				return errs.New(errs.Partial, "gap", "symbol %q: samples may be missing: %w", s.Name, got.gap.Reason)
+			}
+		}
+		if !ok {
+			return nil // not printed. When ctx has ended, that is handled below
+		}
+		rec := sampleRecord{got.Time.Format(time.RFC3339Nano), v, got.Lost}
+		line := rec.Time + " " + rec.line()
+		if got.Lost > 0 {
+			line += fmt.Sprintf(" [%d lost]", got.Lost)
+		}
+		if err := a.record("sample", line, rec); err != nil {
+			return err
+		}
+		s.Samples, s.Interrupted = s.Samples+1, false
+		n++
+		return nil
+	}
+	for count == 0 || n < count {
+		var again <-chan time.Time // no other sample may ever come
+		waiting, wait := src.pending()
+		if waiting != nil {
+			again = time.After(wait)
+		}
 		select {
 		case got := <-samples:
-			v, ok, err := src.show(ctx, got)
-			if err != nil && ctx.Err() == nil {
+			if err := show(got); err != nil {
 				return subs, err
 			}
-			s := subs[got.index]
-			if got.gap != nil {
-				s.Gaps, s.Interrupted = s.Gaps+1, true
-				if err := a.gap(s.Name, got.gap); err != nil {
-					return subs, err
-				}
-				if failOnGap {
-					return subs, errs.New(errs.Partial, "gap", "symbol %q: samples may be missing: %w", s.Name, got.gap.Reason)
-				}
-			}
-			if !ok || err != nil {
-				continue // not printed. When ctx has ended, that is handled below
-			}
-			rec := sampleRecord{got.Time.Format(time.RFC3339Nano), v, got.Lost}
-			line := rec.Time + " " + rec.line()
-			if got.Lost > 0 {
-				line += fmt.Sprintf(" [%d lost]", got.Lost)
-			}
-			if err := a.record("sample", line, rec); err != nil {
+		case <-again:
+			if err := show(*waiting); err != nil {
 				return subs, err
 			}
-			s.Samples, s.Interrupted = s.Samples+1, false
-			n++
 		case err := <-failed: // an overflow, or the connection
 			return subs, err
 		case <-src.lost():

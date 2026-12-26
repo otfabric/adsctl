@@ -12,7 +12,7 @@
 
 The tests of `cmd` run whole commands in the process, against `adsctl serve` on a loopback port. No test needs hardware.
 
-`cmd/reconnect_test.go` injects failures: a relay between adsctl and the device cuts and refuses connections, a device behind a router gets another program with the same or other types, a program changes without notice, and the output stops until samples are lost. Each checks the exit code, the order of samples and gaps, and that the numbers of the summary add up.
+`cmd/reconnect_test.go` injects failures: a relay between adsctl and the device cuts and refuses connections, a device behind a router gets another program with the same or other types, a program changes without notice, and the output stops until samples are lost. Each checks the exit code, the order of samples and gaps, and that the numbers of the summary add up. An overflow at the same moment as `--count`, `--duration` or a signal is forced by output that is blocked until the queue is full.
 
 ## Interoperability
 
