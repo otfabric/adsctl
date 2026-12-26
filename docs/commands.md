@@ -56,13 +56,13 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 
 `adsctl read name...` reads symbols by name. `adsctl read --group 0x4020 --offset 0 --type INT` reads a value by its address.
 
-- Elementary types (`BOOL`, the integers, `REAL`, `LREAL`), `STRING` and `WSTRING` are decoded; `STRING` as Latin-1, whatever code page the PLC uses. A string is shown in quotes, with control characters escaped.
+- Elementary types (`BOOL`, the integers, `REAL`, `LREAL`), `STRING` and `WSTRING` are decoded. A `STRING` is Latin-1, or UTF-8 when its declaration has the attribute `TcEncoding` with that value. When the device does not say clearly which, text that is not ASCII is shown as bytes in hex. A string is shown in quotes, with control characters escaped.
 - A structure or an array is printed as JSON on one line, with its members in the order of the device: `{"on": true, "speed": 21.5, "state": "Running"}`. You can change that text and give it to [`write`](#write).
 - An enumeration is printed as the name of its value, or as the number when it has no name. An alias or a subrange is printed as what it stands for, and a pointer as its address.
 - A part has a name of its own: `Main.motor.speed`, `Main.list[3]`.
 - Of a type that the device does not describe you get the bytes in hex. A `TIME` or a date that it does describe is the number the device keeps.
 - A value that takes more than 16 MiB as JSON is shown as bytes in hex, with a warning. That takes long member names in a large array.
-- For the first symbol that is not elementary, adsctl reads the type table of the device: a few more requests, and on a large PLC program megabytes. Without a usable table, a warning says so and you get bytes. When the symbol version of the device changes meanwhile, the command ends with an error and prints no values. An online change does not change that version ([LIMITATIONS.md](../LIMITATIONS.md)).
+- For the first symbol that is not elementary, and for a `STRING` in a structure, adsctl reads the type table of the device: a few more requests, and on a large PLC program megabytes. Without a usable table, a warning says so and you get bytes. When the symbol version of the device changes meanwhile, the command ends with an error and prints no values. An online change does not change that version ([LIMITATIONS.md](../LIMITATIONS.md)).
 - When the device refuses some of the symbols, the others are still printed and the exit code is 7. When it refuses all, the exit code is that of the first.
 - The symbols are read one after the other, so the values are not from one PLC cycle.
 
@@ -83,7 +83,8 @@ A read by index group and offset is not always without effect: a device can defi
 | `BOOL` | `true`, `1`, `on`, `false`, `0`, `off` |
 | Integers | Decimal or `0x`; it has to fit the type |
 | `REAL`, `LREAL` | Decimal, such as `21.5` or `1e-3`. `REAL` takes the nearest value it has |
-| `STRING(n)` | The text itself, at most n characters of Latin-1 (ISO 8859-1). The euro sign is not among them |
+| `STRING(n)` | The text itself, at most n bytes: Latin-1 (ISO 8859-1), which has no euro sign, or UTF-8 when the declaration has the attribute `TcEncoding` with that value. Text that is not ASCII is refused when the device does not say clearly which |
+| Subrange, such as `INT (1..5)` | A number within the bounds |
 | `WSTRING(n)` | The text itself, at most n UTF-16 code units |
 | Enumeration | The name of a value, or a number |
 | Structure | JSON with every member: `'{"on": true, "speed": 21.5, "state": "Running"}'` |

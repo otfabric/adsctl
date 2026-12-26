@@ -169,12 +169,11 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 		}
 	}()
 	for i, name := range names {
-		h, err := table.open(ctx, name, table.loadToShow)
+		h, s, err := table.open(ctx, name)
 		if err != nil {
 			return subs, err
 		}
 		handles = append(handles, h)
-		s := h.Symbol()
 		sub, err := h.Subscribe(ctx, r, func(got client.Sample) {
 			select {
 			case samples <- sampled{i, s, got}:

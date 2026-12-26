@@ -429,7 +429,7 @@ how much.`,
 }
 
 func (a *app) read(ctx context.Context, table *typeTable, name string) (value, error) {
-	h, err := table.open(ctx, name, table.loadToShow)
+	h, s, err := table.open(ctx, name)
 	if err != nil {
 		return value{}, err
 	}
@@ -442,7 +442,7 @@ func (a *app) read(ctx context.Context, table *typeTable, name string) (value, e
 	if err != nil {
 		return value{}, fmt.Errorf("symbol %q: %w", name, err)
 	}
-	return table.value(h.Symbol(), b), nil
+	return table.value(s, b), nil
 }
 
 // release closes a handle. ctx must not have ended. It returns an error only
@@ -551,7 +551,17 @@ read, it writes nothing either way.`,
 					table := &typeTable{a: a, d: d}
 					var bound *client.TypedHandle // for a type that needs the table
 					if !asHex {
-						if err := table.loadToWrite(ctx, h.Symbol().Type); err != nil {
+						typ := h.Symbol().Type
+						if !ascii(text) {
+							s, err := table.declared(ctx, h.Symbol(), args[0])
+							if err != nil {
+								return err
+							}
+							if unclear(s) {
+								typ = anyType
+							}
+						}
+						if err := table.loadToWrite(ctx, typ); err != nil {
 							return err
 						}
 						if table.types != nil {
@@ -573,6 +583,9 @@ read, it writes nothing either way.`,
 					s := h.Symbol()
 					var typed any
 					if !asHex {
+						if s, err = table.declared(ctx, s, args[0]); err != nil {
+							return err
+						}
 						if typed, data, err = symbolText(table.codec, s, text); err != nil {
 							return err
 						}

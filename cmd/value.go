@@ -162,7 +162,7 @@ type value struct {
 
 func newValue(types *adscodec.Types, s adscodec.Symbol, b []byte) value {
 	v := value{Name: s.Name, Type: s.Type, Hex: hex.EncodeToString(b)}
-	d, err := types.Decode(s.Type, b)
+	d, err := types.DecodeSymbol(s, b)
 	if err != nil || !v.show(types, d, maxRendered) { // the bytes only: nothing describes the type, or it is too long
 		v.Value, v.text = nil, "0x"+v.Hex
 	}

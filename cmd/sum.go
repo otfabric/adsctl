@@ -33,6 +33,7 @@ type sumItem struct {
 	text   string // from the command line, without the value
 	placed bool   // text is a place, not a name
 	symbol adscodec.Symbol
+	write  bool
 	value  string // to write
 	data   []byte
 	err    error // the device does not have the symbol
@@ -87,7 +88,7 @@ func parseSumRead(arg string) (sumItem, error) {
 }
 
 func parseSumWrite(arg string, asHex bool) (sumItem, error) {
-	i := sumItem{}
+	i := sumItem{write: true}
 	var ok bool
 	var err error
 	if i.text, i.value, ok = strings.Cut(arg, "="); !ok || i.text == "" {
@@ -109,11 +110,14 @@ func parseSumWrite(arg string, asHex bool) (sumItem, error) {
 
 // find gets the place of a symbol. An error of the device is the error of the
 // item; any other is returned.
-func (i *sumItem) find(ctx context.Context, d *client.Device) error {
+func (i *sumItem) find(ctx context.Context, table *typeTable) error {
 	if i.placed {
 		return nil
 	}
-	s, err := d.Symbol(ctx, i.text)
+	s, err := table.d.Symbol(ctx, i.text)
+	if err == nil {
+		s, err = table.declared(ctx, s, i.text)
+	}
 	if err != nil {
 		if errs.Classify(err).ADSError == nil {
 			return err
@@ -125,6 +129,14 @@ func (i *sumItem) find(ctx context.Context, d *client.Device) error {
 	return nil
 }
 
+// needs returns the type that load is to be called with.
+func (i *sumItem) needs() string {
+	if unclear(i.symbol) && (!i.write || !ascii(i.value)) {
+		return anyType
+	}
+	return i.symbol.Type
+}
+
 // resolve finds the places of the items, and calls load when one has a type
 // that needs the type table. A sum command sends the places, and nothing in it
 // fails when the program moved a symbol. So once the table is there, resolve
@@ -133,7 +145,7 @@ func resolve(ctx context.Context, table *typeTable, items []sumItem, load func(c
 	find := func() error {
 		for n := range items {
 			items[n].err = nil
-			if err := items[n].find(ctx, table.d); err != nil {
+			if err := items[n].find(ctx, table); err != nil {
 				return err
 			}
 			if programChanged(items[n].err) {
@@ -149,7 +161,7 @@ func resolve(ctx context.Context, table *typeTable, items []sumItem, load func(c
 		if i.placed || i.err != nil {
 			continue
 		}
-		if err := load(ctx, i.symbol.Type); err != nil {
+		if err := load(ctx, i.needs()); err != nil {
 			return err
 		}
 	}

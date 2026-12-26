@@ -2,6 +2,26 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.8.0
+
+**Date:** 2026-12-26
+**Previous release:** v0.7.0
+
+On go-ads v0.9.0, which converts values as their declarations say. Tested against the seven reference implementations of ads-interop v0.6.0, and not with a TwinCAT device.
+
+### Changed
+
+- **A `STRING` declared with the attribute `TcEncoding := 'UTF-8'` is shown and written as UTF-8**, by every command that takes names. Until now `é` was written as one byte that is no valid UTF-8, and read as `Ã©`. When the device does not say clearly how a text is encoded, one that is not ASCII is shown as bytes in hex and is not written.
+- **A number outside the bounds of a subrange is refused**, before anything is sent: 6 for an `INT (1..5)`, with exit code 3. `--hex` still writes the bytes you give.
+- **A structure or function block that extends another type is shown with the inherited members**, also when the device lists only its own. They were left out. To write such a structure, give them too.
+- For a member of a structure and an element of an array, adsctl sends up to two requests more. For a `STRING` in a structure, `read`, `sum read` and `watch` read the type table.
+
+### Fixed
+
+- `write` and `sum write` refuse a member that only the structure around it says is an address, when adsctl has the type table.
+
+---
+
 ## v0.7.0
 
 **Previous release:** v0.6.2
