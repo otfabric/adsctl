@@ -20,13 +20,13 @@ import (
 
 const subnet = "10.215.0."
 
-// The images of ads-interop v0.3.0, from the manifest.json of its release.
+// The images of ads-interop v0.4.0, from the manifest.json of its release.
 var images = map[string]string{
-	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:913f85e36896e7d221c0adb4059b8f5455677791d0cd876e4dd083ee08b7d730",
-	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:8ef2ea01b15173a35b4f92ab082aa03e09a00b12195070b3c418e154d3b5dd32",
-	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:4b1302bb93d030e49be38943a7e8a433a1711f46df25ed03aabcafecf3b89395",
-	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:daf192e53cbce63aa2795172c6313bdb84ea70f18d9120a360ed3af10b9dfb46",
-	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:c4441ab5c5356b56d5f620057fd22455b7b212798bd96b138cbceaa02fcbe155",
+	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:6b8b25ffb129f680fdfb12606314846bedec813f66c90fe08f4a7723d48fd1d7",
+	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:1cfd76cfd9964dd9b14f667a8c8ca9ad7d6f96a743c1dc84e2b39299eed36c5b",
+	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:f72faec621a8a725ebd1643708a2f9d6cf9044edcdadead6cebb3df8279c4aaa",
+	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:e2ff107db36872682dcb40277c69b383260945542cf3b561228964f03d9ac16a",
+	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:4c62d66409c10be6a9baab89562c8a0773d1720daab66d15b7bb3aac820ec7d3",
 }
 
 func docker(t *testing.T, args ...string) string {
@@ -98,6 +98,7 @@ func TestInterop(t *testing.T) {
 	t.Run("server", func(t *testing.T) { t.Parallel(); testServer(t, net) })
 	t.Run("ads-async", func(t *testing.T) { t.Parallel(); testAsync(t, net) })
 	t.Run("ads-rs", func(t *testing.T) { t.Parallel(); testRust(t, net) })
+	t.Run("methods", func(t *testing.T) { t.Parallel(); testMethods(t, net) })
 }
 
 // testClient runs the commands of adsctl against the server of Beckhoff's
@@ -269,11 +270,11 @@ func testServer(t *testing.T, net string) {
 }
 
 // peer starts the server of an adapter, and returns the ID of its container
-// and a function that runs adsctl on it.
-func peer(t *testing.T, net, adapter string, n int) (string, func(stdin string, args ...string) (int, string)) {
+// and a function that runs adsctl on it. flags are more flags of the server.
+func peer(t *testing.T, net, adapter string, n int, flags ...string) (string, func(stdin string, args ...string) (int, string)) {
 	t.Helper()
 	const source = "192.0.2.31.1.1"
-	id := container(t, "--network", net, "--ip", fmt.Sprintf("%s%d", subnet, n), "-p", "127.0.0.1::48898", "-p", "127.0.0.1::48899/udp", images[adapter], "server", "--route", source+"="+subnet+"1")
+	id := container(t, append([]string{"--network", net, "--ip", fmt.Sprintf("%s%d", subnet, n), "-p", "127.0.0.1::48898", "-p", "127.0.0.1::48899/udp", images[adapter], "server", "--route", source + "=" + subnet + "1"}, flags...)...)
 	for deadline := time.Now().Add(30 * time.Second); docker(t, "inspect", "-f", "{{.State.Health.Status}}", id) != "healthy"; time.Sleep(200 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the server of %s is not healthy", adapter)
@@ -334,6 +335,44 @@ func testRust(t *testing.T, net string) {
 		{0, "= 6 (DINT)", "", []string{"read", "-g", "0x4020", "-o", "40", "--type", "DINT"}},
 		{0, "= 8 (INT)", "", []string{"read", "-g", "0x4020", "-o", "50", "--type", "INT"}},
 	} {
+		s.check(t, run)
+	}
+}
+
+// testMethods lists and calls the methods of the fixture "methods", in the server
+// of Beckhoff's .NET packages. It has no counter of online changes.
+func testMethods(t *testing.T, net string) {
+	_, run := peer(t, net, "beckhoff-dotnet", 13, "--fixture", "methods")
+	const target, allow = "--target=192.0.2.10.1.1:25000", "--allow-undetected-online-change"
+	call := func(method string, inputs ...string) []string {
+		return append([]string{"call", "Main.block#" + method, "--yes", allow, target}, inputs...)
+	}
+	for _, s := range []step{
+		{0, "x: INT, y: UDINT", "", []string{"methods", "Main.block", target}},
+		{0, `"returnType": "ST_Sample"`, "", []string{"methods", "Main.block", target, "--format=json"}},
+		{0, "Main.block#Mixed returned 4660 (INT)\no1 = true (BOOL)\no2 = -2.5 (LREAL)\n", "", call("Mixed", "a=true", "b=1.5", "c=-2")},
+		{0, "returned true (BOOL)\ntotal = 305419896 (DINT)\npart = -3 (SINT)\n", "", call("INTERLEAVED", "y=4000000000", "x=9")},
+		{0, `returned "xyz" (STRING(5))`, "", call("Text", "s=Gr\u00fc\u00dfe", "n=5")},
+		{0, `returned {"flag": false, "count": -77, "ratio": 0.5} (ST_Sample)` + "\nok = true (BOOL)\n", "", call("Structure", "n=7", `s={"flag": true, "count": 77, "ratio": -0.25}`)},
+		{0, "Main.block#Nothing was acknowledged", "", call("Nothing")},
+		// The server answers with an error after the method ran.
+		{6, "outcome: unknown", "", call("Mixed", "a=false", "b=1.5", "c=-2")},
+		{3, "outcome: not_sent", "", call("Mixed", "a=true", "b=1.5")},
+		{8, "outcome: not_sent", "", []string{"call", "Main.block#Nothing", "--yes", target}},
+		{2, "outcome: not_sent", "", []string{"call", "Main.block#Nothing", allow, target}},
+	} {
+		// The router has one connection for an address, and has to notice the
+		// end of the last one. Only state is repeated.
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+			code, out := run("", "state", target, "--timeout=2s")
+			if code == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the server does not answer: %s", out)
+			}
+		}
+		time.Sleep(200 * time.Millisecond)
 		s.check(t, run)
 	}
 }

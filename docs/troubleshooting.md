@@ -51,6 +51,17 @@ An AMS router keeps one connection for an IP address. Two adsctl commands at the
 
 adsctl looks for a change of the PLC program before it writes to a name, with a counter that TwinCAT 3 has: `TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt`. The device does not have it. The value was written unless an error follows. Do not write while someone changes the program, or use [`--require-online-change-detection`](commands.md#online-changes) to write nothing then. A simulated device has the counter when you add it: `adsctl serve --symbol TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt:UDINT:rw`.
 
+## call ends with an error
+
+| What you see | What to do |
+|---|---|
+| `outcome: unknown` | The method may have run, also when the device answered with an ADS error. Look at the state of the machine first |
+| `result_unavailable`, exit 7 | The device acknowledged the call. Do not call again to get the result |
+| `method_not_found`, exit 6 | `adsctl methods` lists what the device describes. In the PLC program, the method needs the attribute `TcRpcEnable` |
+| `no_online_change_detection`, exit 8 | Nothing was called. The device has no counter of online changes. While nobody changes the PLC program, use [`--allow-undetected-online-change`](commands.md#call) |
+| `unsupported_type`, exit 8 | Nothing was called. `adsctl methods` shows the input or output that adsctl cannot convert |
+| Exit 5, outcome `unknown` | The method took longer than `--timeout`, or the answer was lost. It may still be running |
+
 ## Did my write happen?
 
 Look at `outcome` in the error: [exitcodes.md](exitcodes.md#did-the-write-happen).

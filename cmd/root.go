@@ -57,8 +57,8 @@ func newRoot(a *app) *cobra.Command {
 		Use:   "adsctl",
 		Short: "Command-line tool for ADS, the protocol of Beckhoff TwinCAT devices",
 		Long: `adsctl talks ADS, the protocol of Beckhoff TwinCAT devices: it reads the state
-and the symbols of a device, reads, writes and watches variables, finds devices and
-manages their routes, and can play a device itself.
+and the symbols of a device, reads, writes and watches variables, calls methods,
+finds devices and manages their routes, and can play a device itself.
 
 A device is named by two addresses: --host, the TCP address of its AMS router,
 and --target, its AMS NetID and port. The router answers only clients it has a
@@ -93,7 +93,7 @@ ADS has no encryption and no authentication: use it on protected networks.`,
 	f.CountVarP(&a.verbose, "verbose", "v", "Log connections to stderr")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "Write no warnings or log to stderr")
 	_ = root.RegisterFlagCompletionFunc("format", cobra.FixedCompletions([]string{"text", "json"}, cobra.ShellCompDirectiveNoFileComp))
-	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newSumCmd(a), newDiscoverCmd(a), newRouteCmd(a), newServeCmd(a), newVersionCmd(a))
+	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newSumCmd(a), newMethodsCmd(a), newCallCmd(a), newDiscoverCmd(a), newRouteCmd(a), newServeCmd(a), newVersionCmd(a))
 	return root
 }
 
@@ -141,7 +141,7 @@ var outcomes = map[string]string{
 	errs.NotSent:  "not_sent: the device did not get the change",
 	errs.Unknown:  "unknown: the device may have made the change, so check before you repeat it",
 	errs.Refused:  "refused: the device answered with an error",
-	errs.Accepted: "accepted: the device accepted the request, only the output failed",
+	errs.Accepted: "accepted: the device accepted the request, so do not repeat it",
 }
 
 // change runs a command that changes the device. do sets sent when it calls

@@ -46,6 +46,11 @@ func (t *typeTable) load(ctx context.Context, typ string) error {
 	if t.codec != nil || elementary(typ) {
 		return nil
 	}
+	return t.fetch(ctx)
+}
+
+// fetch reads the table.
+func (t *typeTable) fetch(ctx context.Context) error {
 	types, err := t.d.Types(ctx)
 	if err != nil {
 		return err

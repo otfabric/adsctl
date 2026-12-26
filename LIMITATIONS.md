@@ -15,8 +15,10 @@
 - **One request for each symbol** in `read`; `sum read` uses one for all. adsctl does not promise for either that the values are from one PLC cycle.
 - **Only two sum commands**: read (0xF080) and write (0xF081). Not the sum read-write (0xF082), nor 0xF083 to 0xF086.
 - **No ReadWrite request** with your own index group and data, and `watch` takes names only.
+- **Method calls are experimental.** `methods` and `call` ran against the ADS server of Beckhoff's .NET packages and devices made with go-ads, and never against a TwinCAT device. Beckhoff does not publish how the inputs and the result are laid out: go-ads does what that server does. A call is no transaction, and an online change between the last look and the call can run a method with wrong inputs ([docs/commands.md](docs/commands.md#call)).
+- **Not every method can be called**: not one with pointers, references, interfaces, `VAR_IN_OUT`, or an array outside a structure. There is no way to call one with bytes.
 - **No reconnecting.** `watch` ends when the connection is lost.
 - **No secure ADS**, no ADS over MQTT, no TwinCAT router API.
 - **IPv6** needs `--source`, because a NetID cannot be made from an IPv6 address.
-- `serve` runs no PLC program, and has no route table. Its structures have the default alignment of TwinCAT 3, and no unions, pointers or function blocks.
+- `serve` runs no PLC program, and has no route table and no methods. Its structures have the default alignment of TwinCAT 3, and no unions, pointers or function blocks.
 - **Not tested against a real TwinCAT device**, and so not during an online change. `sum write` by name ran only against devices made with go-ads: none of the other servers in the tests has all it needs. For structures, the evidence is one structure, one array, one enumeration and one alias of Beckhoff's .NET server, and adsctl's own simulator for the rest, such as nested structures. The evidence is the containers in [TESTING.md](TESTING.md), among them Beckhoff's own .NET and C++ libraries. For routes, those containers show that the messages are right, not that a device installs the route; `route list`, `route add` and `route remove` ran only against a device made with go-ads. Try them on a device that is not in production first.
