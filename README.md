@@ -7,7 +7,7 @@
 [![Code Coverage](https://codecov.io/gh/otfabric/adsctl/graph/badge.svg)](https://codecov.io/gh/otfabric/adsctl)
 [![Latest Release](https://img.shields.io/github/v/release/otfabric/adsctl?label=release)](https://github.com/otfabric/adsctl/releases)
 
-A command-line tool for ADS, the protocol of Beckhoff TwinCAT devices: read the state and the symbols of a device, read, write and watch variables, find devices, manage their routes, and simulate a device. Built on [go-ads](https://github.com/otfabric/go-ads); pure Go, one static binary, no TwinCAT installation needed.
+A command-line tool for ADS, the protocol of Beckhoff TwinCAT devices: read the state and the symbols of a device, read, write and watch variables, call methods, find devices, manage their routes, and simulate a device. Built on [go-ads](https://github.com/otfabric/go-ads); pure Go, one static binary, no TwinCAT installation needed.
 
 ```sh
 export ADSCTL_HOST=192.0.2.10 ADSCTL_TARGET=192.0.2.10.1.1:851
@@ -19,6 +19,7 @@ adsctl read Main.motor                         # a structure, as {"on": true, "s
 adsctl watch Main.counter                      # a line for every change
 adsctl write Main.setpoint 21.5 --yes          # change a variable
 adsctl sum write Main.a=1 Main.b=2.5 --yes     # several, with one request
+adsctl call 'Main.pump#Start' speed=21.5 --yes  # a method of a function block (experimental)
 adsctl route list                              # the clients the device answers
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # a simulated device
 ```
@@ -77,6 +78,8 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl watch name...` | Prints values as they change, and counts lost samples | no |
 | `adsctl sum read item...` | Reads several values with one request | as `read` |
 | `adsctl sum write item=value...` | Writes several values with one request, names by handle; an item can fail alone | **yes** |
+| `adsctl methods instance` | Lists the methods of a function block instance, and which of them can be called (experimental) | no |
+| `adsctl call instance#method [input=value...]` | Calls a method once and prints what it returned (experimental) | **yes**, it runs code in the PLC |
 | `adsctl discover [address]` | Finds devices, or asks one who it is | no |
 | `adsctl route list` | Lists the routes of a device | no |
 | `adsctl route add name netid address` | Adds a route to a device that already has one for you | **yes** |
@@ -86,7 +89,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl version` | Prints the version | |
 | `adsctl completion` | Generates a shell completion script | |
 
-A command that can change a device sends nothing without `--yes`, and no password without `--insecure-send-password-in-clear`. adsctl never repeats a request: after a failed write, the error says whether the change was not sent, refused, accepted or possibly made ([docs/exitcodes.md](docs/exitcodes.md#did-the-write-happen)).
+A command that can change a device sends nothing without `--yes`, and no password without `--insecure-send-password-in-clear`. adsctl never repeats a request: after a failed write, the error says whether the change was not sent, refused, accepted or possibly made. After a failed call it never says refused, because no answer proves that a method did not run ([docs/exitcodes.md](docs/exitcodes.md#did-the-write-happen)).
 
 ## When it does not work
 

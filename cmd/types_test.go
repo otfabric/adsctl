@@ -280,10 +280,10 @@ func TestRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := map[string]any{"a\x1b": math.Inf(1), "b": float64(float32(0.1)), "c": "\u202e\U000e0001<", "d": []byte{1, 0xff}}
-	if got, _ := render(types, "ST_\u202e", v, true); got != `{"a\u001b": "+Inf", "b": 0.1, "c": "\u202e\udb40\udc01<", "d": "0x01ff"}` {
+	if got, _ := render(types, "ST_\u202e", v, true, maxRendered); got != `{"a\u001b": "+Inf", "b": 0.1, "c": "\u202e\udb40\udc01<", "d": "0x01ff"}` {
 		t.Error(got)
 	}
-	if got, _ := render(types, "ST_\u202e", v, false); !strings.HasPrefix(got, `{"a\u001b":"+Inf","b":0.1,`) || !json.Valid([]byte(got)) {
+	if got, _ := render(types, "ST_\u202e", v, false, maxRendered); !strings.HasPrefix(got, `{"a\u001b":"+Inf","b":0.1,`) || !json.Valid([]byte(got)) {
 		t.Error(got)
 	}
 }
@@ -306,7 +306,7 @@ func TestRenderLimit(t *testing.T) {
 		{"\x01", (maxRendered - around) / 6, false, true}, {"\x01", maxRendered/6 + 1, false, false},
 		{"\u0085", (maxRendered - around) / 6, true, true}, {"\u0085", maxRendered/6 + 1, true, false},
 	} {
-		got, ok := render(types, "A", []any{strings.Repeat(c.char, c.n)}, c.forPeople)
+		got, ok := render(types, "A", []any{strings.Repeat(c.char, c.n)}, c.forPeople, maxRendered)
 		if ok != c.ok || len(got) > maxRendered || ok && !json.Valid([]byte(got)) {
 			t.Errorf("%d times %q: %v, %d bytes", c.n, c.char, ok, len(got))
 		}

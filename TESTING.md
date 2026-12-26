@@ -14,11 +14,11 @@ The tests of `cmd` run whole commands in the process, against `adsctl serve` on 
 
 ## Interoperability
 
-`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.3.0, pinned by digest in `interop/interop_test.go`. The pull request gate runs it on amd64 and arm64.
+`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.4.0, pinned by digest in `interop/interop_test.go`. The pull request gate runs it on amd64 and arm64.
 
 | Implementation | adsctl as client | `adsctl serve` |
 |---|---|---|
-| Beckhoff.TwinCAT.Ads (.NET, Beckhoff) | `info`, `state`, `symbols`, `read` by name and by address, `write`, `watch` with `--compat dotnet-notification-length`; `read`, `write` and `watch` of a structure, `read` and `write` of an array and an enumeration, `read` of an alias; it has no sum commands, and `sum read` and `sum write` say so | yes, with `--compat dotnet-add-notification`; sum read and sum write |
+| Beckhoff.TwinCAT.Ads (.NET, Beckhoff) | `info`, `state`, `symbols`, `read` by name and by address, `write`, `watch` with `--compat dotnet-notification-length`; `read`, `write` and `watch` of a structure, `read` and `write` of an array and an enumeration, `read` of an alias; `methods`, and `call` of five methods: mixed sizes, outputs between inputs, a string, a structure, nothing; it has no sum commands, and `sum read` and `sum write` say so | yes, with `--compat dotnet-add-notification`; sum read and sum write |
 | AdsLib (C++, Beckhoff) | it has no server | yes; discovery |
 | ads (Rust) | `discover`, `route add-with-password`, `sum write` and `read` by address | yes; sum write, discovery. Its sum read is 0xF083, which go-ads does not have |
 | ads-client (Node.js) | it has no server | yes; sum read and sum write |
@@ -27,5 +27,7 @@ The tests of `cmd` run whole commands in the process, against `adsctl serve` on 
 Every client except ads-async reads the state, reads and writes symbols, is refused a write to a read-only symbol, and gets a notification. Each also reads a structure of `adsctl serve`, and one member of it by name.
 
 The server of ads keeps no route: the test of `route add-with-password` shows that the messages are right and that a wrong password is refused, not that a TwinCAT device installs a route.
+
+`call` is tested against a server without a counter of online changes, so with `--allow-undetected-online-change`; online changes around a call only against a device made with go-ads.
 
 `control` is tested against `adsctl serve` only; `route list`, `route add` and `route remove` against a device made with go-ads; a search by broadcast on the loopback address only.

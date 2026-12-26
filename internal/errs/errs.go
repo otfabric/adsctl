@@ -151,6 +151,31 @@ func Changed(err error) *Error {
 	return WithOutcome(err, Unknown)
 }
 
+// ResultUnavailable is the code of a method call that the device answered with a
+// success, without a result that can be given.
+const ResultUnavailable = "result_unavailable"
+
+const lookFirst = "look at the state of the machine before you call the method again"
+
+// Called is the error of a method call, as go-ads returned it, with the outcome.
+// No answer of a device tells that a method did not run, so none is Refused.
+func Called(err error) *Error {
+	if errors.Is(err, client.ErrNotSent) {
+		return WithOutcome(err, NotSent)
+	}
+	if errors.Is(err, client.ErrMethodResultUnavailable) {
+		e := New(Partial, ResultUnavailable, "%w", err)
+		e.Outcome, e.Hint = Accepted, "the device acknowledged the call: "+lookFirst
+		return e
+	}
+	e := WithOutcome(err, Unknown)
+	e.Hint = "the method may have run: " + lookFirst
+	if e.ADSError != nil { // whichever it is, it can come from the method
+		e.Kind, e.Code = Protocol, "ads_error"
+	}
+	return e
+}
+
 // Classify turns any error into an [*Error].
 func Classify(err error) *Error {
 	if e, ok := errors.AsType[*Error](err); ok {
@@ -188,6 +213,12 @@ func Classify(err error) *Error {
 	case errors.Is(err, client.ErrStaleTypes), errors.Is(err, client.ErrProgramChanged):
 		set(Protocol, "stale_types")
 		e.Hint = "the symbols of the device changed while adsctl used them: run the command again"
+	case errors.Is(err, client.ErrNoOnlineChangeDetection):
+		set(Unsupported, "no_online_change_detection")
+		e.Hint = "with --allow-undetected-online-change adsctl calls the method all the same: only while nobody changes the PLC program"
+	case errors.Is(err, adscodec.ErrNoMethod):
+		set(Protocol, "method_not_found")
+		e.Hint = "adsctl methods lists the methods of an instance. The PLC program has to allow calls of a method with the attribute TcRpcEnable"
 	case errors.Is(err, adscodec.ErrUnsupportedType):
 		set(Unsupported, "unsupported_type")
 	case errors.Is(err, client.ErrLimit), errors.Is(err, adscodec.ErrTypeLimit), errors.Is(err, discovery.ErrLimit):

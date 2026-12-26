@@ -5,6 +5,7 @@
 - [info](#info), [state](#state), [control](#control)
 - [symbols](#symbols), [read](#read), [write](#write), [watch](#watch)
 - [sum read](#sum-read), [sum write](#sum-write)
+- [methods](#methods), [call](#call)
 - [discover](#discover)
 - [route list](#route-list), [route add](#route-add), [route remove](#route-remove), [route add-with-password](#route-add-with-password)
 - [serve](#serve)
@@ -187,6 +188,36 @@ The two looks cost up to 17 small requests. `sum write` looks twice more when it
 - `access` in the JSON output is `handle` or `address`: how the values were written, or were to be written when an error came after that was decided.
 - Nothing checks that a value written to `<group>:<offset>` fits the variable that is there.
 
+## methods
+
+`adsctl methods instance` lists the methods that the device describes for the type of a symbol, with inputs, return value, outputs and comment. It calls nothing. The column `CALLABLE` is `yes`, or `no` with the reason. **Experimental**, as [`call`](#call) is.
+
+- TwinCAT describes methods that have the attribute [`TcRpcEnable`](https://infosys.beckhoff.com/content/1033/tc3_plc_intro/7145472907.html) in the PLC program. Whether that includes those that a function block inherits was not tested.
+- `yes` means that adsctl can convert the inputs and the result. It does not mean that a call is safe for the machine.
+- Not callable are methods with pointers, references, interfaces, `VAR_IN_OUT`, or an array that is not inside a structure, and everything that the device does not describe completely.
+- When a function block has many methods with very large values, adsctl does not check them all. The rest is `no: not checked`, with a warning; `call` checks the one that it calls.
+- A long name or signature is complete, and moves the rest of its row. The table ends after about 4 MiB with the number of methods that are left; `--format=json` lists them all.
+
+## call
+
+`adsctl call instance#method input=value... --yes` calls a method once and prints its return value and outputs. **It runs code in the PLC and can move a machine.** Put the address in quotes where your shell takes `#` for a comment.
+
+**Experimental**: tested with the ADS server of Beckhoff's .NET packages and with devices made with go-ads, and not with a TwinCAT device.
+
+| Flag | Meaning |
+|---|---|
+| `--yes` | Do it. Without it nothing is sent |
+| `--allow-undetected-online-change` | Call also when the device has no counter of [online changes](#online-changes). Without it, nothing is called then: `no_online_change_detection`, exit code 8 |
+
+- **Every input needs a value**, in the form that [`write`](#write) takes: a structure is JSON, an enumeration a name or a number. Nothing has a default. Upper and lower case are the same in names. A missing, unknown or repeated input is an error, and nothing is called.
+- **A result is not an error.** When a method returns `FALSE` or an error number, the exit code is 0: look at the return value. The outcome `accepted` means that the device acknowledged the call, not that the machine did what the method is for.
+- **A call is never repeated.** After an error, `outcome` says what is known ([exitcodes.md](exitcodes.md#did-the-method-run)). Unless it is `not_sent`, look at the state of the machine before you call again.
+- A method that starts something should take an identifier from the caller, so that the PLC program can recognise a repetition.
+- adsctl compares the [revision of the PLC program](#online-changes) before it opens the method, right before the call, and after it. When it changed before, nothing is called. When it changed after, the result is not shown, because it may not go with the types: `result_unavailable`.
+- All values together have to fit 16 MiB as they are printed, the spaces of the JSON included. With more, none is shown: `result_unavailable`, and the outcome stays `accepted`.
+- **That is best effort, and a call is no transaction.** After an online change between the last look and the call, the device can run the method with wrong inputs. By default adsctl refuses a device that does not tell about online changes, where `write` only warns, because wrong inputs run code.
+- `--timeout` is also how long adsctl waits for the method to end. The method runs in the time left in a PLC cycle, so it should be short.
+
 ## discover
 
 `adsctl discover` searches the networks this machine is connected to for TwinCAT devices, with a broadcast on UDP port 48899. `adsctl discover 192.0.2.10` asks one device. The answer has the NetID that `--target` needs, the TwinCAT version, the version of the operating system and the name. A device answers without a route.
@@ -327,6 +358,25 @@ adsctl write Main.setpoint 21.5 --yes --require-online-change-detection      # e
 ```
 
 This narrows the time in which a change goes unnoticed. It does not close it.
+
+### Call a method and look at what it returned
+
+```sh
+adsctl methods Main.pump                       # Start  speed: REAL, id: UDINT  BOOL  state: E_State  yes
+adsctl call 'Main.pump#Start' speed=21.5 id=17 --yes
+```
+
+In a script, tell a call that failed from a method that said no:
+
+```sh
+if out=$(adsctl call 'Main.pump#Start' speed=21.5 id=17 --yes --format json); then
+  [ "$(echo "$out" | jq .result.return.value)" = true ] || echo "the pump refused to start"
+else
+  echo "$out" | jq -r '.error | "\(.outcome): \(.message)"'      # only not_sent is safe to repeat
+fi
+```
+
+`adsctl serve` has no methods to try this with.
 
 ### Is the PLC running?
 

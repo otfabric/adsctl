@@ -163,37 +163,40 @@ type value struct {
 func newValue(types *adscodec.Types, s adscodec.Symbol, b []byte) value {
 	v := value{Name: s.Name, Type: s.Type, Hex: hex.EncodeToString(b)}
 	d, err := types.Decode(s.Type, b)
-	bytesOnly := func() value {
+	if err != nil || !v.show(types, d, maxRendered) { // the bytes only: nothing describes the type, or it is too long
 		v.Value, v.text = nil, "0x"+v.Hex
-		return v
 	}
-	if err != nil { // nothing describes the type
-		return bytesOnly()
+	return v
+}
+
+// show fills in what to print for a decoded value of v.Type. It returns false
+// when there is nothing to print but the bytes, also because the JSON or the text
+// takes more than limit.
+func (v *value) show(types *adscodec.Types, d any, limit int) bool {
+	if _, ok := d.([]byte); ok {
+		return false
 	}
-	doc, ok := render(types, s.Type, d, false)
+	doc, ok := render(types, v.Type, d, false, limit)
 	if v.tooLong = !ok; v.tooLong {
-		return bytesOnly()
+		return false
 	}
 	v.Value = json.RawMessage(doc)
 	switch d := d.(type) {
 	case string:
 		v.text = strconv.Quote(d) // it cannot control the terminal
 	case float64:
-		v.text = formatFloat(d, len(b) == 4)
-	case []byte:
-		return bytesOnly()
+		size, _ := types.SizeOf(v.Type) // it was decoded, so it has one
+		v.text = formatFloat(d, size == 4)
 	case int64, uint64:
 		v.text = fmt.Sprint(d)
-		if name, ok := types.EnumName(s.Type, d); ok {
+		if name, ok := types.EnumName(v.Type, d); ok {
 			v.EnumName, v.text = name, output.Safe(name)
 		}
 	default:
-		if v.text, ok = render(types, s.Type, d, true); !ok {
-			v.tooLong = true
-			return bytesOnly()
-		}
+		v.text, ok = render(types, v.Type, d, true, limit)
+		v.tooLong = !ok
 	}
-	return v
+	return !v.tooLong
 }
 
 func (v value) line() string {

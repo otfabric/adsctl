@@ -57,3 +57,30 @@ func TestClassify(t *testing.T) {
 		}
 	}
 }
+
+// A method call that was sent is never refused: no answer tells that it did not
+// run.
+func TestCalled(t *testing.T) {
+	both := func(a, b error) error { return fmt.Errorf("x: %w: %w", a, b) }
+	for _, c := range []struct {
+		err           error
+		exit          int
+		code, outcome string
+		hint          bool
+	}{
+		{both(client.ErrNotSent, adscodec.ErrValue), 3, "invalid_value", NotSent, false},
+		{both(client.ErrNotSent, adscodec.ErrNoMethod), 6, "method_not_found", NotSent, true},
+		{both(client.ErrNotSent, client.ErrNoOnlineChangeDetection), 8, "no_online_change_detection", NotSent, true},
+		{both(client.ErrMethodResultUnavailable, client.ErrTimeout), 7, ResultUnavailable, Accepted, true},
+		{both(client.ErrMethodResultUnavailable, context.Canceled), 7, ResultUnavailable, Accepted, true},
+		{both(client.ErrMethodResultUnavailable, adscodec.CodeSymbolNotFound), 7, ResultUnavailable, Accepted, true},
+		{both(client.ErrOutcomeUnknown, client.ErrTimeout), 5, "timeout", Unknown, true},
+		{both(client.ErrOutcomeUnknown, context.Canceled), 130, "interrupted", Unknown, true},
+		{both(client.ErrOutcomeUnknown, adscodec.CodeServiceNotSupported), 6, "ads_error", Unknown, true},
+		{both(client.ErrOutcomeUnknown, adscodec.CodeAccessDenied), 6, "ads_error", Unknown, true},
+	} {
+		if e := Called(c.err); e.ExitCode() != c.exit || e.Code != c.code || e.Outcome != c.outcome || (e.Hint != "") != c.hint {
+			t.Errorf("%v: exit %d, %+v", c.err, e.ExitCode(), e)
+		}
+	}
+}

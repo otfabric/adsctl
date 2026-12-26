@@ -2,6 +2,31 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.7.0
+
+**Previous release:** v0.6.2
+
+There is nothing to migrate.
+
+### Added
+
+- **`adsctl methods` lists the methods of a function block instance**, with their inputs, return value and outputs, and whether adsctl can call them. It calls nothing.
+- **`adsctl call 'Main.pump#Start' speed=21.5 --yes` calls a method once** and prints its return value and outputs. It runs code in the PLC.
+  - An error says what is known: `not_sent`, `unknown`, or `accepted` when the device acknowledged the call and only the result cannot be shown. That last one has the new code `result_unavailable` and exit code 7. It is never `refused`: no ADS error proves that a method did not run.
+  - A call is never repeated.
+  - A device without a counter of online changes is refused. `--allow-undetected-online-change` calls all the same.
+  - A result of more than 16 MiB, all values together and as it is printed, is not shown. The outcome stays `accepted`.
+  - A return value such as `FALSE` is a result: the exit code is 0.
+
+Both are **experimental**. They were tested with the ADS server of Beckhoff's .NET packages, and not with a TwinCAT device.
+
+### Changed
+
+- The text of the outcome `accepted` in an error is now "the device accepted the request, so do not repeat it". The JSON output is the same.
+- A table, such as that of `symbols`, aligns a column up to 60 characters. A longer text is still complete, and moves only its own row. One long name of a device added as many spaces to every other row before.
+
+---
+
 ## v0.6.2
 
 **Previous release:** v0.6.1
