@@ -394,6 +394,7 @@ func TestPreliminaryReleaseOfRead(t *testing.T) {
 		"read, two":         {counting, 5, []string{"read", "Main.state", "Main.x"}},
 		"read, no counter":  {refusing, 1, []string{"read", "Main.state", "Main.x"}},
 		"watch":             {counting, 5, []string{"watch", "Main.state", "--count", "1"}},
+		"watch, reconnect":  {counting, 5, []string{"watch", "Main.state", "--count", "1", "--reconnect"}},
 		"watch, no counter": {refusing, 1, []string{"watch", "Main.state", "--count", "1"}},
 	} {
 		for _, code := range []uint32{r701, r702, r704, r711, 0} {
@@ -411,6 +412,12 @@ func TestPreliminaryReleaseOfRead(t *testing.T) {
 				t.Error(what)
 			}
 		}
+	}
+	// With --reconnect, the second one is before the subscription.
+	_, looked := refusing(t)
+	second := newTap(t, looked, from(2, swap(release, r711), release))
+	if exit, out, errOut := run(t, "watch", "Main.state", "--reconnect", "-H", second.address, "-t", "127.0.0.1.1.1"); exit != 6 || out != "" {
+		t.Errorf("watch --reconnect: exit %d, %s%s", exit, out, errOut)
 	}
 	// The last release of watch comes after the value was shown.
 	_, address := refusing(t)

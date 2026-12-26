@@ -8,7 +8,7 @@
 | 4 | `transport` | No connection, or it was lost (`ExitTransport`) |
 | 5 | `timeout` | No answer in time, or fewer samples than `--count` within `--duration` (`ExitTimeout`) |
 | 6 | `protocol` | The device answered with an error, or with something that is not valid ADS (`ExitProtocol`) |
-| 7 | `partial` | The output is incomplete (`ExitPartial`): `read` got some of the symbols, not all; an item of `sum read` or `sum write` failed; the device acknowledged a `call`, but its result cannot be shown; a part of the search of `discover` failed; or `watch --fail-on-overflow` lost a sample |
+| 7 | `partial` | The output is incomplete (`ExitPartial`): `read` got some of the symbols, not all; an item of `sum read` or `sum write` failed; the device acknowledged a `call`, but its result cannot be shown; a part of the search of `discover` failed; `watch --fail-on-overflow` lost a sample; or `watch --fail-on-gap` found that samples may be missing |
 | 8 | `unsupported` | The device does not have the service, or adsctl does not support the type or size (`ExitUnsupported`) |
 | 9 | `permission` | The device denied access (`ExitPermission`) |
 | 10 | `internal` | The output could not be written, or a bug (`ExitInternal`). For a change, look at its [outcome](#did-the-write-happen) |
@@ -27,7 +27,7 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `password_in_clear` | `usage` | `--insecure-send-password-in-clear` is missing |
 | `invalid_value` | `invalid_input` | |
 | `network` | `transport` | The connection could not be made |
-| `connection_lost` | `transport` | Often a missing route |
+| `connection_lost` | `transport` | Often a missing route. `watch --reconnect` goes on after it |
 | `timeout` | `timeout` | |
 | `symbol_not_found` | `protocol` | ADS error 0x710 |
 | `method_not_found` | `protocol` | The device does not list this method for the type of the instance. Nothing was called |
@@ -41,6 +41,8 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `limit` | `unsupported` | Larger or deeper than go-ads allows |
 | `result_unavailable` | `partial` | `call`: the device acknowledged the call, and its result cannot be shown. [Do not take it for a call that failed](#did-the-method-run) |
 | `overflow` | `partial` | `watch --fail-on-overflow` lost a sample |
+| `gap` | `partial` | `watch --fail-on-gap`: the connection was lost, or the device ended a subscription |
+| `invalidated` | `protocol` | The device ended a subscription, as after a download of the PLC program. It is the `reason` of a gap |
 | `access_denied` | `permission` | ADS error 0x723 |
 | `output` | `internal` | |
 | `internal` | `internal` | |

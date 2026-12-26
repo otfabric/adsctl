@@ -21,11 +21,11 @@ import (
 // again whether its program is still the same.
 const typesAge = time.Second
 
-// sampled is a sample with the symbol it belongs to.
+// sampled is a sample of one of the symbols, or a gap in its samples.
 type sampled struct {
-	index  int // of the name on the command line
-	symbol adscodec.Symbol
+	index int // of the name on the command line
 	client.Sample
+	gap *client.Gap
 }
 
 type sampleRecord struct {
@@ -34,24 +34,64 @@ type sampleRecord struct {
 	Lost uint64 `json:"lost,omitempty"`
 }
 
-// summary ends the output of watch: whether the samples are complete.
+// gapRecord says that samples of a symbol may be missing.
+type gapRecord struct {
+	Time   string      `json:"time"` // when adsctl noticed, by the clock of this machine
+	Name   string      `json:"name"`
+	Since  string      `json:"since,omitempty"` // the time of the last sample, by the device
+	Reason *errs.Error `json:"reason"`
+}
+
+// summary ends the output of watch: whether the samples are complete. It has the
+// sum over all connections.
 type summary struct {
 	Samples       uint64 `json:"samples"`
 	Lost          uint64 `json:"lost"`
 	Malformed     uint64 `json:"malformed"`
 	Compatibility uint64 `json:"compatibility"`
 
-	Subscriptions []subscription `json:"subscriptions"`
+	// Only when it can connect again.
+	Connections  uint64 `json:"connections,omitempty"`
+	Gaps         uint64 `json:"gaps,omitempty"`
+	Unverified   uint64 `json:"unverified,omitempty"`
+	Unattributed uint64 `json:"unattributed,omitempty"` // of Lost: nothing says of which symbol
+
+	Subscriptions []*subscription `json:"subscriptions"`
 }
 
 // subscription is what became of one of the symbols.
 type subscription struct {
-	Name    string      `json:"name"`
-	Samples uint64      `json:"samples"`
-	Lost    uint64      `json:"lost"`
-	Error   *errs.Error `json:"error,omitempty"`
+	Name        string      `json:"name"`
+	Samples     uint64      `json:"samples"`
+	Lost        uint64      `json:"lost"`
+	Gaps        uint64      `json:"gaps,omitempty"`
+	Unverified  uint64      `json:"unverified,omitempty"`
+	Interrupted bool        `json:"interrupted,omitempty"` // no sample came after the last gap
+	Error       *errs.Error `json:"error,omitempty"`
 
-	sub *client.Subscription
+	sub interface {
+		Unsubscribe(context.Context) error
+		Done() <-chan struct{}
+		Err() error
+	}
+	losses func() uint64
+	view   *view // of a session
+}
+
+// reconnecting are the flags of watch about the end of a connection.
+type reconnecting struct {
+	on, failOnGap bool
+	wait          client.Reconnect
+}
+
+func (r *reconnecting) check(cmd *cobra.Command) error {
+	switch waits := cmd.Flags().Changed("reconnect-min-wait") || cmd.Flags().Changed("reconnect-max-wait"); {
+	case waits && !r.on:
+		return errs.New(errs.Usage, "usage", "--reconnect-min-wait and --reconnect-max-wait need --reconnect")
+	case r.wait.MinWait <= 0 || r.wait.MaxWait < r.wait.MinWait:
+		return errs.New(errs.Usage, "usage", "--reconnect-min-wait must be positive, and --reconnect-max-wait not less")
+	}
+	return nil
 }
 
 func newWatchCmd(a *app) *cobra.Command {
@@ -59,6 +99,7 @@ func newWatchCmd(a *app) *cobra.Command {
 	var cycle, maxDelay, duration time.Duration
 	var cyclic, failOnOverflow bool
 	var count uint64
+	var again reconnecting
 	cmd := &cobra.Command{
 		Use:   "watch name...",
 		Short: "Print the values of symbols as they change",
@@ -74,12 +115,21 @@ Structures and arrays are printed as adsctl read does. When the symbol version o
 the device changes, the command ends with an error, at the first sample of a
 structure, an array or an enumeration that comes a second or more after the last
 check. An online change of the PLC program does not change that version: start the
-command again after one.`,
-		Example: "  adsctl watch Main.counter --cycle 50ms -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl watch Main.speed --count 10 --duration 1m --format json -H 192.0.2.10 -t 192.0.2.10.1.1",
+command again after one.
+
+A lost connection ends the command. With --reconnect it connects again, and prints
+a gap for each symbol before its next sample: samples may be missing there. A
+structure, an array or an enumeration comes back only when the device describes it
+as before. The first connection has to work. With --fail-on-gap the command ends at
+the first gap instead.`,
+		Example: "  adsctl watch Main.counter --cycle 50ms -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl watch Main.speed --count 10 --duration 1m --format json -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl watch Main.speed --reconnect --format json -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cycle <= 0 || maxDelay < 0 || duration < 0 {
 				return errs.New(errs.Usage, "usage", "--cycle must be positive, --max-delay and --duration must not be negative")
+			}
+			if err := again.check(cmd); err != nil {
+				return err
 			}
 			r := client.SubscribeRequest{Cycle: cycle, MaxDelay: maxDelay, Mode: adscodec.TransOnChange}
 			if cyclic {
@@ -89,41 +139,24 @@ command again after one.`,
 				r.Overflow = client.FailOnOverflow
 			}
 			a.stream = true
+			if again.on || again.failOnGap {
+				return a.connectAgain(cmd.Context(), &t, again.wait, func(ctx context.Context, s *session) error {
+					var total tally
+					followed := make(chan struct{})
+					following, stop := context.WithCancel(context.WithoutCancel(ctx))
+					defer stop()
+					go func() { defer close(followed); total.follow(following, s.s) }()
+					subs, watchErr := a.watch(ctx, s, args, r, again.failOnGap, count, duration)
+					sum := summary{Connections: s.s.Stats().Connections}
+					_ = s.s.Close()
+					stop()
+					<-followed
+					return a.finish(&t, sum, total.total, subs, watchErr)
+				})
+			}
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, c *client.Client, d *client.Device) error {
-				subs, watchErr := a.watch(ctx, c, d, args, r, count, duration)
-				if e, ok := errors.AsType[*errs.Error](watchErr); ok && e.Code == "output" {
-					return watchErr
-				}
-				stats := c.Stats()
-				s := summary{Lost: stats.SamplesLost, Malformed: stats.Malformed, Compatibility: stats.Compatibility, Subscriptions: subs}
-				for i, sub := range subs {
-					s.Samples += sub.Samples
-					subs[i].Lost = sub.sub.Lost()
-					if err := sub.sub.Err(); err != nil {
-						subs[i].Error = errs.Classify(err)
-						// A loss counts too when a limit or a signal ended the
-						// watch before the loss was seen.
-						if errors.Is(err, client.ErrOverflow) && limited(watchErr) {
-							watchErr = fmt.Errorf("symbol %q: %w", sub.Name, err)
-						}
-					}
-				}
-				if a.json {
-					if err := a.record("summary", "", s); err != nil {
-						return err
-					}
-				} else {
-					for _, sub := range subs {
-						if sub.Lost > 0 {
-							a.warn("%s: %d samples lost", output.Safe(sub.Name), sub.Lost)
-						}
-					}
-					_, _ = fmt.Fprintf(a.errOut, "%d samples, %d lost, %d malformed frames, %d accepted with --compat\n", s.Samples, s.Lost, s.Malformed, s.Compatibility)
-				}
-				if s.Malformed > 0 && len(t.compat) == 0 {
-					a.warn("malformed frames were dropped. The .NET server of Beckhoff needs --compat dotnet-notification-length")
-				}
-				return watchErr
+				subs, watchErr := a.watch(ctx, &connection{a: a, c: c, d: d, table: &typeTable{a: a, d: d}}, args, r, false, count, duration)
+				return a.finish(&t, summary{}, c.Stats(), subs, watchErr)
 			})
 		},
 	}
@@ -133,6 +166,10 @@ command again after one.`,
 	f.DurationVar(&maxDelay, "max-delay", 0, "How long the device may collect samples")
 	f.BoolVar(&cyclic, "cyclic", false, "Get a sample every cycle, not only when the value changed")
 	f.BoolVar(&failOnOverflow, "fail-on-overflow", false, "End with an error when a sample is lost, instead of dropping the oldest")
+	f.BoolVar(&again.on, "reconnect", false, "Connect again when the connection is lost, and print a gap for each symbol")
+	f.DurationVar(&again.wait.MinWait, "reconnect-min-wait", time.Second, "Wait before the first attempt to connect again; it doubles after each that fails")
+	f.DurationVar(&again.wait.MaxWait, "reconnect-max-wait", 30*time.Second, "Longest wait between two attempts")
+	f.BoolVar(&again.failOnGap, "fail-on-gap", false, "End with an error at the first gap, when samples may be missing")
 	f.Uint64Var(&count, "count", 0, "End after this many samples; 0 means no limit")
 	f.DurationVar(&duration, "duration", 0, "End after this time; 0 means no limit")
 	return cmd
@@ -146,48 +183,98 @@ func limited(err error) bool {
 	return err == nil || errors.Is(err, context.Canceled)
 }
 
+// finish prints the summary, and returns the error of the command.
+func (a *app) finish(t *target, s summary, stats client.Stats, subs []*subscription, watchErr error) error {
+	if e, ok := errors.AsType[*errs.Error](watchErr); ok && e.Code == "output" {
+		return watchErr
+	}
+	s.Lost, s.Malformed, s.Compatibility, s.Subscriptions = stats.SamplesLost, stats.Malformed, stats.Compatibility, subs
+	var known uint64
+	for _, sub := range subs {
+		if sub.Lost = sub.losses(); sub.view != nil {
+			sub.Unverified = sub.view.unverified
+			if len(subs) == 1 {
+				sub.Lost = s.Lost
+			}
+		}
+		s.Samples, s.Gaps, s.Unverified, known = s.Samples+sub.Samples, s.Gaps+sub.Gaps, s.Unverified+sub.Unverified, known+sub.Lost
+		if err := sub.sub.Err(); err != nil {
+			sub.Error = errs.Classify(err)
+			// A loss counts too when a limit or a signal ended the watch before the
+			// loss was seen.
+			if errors.Is(err, client.ErrOverflow) && limited(watchErr) {
+				watchErr = fmt.Errorf("symbol %q: %w", sub.Name, err)
+			}
+		}
+	}
+	if s.Connections > 0 && s.Lost > known {
+		s.Unattributed = s.Lost - known
+	}
+	if a.json {
+		if err := a.record("summary", "", s); err != nil {
+			return err
+		}
+	} else {
+		for _, sub := range subs {
+			if sub.Lost > 0 {
+				a.warn("%s: %d samples lost", output.Safe(sub.Name), sub.Lost)
+			}
+			if sub.Unverified > 0 {
+				a.warn("%s: %d samples not shown, because the connection or the program they came from had ended", output.Safe(sub.Name), sub.Unverified)
+			}
+			if sub.Interrupted {
+				a.warn("%s: no sample came after the last gap", output.Safe(sub.Name))
+			}
+		}
+		if s.Unattributed > 0 {
+			a.warn("%d samples lost right before a gap or the end: of which symbol is not known", s.Unattributed)
+		}
+		line := fmt.Sprintf("%d samples, %d lost, %d malformed frames, %d accepted with --compat", s.Samples, s.Lost, s.Malformed, s.Compatibility)
+		if s.Connections > 0 {
+			line += fmt.Sprintf(", %d connections, %d gaps", s.Connections, s.Gaps)
+		}
+		_, _ = fmt.Fprintln(a.errOut, line)
+	}
+	if s.Malformed > 0 && len(t.compat) == 0 {
+		a.warn("malformed frames were dropped. The .NET server of Beckhoff needs --compat dotnet-notification-length")
+	}
+	return watchErr
+}
+
 // watch prints samples until one of the ends that the flags, a signal or a
 // failure give. It returns the subscriptions it had, which have ended.
-func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, names []string, r client.SubscribeRequest, count uint64, duration time.Duration) (subs []subscription, err error) {
-	table := &typeTable{a: a, d: d}
+func (a *app) watch(ctx context.Context, src source, names []string, r client.SubscribeRequest, failOnGap bool, count uint64, duration time.Duration) (subs []*subscription, err error) {
 	samples, failed, ended := make(chan sampled), make(chan error), make(chan struct{})
-	// One time limit for all that has to be released at the device.
-	var release context.Context
-	cancel := func() {}
-	defer func() { cancel() }()
-	var handles []*client.Handle
 	defer func() {
 		close(ended) // first, so that no handler waits
-		release, cancel = context.WithTimeout(context.WithoutCancel(ctx), a.timeout)
+		// One time limit for all that has to be released at the device.
+		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.timeout)
+		defer cancel()
 		for _, s := range subs {
 			if err := s.sub.Unsubscribe(release); err != nil {
 				a.logger.Info("subscription not removed", "symbol", s.Name, "error", err)
 			}
 		}
-		for _, h := range handles {
-			_ = a.release(release, h) // its samples were shown
-		}
+		src.release(release)
 	}()
+	put := func(got sampled) {
+		select {
+		case samples <- got:
+		case <-ended:
+		}
+	}
 	for i, name := range names {
-		h, s, err := table.open(ctx, name)
+		s, err := src.subscribe(ctx, i, name, r, put)
+		if s != nil {
+			subs = append(subs, s)
+		}
 		if err != nil {
 			return subs, err
 		}
-		handles = append(handles, h)
-		sub, err := h.Subscribe(ctx, r, func(got client.Sample) {
-			select {
-			case samples <- sampled{i, s, got}:
-			case <-ended:
-			}
-		})
-		if err != nil {
-			return subs, fmt.Errorf("symbol %q: %w", name, err)
-		}
-		subs = append(subs, subscription{Name: s.Name, sub: sub})
 		go func() {
-			<-sub.Done()
+			<-s.sub.Done()
 			select {
-			case failed <- fmt.Errorf("symbol %q: %w", s.Name, sub.Err()):
+			case failed <- fmt.Errorf("symbol %q: %w", s.Name, s.sub.Err()):
 			case <-ended:
 			}
 		}()
@@ -198,19 +285,27 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 		defer timer.Stop()
 		over = timer.C
 	}
-	for n := uint64(0); count == 0 || n < count; n++ {
+	for n := uint64(0); count == 0 || n < count; {
 		select {
 		case got := <-samples:
-			if !elementary(got.symbol.Type) {
-				if err := table.check(ctx, typesAge); err != nil {
-					if ctx.Err() != nil {
-						n-- // it was not printed: the end is handled above
-						continue
-					}
+			v, ok, err := src.show(ctx, got)
+			if err != nil && ctx.Err() == nil {
+				return subs, err
+			}
+			s := subs[got.index]
+			if got.gap != nil {
+				s.Gaps, s.Interrupted = s.Gaps+1, true
+				if err := a.gap(s.Name, got.gap); err != nil {
 					return subs, err
 				}
+				if failOnGap {
+					return subs, errs.New(errs.Partial, "gap", "symbol %q: samples may be missing: %w", s.Name, got.gap.Reason)
+				}
 			}
-			rec := sampleRecord{got.Time.Format(time.RFC3339Nano), table.value(got.symbol, got.Data), got.Lost}
+			if !ok || err != nil {
+				continue // not printed. When ctx has ended, that is handled below
+			}
+			rec := sampleRecord{got.Time.Format(time.RFC3339Nano), v, got.Lost}
 			line := rec.Time + " " + rec.line()
 			if got.Lost > 0 {
 				line += fmt.Sprintf(" [%d lost]", got.Lost)
@@ -218,11 +313,12 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 			if err := a.record("sample", line, rec); err != nil {
 				return subs, err
 			}
-			subs[got.index].Samples++
+			s.Samples, s.Interrupted = s.Samples+1, false
+			n++
 		case err := <-failed: // an overflow, or the connection
 			return subs, err
-		case <-c.Disconnected():
-			return subs, c.Err()
+		case <-src.lost():
+			return subs, src.err()
 		case <-over:
 			if count > 0 {
 				return subs, errs.New(errs.Timeout, "timeout", "%d of %d samples in %v", n, count, duration)
@@ -236,4 +332,14 @@ func (a *app) watch(ctx context.Context, c *client.Client, d *client.Device, nam
 		}
 	}
 	return subs, nil
+}
+
+func (a *app) gap(name string, g *client.Gap) error {
+	rec := gapRecord{Time: time.Now().UTC().Format(time.RFC3339Nano), Name: name, Reason: errs.Classify(g.Reason)}
+	line := fmt.Sprintf("%s %s: gap, samples may be missing", rec.Time, output.Safe(name))
+	if !g.Since.IsZero() {
+		rec.Since = g.Since.Format(time.RFC3339Nano)
+		line += " since " + rec.Since
+	}
+	return a.record("gap", line+": "+output.Safe(rec.Reason.Message), rec)
 }

@@ -1,10 +1,10 @@
 # The simulator
 
-`adsctl serve` is an ADS device with virtual symbols, for development and tests. It runs no PLC program: a value changes only when a client writes it. It prints its connections and the changes clients make, until Ctrl-C or SIGTERM.
+`adsctl serve` is an ADS device with virtual symbols, or [several of them](#several-devices), for development and tests. It runs no PLC program: a value changes only when a client writes it. It prints its connections and the changes clients make, until Ctrl-C or SIGTERM.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--listen` | `127.0.0.1:48898` | TCP address. Port 0 takes a free one, which the first line names |
+| `--listen` | `127.0.0.1:48898` | TCP address. Port 0 takes a free one, which the first line names. It replaces `listen` in the file |
 | `--discovery` | off | UDP address at which it answers `adsctl discover`, such as `127.0.0.1:48899`. To be found by a broadcast, `:48899` |
 | `--address` | `127.0.0.1.1.1:851` | AMS address of the device |
 | `--name` | `adsctl` | Name of the device, at most 16 bytes |
@@ -57,7 +57,29 @@ adsctl serve --route 192.0.2.30.1.1=192.0.2.30 --listen 192.0.2.10:48898 --addre
 - `value` is JSON, or the text that `adsctl write` takes. `hex` is the bytes of a symbol of any type, also one that is not declared, and sets its size. A symbol has one of them, or none.
 - A type has `members` (a structure), `values` (an enumeration, of `INT` unless it has a `base`), or only a `base` (an alias). The order of the types has no meaning.
 - Each member is aligned to its size, up to 8 bytes, and a structure to its largest member, as TwinCAT 3 does by default. There is no way to declare another alignment, a union, a pointer or a function block.
+- `listen` is the TCP address, as `--listen`.
 - `--address` and `--name` replace what the file says; `--symbol` and `--route` add to it.
 - The file has at most 16 MiB.
+
+## Several devices
+
+A list of `devices` puts more than one behind the same TCP address, as the runtimes of one controller with ports 851 and 852:
+
+```json
+{
+  "listen": "127.0.0.1:48898",
+  "routes": [{"netId": "127.0.0.1.1.1", "ip": "127.0.0.1"}],
+  "devices": [
+    {"address": "192.0.2.10.1.1:851", "name": "PLC1", "symbols": [{"name": "Main.speed", "type": "REAL", "value": 21.5}]},
+    {"address": "192.0.2.10.1.1:852", "name": "PLC2", "symbols": [{"name": "Main.speed", "type": "REAL", "value": 42}]}
+  ]
+}
+```
+
+- Each device has the keys `address`, `name`, `version`, `types` and `symbols` of a single one. `address` is needed, and can be there once. At most 1000 devices.
+- `listen` and `routes` stay outside the list: they are for all devices. So are `--route`, `--allow-control` and `--compat`. The other keys of a device next to `devices`, and `--address`, `--name` and `--symbol`, are errors.
+- The devices share nothing else: a symbol, a type or the ADS state of one says nothing about another.
+- A request for a port without a device is refused with ADS error 0x6, and for an unknown NetID with 0x7. `serve` passes nothing on to other machines.
+- With `--discovery`, the NetID, name and version are those of the first device.
 
 The output with `--format json` is in [json-output.md](json-output.md#serve).

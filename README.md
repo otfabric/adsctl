@@ -17,6 +17,7 @@ adsctl symbols motor                           # the symbols with "motor" in the
 adsctl read Main.counter Main.speed            # values, by name
 adsctl read Main.motor                         # a structure, as {"on": true, "speed": 21.5, "state": "Running"}
 adsctl watch Main.counter                      # a line for every change
+adsctl watch Main.counter --reconnect          # also after a lost connection, with each gap
 adsctl write Main.setpoint 21.5 --yes          # change a variable
 adsctl sum write Main.a=1 Main.b=2.5 --yes     # several, with one request
 adsctl call 'Main.pump#Start' speed=21.5 --yes  # a method of a function block (experimental)
@@ -75,7 +76,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl symbols [text]` | Lists the symbols with type, size, address and flags | no |
 | `adsctl read [name...]` | Reads symbols by name, also structures, arrays and enumerations, or a value by index group and offset | no, but [vendor-specific index groups can have side effects](docs/commands.md#read) |
 | `adsctl write [name] value` | Writes a typed value, a structure or an array as JSON, or bytes, by name or by index group and offset | **yes** |
-| `adsctl watch name...` | Prints values as they change, and counts lost samples | no |
+| `adsctl watch name...` | Prints values as they change, counts lost samples, and goes on after a lost connection with `--reconnect` | no |
 | `adsctl sum read item...` | Reads several values with one request | as `read` |
 | `adsctl sum write item=value...` | Writes several values with one request, names by handle; an item can fail alone | **yes** |
 | `adsctl methods instance` | Lists the methods of a function block instance, and which of them can be called (experimental) | no |
@@ -85,7 +86,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl route add name netid address` | Adds a route to a device that already has one for you | **yes** |
 | `adsctl route remove name` | Removes a route | **yes** |
 | `adsctl route add-with-password device` | Adds the first route, with a password **in clear** | **yes** |
-| `adsctl serve` | Simulates a device | its own symbols |
+| `adsctl serve` | Simulates a device, or several behind one address | its own symbols |
 | `adsctl version` | Prints the version | |
 | `adsctl completion` | Generates a shell completion script | |
 

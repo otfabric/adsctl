@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/otfabric/go-ads/adscodec"
+	"github.com/otfabric/go-ads/ams"
 	"github.com/otfabric/go-ads/client"
 
 	"github.com/otfabric/adsctl/internal/errs"
@@ -47,14 +48,14 @@ func (t *target) flags(cmd *cobra.Command) {
 	}
 }
 
-// connect opens the connection and calls do with the device.
-func (a *app) connect(ctx context.Context, t *target, do func(context.Context, *client.Client, *client.Device) error) error {
+// options returns the address of the device and the options of a connection to it.
+func (t *target) options(a *app) (ams.Addr, []client.Option, error) {
 	if t.host == "" || t.target == "" {
-		return errs.New(errs.Usage, "usage", "--host and --target are needed: the TCP address of the AMS router and the AMS address of the device")
+		return ams.Addr{}, nil, errs.New(errs.Usage, "usage", "--host and --target are needed: the TCP address of the AMS router and the AMS address of the device")
 	}
 	addr, err := parseAddr("--target", t.target, plcPort)
 	if err != nil {
-		return err
+		return addr, nil, err
 	}
 	if t.system {
 		addr.Port = adscodec.PortSystemService
@@ -63,34 +64,31 @@ func (a *app) connect(ctx context.Context, t *target, do func(context.Context, *
 	if t.source != "" {
 		source, err := parseAddr("--source", t.source, sourcePort)
 		if err != nil {
-			return err
+			return addr, nil, err
 		}
 		opts = append(opts, client.WithLocalAddr(source))
 	}
 	for _, c := range t.compat {
 		if c != "dotnet-notification-length" {
-			return errs.New(errs.Usage, "usage", "--compat %q: want dotnet-notification-length", c)
+			return addr, nil, errs.New(errs.Usage, "usage", "--compat %q: want dotnet-notification-length", c)
 		}
 		opts = append(opts, client.WithCompatibility(client.DotNetNotificationLength))
 	}
-	dialing, cancel := context.WithTimeout(ctx, a.timeout)
-	defer cancel()
-	c, err := client.Dial(dialing, t.host, opts...)
-	if err != nil {
-		e := *errs.Classify(err)
-		if e.Kind == errs.Timeout || e.Kind == errs.Transport {
-			e.Hint = "no TCP connection to the AMS router: check --host, the network, and a firewall on port 48898"
-		}
-		return &e
+	return addr, opts, nil
+}
+
+// notConnected adds a hint to the error of a first connection.
+func notConnected(err error) error {
+	e := *errs.Classify(err)
+	if e.Kind == errs.Timeout || e.Kind == errs.Transport {
+		e.Hint = "no TCP connection to the AMS router: check --host, the network, and a firewall on port 48898"
 	}
-	defer func() {
-		_ = c.Close()
-		flushed, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_ = c.Wait(flushed) // for the last log records
-	}()
-	err = do(ctx, c, c.Device(addr))
-	if err != nil && c.Stats().Answers == 0 {
+	return &e
+}
+
+// notAnswered adds a hint to an error when the first connection had no answer.
+func notAnswered(err error, c *client.Client) error {
+	if err != nil && c != nil && c.Stats().Answers == 0 {
 		if e := errs.Classify(err); e.Kind == errs.Timeout || e.Kind == errs.Transport {
 			hinted := *e
 			hinted.Hint = fmt.Sprintf("connected, but there was no answer at all: does the device have a route to %s at the IP address of this machine? --source sets another AMS address", c.LocalAddr())
@@ -98,6 +96,49 @@ func (a *app) connect(ctx context.Context, t *target, do func(context.Context, *
 		}
 	}
 	return err
+}
+
+// connect opens the connection and calls do with the device.
+func (a *app) connect(ctx context.Context, t *target, do func(context.Context, *client.Client, *client.Device) error) error {
+	addr, opts, err := t.options(a)
+	if err != nil {
+		return err
+	}
+	dialing, cancel := context.WithTimeout(ctx, a.timeout)
+	defer cancel()
+	c, err := client.Dial(dialing, t.host, opts...)
+	if err != nil {
+		return notConnected(err)
+	}
+	defer func() {
+		_ = c.Close()
+		flushed, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = c.Wait(flushed) // for the last log records
+	}()
+	return notAnswered(do(ctx, c, c.Device(addr)), c)
+}
+
+// connectAgain is connect with a session, which connects again.
+func (a *app) connectAgain(ctx context.Context, t *target, wait client.Reconnect, do func(context.Context, *session) error) error {
+	addr, opts, err := t.options(a)
+	if err != nil {
+		return err
+	}
+	dialing, cancel := context.WithTimeout(ctx, a.timeout)
+	defer cancel()
+	s, err := client.DialSession(dialing, t.host, wait, opts...)
+	if err != nil {
+		return notConnected(err)
+	}
+	defer func() {
+		_ = s.Close()
+		flushed, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = s.Wait(flushed)
+	}()
+	first, _ := s.Client() // nil when it is lost already, which do finds out
+	return notAnswered(do(ctx, &session{a: a, s: s, addr: addr}), first)
 }
 
 func newInfoCmd(a *app) *cobra.Command {

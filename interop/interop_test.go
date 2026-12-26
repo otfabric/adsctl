@@ -5,10 +5,14 @@
 package interop
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	gonet "net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -203,6 +207,87 @@ func testClient(t *testing.T, net string) {
 			t.Errorf("%v: exit %d, want %d with %q:\n%s", c.args, code, c.code, c.want, out)
 		}
 	}
+	ready()
+	testReconnect(t, bin, conn[1], conn[2:])
+}
+
+// testReconnect cuts the connection of adsctl watch to Beckhoff's .NET server.
+func testReconnect(t *testing.T, bin, address string, conn []string) {
+	ln, err := new(gonet.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	conns := make(chan gonet.Conn, 100)
+	go func() {
+		for {
+			from, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			to, err := gonet.Dial("tcp", address)
+			if err != nil {
+				_ = from.Close()
+				continue
+			}
+			pass := func(to, from gonet.Conn) { _, _ = io.Copy(to, from); _ = to.Close(); _ = from.Close() }
+			go pass(from, to)
+			go pass(to, from)
+			conns <- from
+		}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, append(append([]string{}, conn...), "-H", ln.Addr().String(), "watch", "Main.array1", "Main.enum1", "--cyclic", "--cycle", "50ms",
+		"--compat", "dotnet-notification-length", "--reconnect", "--reconnect-min-wait", "200ms", "--format=json")...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Both have a sample, the connection ends, and both have a gap and a sample again.
+	seen, gaps, cuts, last := map[string]bool{}, 0, 0, ""
+	for s := bufio.NewScanner(stdout); s.Scan(); {
+		var doc struct {
+			Type   string
+			Record struct {
+				Name  string
+				Value json.RawMessage
+			}
+		}
+		if err := json.Unmarshal(s.Bytes(), &doc); err != nil {
+			t.Error(err)
+		}
+		last = s.Text()
+		switch doc.Type {
+		case "gap":
+			gaps++
+			delete(seen, doc.Record.Name)
+		case "sample":
+			if want := map[string]string{"Main.array1": "[5,4,3,2,-1]", "Main.enum1": "2"}[doc.Record.Name]; string(doc.Record.Value) != want {
+				t.Errorf("%s, want %s", last, want)
+			}
+			seen[doc.Record.Name] = true
+		}
+		if len(seen) < 2 || gaps < 2*cuts {
+			continue
+		}
+		clear(seen)
+		if cuts++; cuts == 4 {
+			_ = cmd.Process.Signal(os.Interrupt)
+			continue
+		}
+		for len(conns) > 0 {
+			_ = (<-conns).Close()
+		}
+	}
+	if err := cmd.Wait(); err != nil || cuts < 4 || !strings.Contains(last, `"type":"summary"`) || !strings.Contains(last, `"malformed":0`) {
+		t.Errorf("%v, %d cuts, %s, %s", err, cuts, last, &errOut)
+	}
 }
 
 // testServer runs every reference client against adsctl serve.
@@ -212,16 +297,19 @@ func testServer(t *testing.T, net string) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	const config = `{
+	// Two devices behind one address, with a symbol of the same name.
+	const config = `{"devices": [{"address": "192.0.2.10.1.1:851",
 		"types": [
 			{"name": "E_State", "values": {"Idle": 0, "Running": 1}},
 			{"name": "ST_Motor", "members": [{"name": "on", "type": "BOOL"}, {"name": "speed", "type": "REAL"}, {"name": "state", "type": "E_State"}]}],
-		"symbols": [{"name": "Main.motor", "type": "ST_Motor", "writable": true, "value": {"on": true, "speed": 1.5, "state": "Running"}}]}`
+		"symbols": [{"name": "Main.motor", "type": "ST_Motor", "writable": true, "value": {"on": true, "speed": 1.5, "state": "Running"}},
+			{"name": "Main.x", "type": "DINT", "writable": true, "value": 7}, {"name": "Main.ro", "type": "INT", "value": 5}]},
+		{"address": "192.0.2.10.1.1:852", "name": "Second", "symbols": [{"name": "Main.x", "type": "DINT", "writable": true, "value": 9}]}]}`
 	if err := os.WriteFile(filepath.Join(dir, "device.json"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{"--network", net, "--ip", subnet + "20", "-v", dir + ":/srv:ro", "--entrypoint", "/srv/adsctl", "--no-healthcheck", image("adslib"),
-		"serve", "--listen", ":48898", "--address", "192.0.2.10.1.1:851", "--discovery", ":48899", "--compat", "dotnet-add-notification", "--config", "/srv/device.json", "--symbol", "Main.x:DINT:rw=7", "--symbol", "Main.ro:INT=5"}
+		"serve", "--listen", ":48898", "--discovery", ":48899", "--compat", "dotnet-add-notification", "--config", "/srv/device.json"}
 	clients := adapters
 	for i := range clients {
 		args = append(args, "--route", fmt.Sprintf("192.0.2.%d.1.1=%s%d", 40+i, subnet, 40+i))
@@ -244,14 +332,15 @@ func testServer(t *testing.T, net string) {
 	}
 	const x, ro = "16416:12", "16416:16" // the places of the symbols
 	for i, adapter := range clients {
-		run := func(op string, flags ...string) (bool, string) {
+		to := func(port, op string, flags ...string) (bool, string) {
 			cmd := exec.Command("docker", append([]string{"run", "--rm", "--network", net, "--ip", fmt.Sprintf("%s%d", subnet, 40+i), image(adapter), "client", op,
-				"--host", subnet + "20", "--target-netid", "192.0.2.10.1.1", "--target-port", "851", "--local-netid", fmt.Sprintf("192.0.2.%d.1.1", 40+i)}, flags...)...)
+				"--host", subnet + "20", "--target-netid", "192.0.2.10.1.1", "--target-port", port, "--local-netid", fmt.Sprintf("192.0.2.%d.1.1", 40+i)}, flags...)...)
 			out, _ := cmd.Output()
 			var a struct{ OK bool }
 			_ = json.Unmarshal(out, &a)
 			return a.OK, string(out)
 		}
+		run := func(op string, flags ...string) (bool, string) { return to("851", op, flags...) }
 		data := fmt.Sprintf("%02x020304", i+1)
 		for _, c := range []struct {
 			ok   bool
@@ -280,6 +369,13 @@ func testServer(t *testing.T, net string) {
 			if ok, out := run(c.args[0], c.args[1:]...); ok != c.ok || !strings.Contains(out, c.want) {
 				t.Errorf("%s %v: %s", adapter, c.args, out)
 			}
+		}
+		// The other device keeps its value, and there is no third one.
+		if ok, out := to("852", "read", "--symbol", "Main.x", "--length", "4"); !ok || !strings.Contains(out, "09000000") {
+			t.Errorf("%s: the second device: %s", adapter, out)
+		}
+		if ok, out := to("853", "read", "--symbol", "Main.x", "--length", "4"); ok || strings.Contains(out, "09000000") {
+			t.Errorf("%s: a device that is not there: %s", adapter, out)
 		}
 	}
 	docker(t, "stop", id)

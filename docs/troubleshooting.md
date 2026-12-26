@@ -36,12 +36,16 @@ With `no_handles`, `sum write` found that the device has no handles for symbols.
 
 ## The connection breaks when another tool runs
 
-An AMS router keeps one connection for an IP address. Two adsctl commands at the same time, or adsctl next to a TwinCAT installation on the same machine, take the connection from each other. Use one at a time, or another machine.
+An AMS router keeps one connection for an IP address. Two adsctl commands at the same time, or adsctl next to a TwinCAT installation on the same machine, take the connection from each other. Use one at a time, or another machine. With `adsctl watch --reconnect` they do so again and again.
 
 ## watch prints nothing
 
 - The value does not change: `--cyclic` gives a sample every cycle.
 - The line at the end counts malformed frames: the .NET server of Beckhoff needs `--compat dotnet-notification-length`.
+
+## watch prints gaps
+
+Samples may be missing there: the connection was lost, or the device ended the subscription. The reason is on the line. When it happens over and over, look for [another tool](#the-connection-breaks-when-another-tool-runs) on this machine. `stale_types` after a gap means that the device describes the type in another way than before, or not completely: start the command again.
 
 ## watch loses samples
 

@@ -204,6 +204,8 @@ func Classify(err error) *Error {
 		set(Interrupted, "interrupted")
 	case errors.Is(err, client.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
 		set(Timeout, "timeout")
+	case errors.Is(err, client.ErrInvalidated):
+		set(Protocol, "invalidated")
 	case errors.Is(err, client.ErrConnectionLost), errors.Is(err, client.ErrClosed):
 		set(Transport, "connection_lost")
 	case errors.Is(err, client.ErrOverflow):

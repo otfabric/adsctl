@@ -29,6 +29,7 @@ import (
 type typeTable struct {
 	a       *app
 	d       *client.Device
+	c       *client.Client // of d, when a session makes another one
 	types   *client.Types
 	codec   *adscodec.Types // the same table; nil when there is none
 	failed  bool
