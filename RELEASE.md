@@ -4,7 +4,7 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.10.1
 
-**Status:** draft
+**Date:** 2026-12-26
 **Previous release:** v0.10.0
 
 On go-ads v0.12.0. Commands, exit codes and JSON keys stay as they are. Not verified with a TwinCAT device.
