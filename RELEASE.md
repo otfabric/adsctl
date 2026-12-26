@@ -4,7 +4,6 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.6.2
 
-**Status:** draft
 **Previous release:** v0.6.1
 
 On go-ads v0.8.0. There is nothing to migrate.
