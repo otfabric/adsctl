@@ -2,6 +2,23 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.9.0
+
+**Date:** 2026-12-26
+**Previous release:** v0.8.0
+
+On go-ads v0.10.0. Dates and times are shown and written as in a PLC program. Not tested with a TwinCAT device.
+
+### Breaking
+
+- **Dates and times are text, no numbers**, in what is printed and in `value` of the JSON output: `T#1h30m`, `TOD#15:36:55`, `D#2026-12-31`, `DT#2026-12-31-15:36:55`, and the long types with `LTIME#`, `LTOD#`, `LDATE#` and `LDT#`. This holds for every command, also inside structures and arrays. Migrate a script that expects the number: `hex` still has the bytes. A value that does not fit is still the number the device keeps, such as a `DATE` that is not at midnight.
+
+### Added
+
+- `write`, `sum write`, `call` and `serve` take these texts, with or without the prefix, next to the number they took before.
+
+---
+
 ## v0.8.0
 
 **Date:** 2026-12-26

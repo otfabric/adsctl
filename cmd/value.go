@@ -10,6 +10,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/ams"
@@ -104,7 +105,7 @@ func textValue(types *adscodec.Types, typ, s string) (any, error) {
 		return nil, errs.New(errs.Unsupported, "unsupported_type", "%w: give the bytes with --hex", err)
 	}
 	if _, ok := types.Composed(adscodec.DataType{Type: typ}); ok {
-		return parseJSON(s)
+		return jsonText(types, typ, s)
 	}
 	if size > maxZero {
 		return nil, errs.New(errs.Unsupported, "limit", "%s has %d bytes", typ, size)
@@ -115,11 +116,14 @@ func textValue(types *adscodec.Types, typ, s string) (any, error) {
 	}
 	switch zero.(type) {
 	case map[string]any: // a structure without members
-		return parseJSON(s)
+		return jsonText(types, typ, s)
 	case []byte: // Encode refuses it
 		return nil, nil
 	case string:
 		return s, nil
+	case time.Duration, time.Time:
+		name, t, _ := timeTypeOf(types, typ)
+		return parseTime(name, t, s)
 	case bool:
 		switch strings.ToLower(s) {
 		case "true", "1", "on":
@@ -135,17 +139,31 @@ func textValue(types *adscodec.Types, typ, s string) (any, error) {
 		}
 		return f, nil
 	}
-	if digits, ok := strings.CutPrefix(s, "-"); ok {
-		n, err := strconv.ParseInt("-"+digits, 10, 64)
+	if !elementary(typ) && s != "" && s[0] != '-' && (s[0] < '0' || s[0] > '9') {
+		return s, nil // a name, when it is an enumeration
+	}
+	return integer(s, typ)
+}
+
+// integer takes what parseUint does, and negative numbers.
+func integer(s, typ string) (any, error) {
+	if strings.HasPrefix(s, "-") {
+		n, err := strconv.ParseInt(s, 10, 64)
 		if err != nil {
 			return nil, errs.Invalid("value %q: want an integer for %s", s, typ)
 		}
 		return n, nil
 	}
-	if !elementary(typ) && s != "" && (s[0] < '0' || s[0] > '9') {
-		return s, nil // a name, when it is an enumeration
-	}
 	return parseUint("value", s, 64)
+}
+
+// jsonText reads the JSON of a structure or an array.
+func jsonText(types *adscodec.Types, typ, s string) (any, error) {
+	v, err := parseJSON(s)
+	if err != nil {
+		return nil, err
+	}
+	return timesIn(types, adscodec.DataType{Type: typ}, v)
 }
 
 // value is what a symbol holds: decoded when the type is known, and always the
@@ -184,6 +202,8 @@ func (v *value) show(types *adscodec.Types, d any, limit int) bool {
 	switch d := d.(type) {
 	case string:
 		v.text = strconv.Quote(d) // it cannot control the terminal
+	case time.Duration, time.Time:
+		v.text = timeText(types, v.Type, d)
 	case float64:
 		size, _ := types.SizeOf(v.Type) // it was decoded, so it has one
 		v.text = formatFloat(d, size == 4)

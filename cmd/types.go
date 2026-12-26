@@ -283,6 +283,8 @@ func (r *renderer) value(item adscodec.DataType, v any) {
 			return
 		}
 		r.add(text)
+	case time.Duration, time.Time:
+		r.string(timeText(r.types, item.Type, v))
 	case bool:
 		r.add(strconv.FormatBool(v))
 	case int64:

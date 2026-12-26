@@ -58,9 +58,10 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 
 - Elementary types (`BOOL`, the integers, `REAL`, `LREAL`), `STRING` and `WSTRING` are decoded. A `STRING` is Latin-1, or UTF-8 when its declaration has the attribute `TcEncoding` with that value. When the device does not say clearly which, text that is not ASCII is shown as bytes in hex. A string is shown in quotes, with control characters escaped.
 - A structure or an array is printed as JSON on one line, with its members in the order of the device: `{"on": true, "speed": 21.5, "state": "Running"}`. You can change that text and give it to [`write`](#write).
+- A date or a time is printed as the literal of a PLC program: `T#1h30m`, `TOD#15:36:55`, `D#2026-12-31`, `DT#2026-12-31-15:36:55`, and the same with `LTIME#`, `LTOD#`, `LDATE#` and `LDT#`. ADS sends no time zone: it is what the clock of the device shows. What does not fit is printed as the number the device keeps, such as a `DATE` that is not at midnight ([LIMITATIONS.md](../LIMITATIONS.md)).
 - An enumeration is printed as the name of its value, or as the number when it has no name. An alias or a subrange is printed as what it stands for, and a pointer as its address.
 - A part has a name of its own: `Main.motor.speed`, `Main.list[3]`.
-- Of a type that the device does not describe you get the bytes in hex. A `TIME` or a date that it does describe is the number the device keeps.
+- Of a type that the device does not describe you get the bytes in hex.
 - A value that takes more than 16 MiB as JSON is shown as bytes in hex, with a warning. That takes long member names in a large array.
 - For the first symbol that is not elementary, and for a `STRING` in a structure, adsctl reads the type table of the device: a few more requests, and on a large PLC program megabytes. Without a usable table, a warning says so and you get bytes. When the symbol version of the device changes meanwhile, the command ends with an error and prints no values. An online change does not change that version ([LIMITATIONS.md](../LIMITATIONS.md)).
 - When the device refuses some of the symbols, the others are still printed and the exit code is 7. When it refuses all, the exit code is that of the first.
@@ -84,6 +85,11 @@ A read by index group and offset is not always without effect: a device can defi
 | Integers | Decimal or `0x`; it has to fit the type |
 | `REAL`, `LREAL` | Decimal, such as `21.5` or `1e-3`. `REAL` takes the nearest value it has |
 | `STRING(n)` | The text itself, at most n bytes: Latin-1 (ISO 8859-1), which has no euro sign, or UTF-8 when the declaration has the attribute `TcEncoding` with that value. Text that is not ASCII is refused when the device does not say clearly which |
+| `TIME`, `LTIME` | `T#1h30m` or `1h30m`: whole numbers of `d`, `h`, `m`, `s`, `ms`, and for `LTIME` `us` and `ns`, in this order. Only the first can be more than fits in the unit above it: `90m`, not `1h90m` |
+| `TOD`, `LTOD` | `TOD#15:36:55.5` or `15:36:55.5`; without the prefix also `15:36` |
+| `DATE`, `LDATE` | `D#2026-12-31` or `2026-12-31` |
+| `DT`, `LDT` | `DT#2026-12-31-15:36:55` or `2026-12-31-15:36:55`; without the prefix also with a space or a `T` before the time, and without seconds. No time zone: it is what the clock of the device shows |
+| Any date or time | The number the device keeps, such as milliseconds for `TIME` |
 | Subrange, such as `INT (1..5)` | A number within the bounds |
 | `WSTRING(n)` | The text itself, at most n UTF-16 code units |
 | Enumeration | The name of a value, or a number |

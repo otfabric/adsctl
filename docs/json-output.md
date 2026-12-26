@@ -52,6 +52,8 @@ A command that ends by itself writes one document:
 
 `LINT` and `ULINT` go beyond the 53 bits that JavaScript and jq keep exactly: use `hex` where that matters. `NaN`, `+Inf` and `-Inf` are strings, because JSON has no number for them.
 
+A date or a time in `value` is a string, the literal of a PLC program such as `T#1h30m` or `DT#2026-12-31-15:36:55`, without a time zone. One that does not fit is the number the device keeps.
+
 In `value`, an enumeration is always its number, also inside a structure, so that it has one type. A part that the device does not describe is a string of hex digits with `0x`. `adsctl write` takes `value` as it is, apart from such parts and `NaN` and the infinities.
 
 ## Streams
