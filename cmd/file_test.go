@@ -292,8 +292,8 @@ func TestFileRead(t *testing.T) {
 			t.Errorf("%+v", e)
 		}
 	}
-	// The content arrives, and the file cannot have the name.
-	if e := d.json(errs.ExitInternal, "", "file", "read", "a", filepath.Join(dir, strings.Repeat("x", 300))).Error; e.Code != "output" {
+	// The file cannot have the name.
+	if e := d.json(errs.ExitInvalidInput, "", "file", "read", "a", filepath.Join(dir, strings.Repeat("x", 300))).Error; e.Code != "local_file" {
 		t.Errorf("%+v", e)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
@@ -443,6 +443,82 @@ func TestSystem(t *testing.T) {
 	for _, name := range []string{"state", "description"} {
 		if code, _, errOut := run(t, append([]string{"system", name}, systemDevice(t)...)...); code != errs.ExitProtocol || !strings.Contains(errOut, "port 10000") {
 			t.Error(name, code, errOut)
+		}
+	}
+}
+
+// Another program puts something else in the place of the local file while the
+// content arrives.
+func TestFileReadDestinationChanges(t *testing.T) {
+	dir := t.TempDir()
+	local, victim := filepath.Join(dir, "local"), filepath.Join(dir, "victim")
+	for name, swap := range map[string]func() error{
+		"a link":      func() error { return os.Symlink(victim, local) },
+		"a directory": func() error { return os.Mkdir(local, 0o700) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := errors.Join(os.RemoveAll(local), os.WriteFile(local, []byte("old"), 0o600), os.WriteFile(victim, []byte("victim"), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			reads := 0
+			d := fileDevice{t: t, conn: systemDevice(t, func(s *server.Server) error {
+				return errors.Join(
+					s.HandleChange(adscodec.GroupFileOpen, func(context.Context, server.Request) ([]byte, error) { return adscodec.AppendHandle(nil, 1), nil }),
+					s.HandleChange(adscodec.GroupFileClose, func(context.Context, server.Request) ([]byte, error) { return nil, nil }),
+					s.HandleChange(adscodec.GroupFileRead, func(context.Context, server.Request) ([]byte, error) {
+						if reads++; reads > 1 {
+							return nil, nil
+						}
+						return []byte("new"), errors.Join(os.Remove(local), swap())
+					}))
+			})}
+			e := d.json(errs.ExitInvalidInput, "", "file", "read", "a", local, "--overwrite", "--allow-growing").Error
+			if e.Code != "local_file" {
+				t.Errorf("%+v", e)
+			}
+			if info, err := os.Lstat(local); err != nil || info.Mode().IsRegular() {
+				t.Error("it was replaced:", info, err)
+			}
+			if got := content("victim", dir); got != "victim" {
+				t.Error(got)
+			}
+			if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+				t.Error("something is left:", entries)
+			}
+		})
+	}
+}
+
+// The upload worked, and nobody could read that. The error has the whole
+// report: an append must not be repeated.
+func TestFileReportWithoutOutput(t *testing.T) {
+	d := newFileDevice(t, allFiles)
+	d.put("log", "1")
+	sum := sha256.Sum256([]byte("23"))
+	want := errs.FileReport{Sent: 2, Acknowledged: 2, Verified: 2, Verification: "sha256", SHA256: hex.EncodeToString(sum[:]), Target: "changed"}
+	for _, c := range []struct{ op, name, content string }{{"write", "new", "23"}, {"append", "log", "123"}} {
+		for _, format := range []string{"json", "text"} {
+			d.put("log", "1")
+			_ = os.Remove(filepath.Join(d.dir, "new"))
+			var errOut bytes.Buffer
+			args := append([]string{"file", c.op, c.name, "-", "--yes", "--format", format}, d.conn...)
+			if code := runWith(t.Context(), args, strings.NewReader("23"), nil, failingWriter{}, &errOut); code != errs.ExitInternal {
+				t.Errorf("%s: exit %d", c.op, code)
+			}
+			d.has(c.name, c.content)
+			if format == "text" {
+				for _, part := range []string{"outcome: accepted", "file: target changed, 2 bytes sent, 2 acknowledged, 2 verified (sha256), SHA-256 " + want.SHA256} {
+					if !strings.Contains(errOut.String(), part) {
+						t.Errorf("%s: %q is missing in %q", c.op, part, errOut.String())
+					}
+				}
+				continue
+			}
+			var r fileResult
+			decode(t, errOut.String(), &r)
+			if e := r.Error; e.Outcome != "accepted" || e.Code != "output" || e.File == nil || *e.File != want {
+				t.Errorf("%s: %+v %+v", c.op, e, e.File)
+			}
 		}
 	}
 }

@@ -208,19 +208,33 @@ type download struct {
 }
 
 func newDownload(name string, overwrite bool) (*download, error) {
-	if info, err := os.Lstat(name); err == nil {
-		switch {
-		case !info.Mode().IsRegular():
-			return nil, errs.New(errs.InvalidInput, "local_file", "%s is a directory, a link or a device: give the name of a file", name)
-		case !overwrite:
-			return nil, localExists(name)
-		}
+	exists, err := onlyFile(name)
+	switch {
+	case err != nil:
+		return nil, err
+	case exists && !overwrite:
+		return nil, localExists(name)
 	}
 	f, err := os.CreateTemp(filepath.Dir(name), ".adsctl-*")
 	if err != nil {
 		return nil, localError(err)
 	}
 	return &download{f, name, overwrite}, nil
+}
+
+// onlyFile reports whether a file has the name, and an error for anything else
+// that has it.
+func onlyFile(name string) (bool, error) {
+	info, err := os.Lstat(name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, localError(err)
+	case !info.Mode().IsRegular():
+		return true, errs.New(errs.InvalidInput, "local_file", "%s is a directory, a link or a device: give the name of a file", name)
+	}
+	return true, nil
 }
 
 func localExists(name string) error {
@@ -230,12 +244,17 @@ func localExists(name string) error {
 func localError(err error) error { return errs.New(errs.InvalidInput, "local_file", "%w", err) }
 
 // finish gives the file its name. Without overwrite that is a link, because it
-// fails when another program has made the file since, and a rename does not.
+// fails when another program has made the file since, and a rename does not. With
+// it, adsctl looks once more what has the name. Another program can still change
+// that between the look and the rename.
 func (d *download) finish() error {
 	if err := errors.Join(d.file.Sync(), d.file.Close()); err != nil {
 		return written(err)
 	}
 	if d.overwrite {
+		if _, err := onlyFile(d.name); err != nil {
+			return err
+		}
 		return written(os.Rename(d.file.Name(), d.name))
 	}
 	err := os.Link(d.file.Name(), d.name)
@@ -298,7 +317,11 @@ func (a *app) uploaded(command, verb, path string, r client.FileReport) error {
 		how = "read back and compared"
 	}
 	report := errs.NewFileReport(r)
-	return a.accepted(command, fmt.Sprintf("%s %d bytes to %s, %s\nSHA-256 of what was sent: %s", verb, r.Sent, output.Safe(path), how, report.SHA256), changedFile{path, "", report, errs.Accepted})
+	err := a.accepted(command, fmt.Sprintf("%s %d bytes to %s, %s\nSHA-256 of what was sent: %s", verb, r.Sent, output.Safe(path), how, report.SHA256), changedFile{path, "", report, errs.Accepted})
+	if err != nil {
+		return errs.WithFile(err, report)
+	}
+	return nil
 }
 
 const verifyUsage = "Compare the size only, and not the content: does not notice wrong bytes"

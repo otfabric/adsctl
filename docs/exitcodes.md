@@ -92,6 +92,6 @@ A change of a file takes several requests. An error of `file write`, `file appen
 | `changed` | The file was changed, by this command or at the same time, and not as it should be | `unknown` |
 | `unknown` | A request that can change it was sent, and its effect is not known. An ADS error does not prove that nothing happened | `unknown` |
 
-The text of the error has the target too. `temporary` is the path of a file on the device that may be left. `acknowledged` counts bytes for which the device sent no error, which does not say that they are in the file: TwinCAT is documented to report a success on a full disk.
+Without `--format json`, the line `file:` on stderr has the same. When the output fails after a successful `file write` or `file append`, the outcome is `accepted` and the error has the whole report: do not repeat the command. `temporary` is the path of a file on the device that may be left. `acknowledged` counts bytes for which the device sent no error, which does not say that they are in the file: TwinCAT is documented to report a success on a full disk.
 
 adsctl never repeats a request by itself.

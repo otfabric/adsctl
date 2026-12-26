@@ -330,6 +330,7 @@ For every `file` command:
 - adsctl compares size and time on the device before and after, and fails with `file_changed` when they differ. This is no snapshot: a change that leaves both as they were is not noticed.
 - `--format json` needs a local file.
 - Without `--overwrite`, the local file system needs hard links: that is how adsctl makes sure to replace nothing.
+- With `--overwrite`, adsctl replaces a regular file only, and not a link, a directory or a device. It looks before the transfer and again right before it gives the file its name. A program that changes the local name between that look and the rename is not noticed: a link that it puts there is replaced itself, and what it points to stays as it is. Use a directory that others cannot write to.
 
 ## file write
 

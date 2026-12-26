@@ -85,6 +85,13 @@ func TestCalled(t *testing.T) {
 	}
 }
 
+func TestFileReportString(t *testing.T) {
+	r := FileReport{Sent: 3, Acknowledged: 2, Verification: "none", Target: "unknown", Temporary: "t"}
+	if got := r.String(); got != "target unknown, 3 bytes sent, 2 acknowledged, 0 verified (none), temporary file t" {
+		t.Error(got)
+	}
+}
+
 // What an error says about a file comes from the report and not from the code.
 func TestFile(t *testing.T) {
 	if File(nil) != nil {

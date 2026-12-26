@@ -4,7 +4,7 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.11.0
 
-**Status:** draft
+**Date:** 2026-12-27
 **Previous release:** v0.10.1
 
 On go-ads v0.13.0. Files of a device, and what the TwinCAT system says about itself. The commands that existed stay as they are. Tested against the reference implementations of ads-interop v0.7.0; not verified with a TwinCAT device.

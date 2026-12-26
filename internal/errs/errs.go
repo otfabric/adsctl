@@ -198,6 +198,25 @@ func NewFileReport(r client.FileReport) *FileReport {
 	return f
 }
 
+// WithFile returns err, classified, with the report.
+func WithFile(err error, f *FileReport) *Error {
+	e := *Classify(err)
+	e.File = f
+	return &e
+}
+
+// String returns the report on one line. The path in it is not escaped.
+func (f *FileReport) String() string {
+	s := fmt.Sprintf("target %s, %d bytes sent, %d acknowledged, %d verified (%s)", f.Target, f.Sent, f.Acknowledged, f.Verified, f.Verification)
+	if f.SHA256 != "" {
+		s += ", SHA-256 " + f.SHA256
+	}
+	if f.Temporary != "" {
+		s += ", temporary file " + f.Temporary
+	}
+	return s
+}
+
 // fileCodes are the return codes that mean something else for files than for
 // variables.
 var fileCodes = map[adscodec.ReturnCode]struct {

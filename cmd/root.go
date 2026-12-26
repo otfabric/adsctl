@@ -223,6 +223,9 @@ func runWith(ctx context.Context, args []string, stdin io.Reader, t terminal, st
 	if e.Outcome != "" {
 		_, _ = fmt.Fprintf(stderr, "outcome: %s\n", outcomes[e.Outcome])
 	}
+	if e.File != nil {
+		_, _ = fmt.Fprintln(stderr, "file:", output.Safe(e.File.String()))
+	}
 	if e.Hint != "" {
 		_, _ = fmt.Fprintln(stderr, "hint:", e.Hint)
 	}

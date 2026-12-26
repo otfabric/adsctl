@@ -49,7 +49,7 @@ A command that ends by itself writes one document:
 
 ### Files
 
-The report of an upload is in `result`, and for an error in `file`:
+The report of an upload is in `result`, and for an error in `file`, also when the upload worked and only the output failed:
 
 | Key | |
 |---|---|
