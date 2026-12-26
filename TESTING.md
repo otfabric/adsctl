@@ -14,7 +14,7 @@ The tests of `cmd` run whole commands in the process, against `adsctl serve` on 
 
 ## Interoperability
 
-`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.4.0, pinned by digest in `interop/interop_test.go`. The pull request gate runs it on amd64 and arm64.
+`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.6.0, pinned by digest in `interop/interop_test.go`. `ADS_INTEROP_<ADAPTER>_IMAGE` names another image. The pull request gate runs it on amd64 and arm64.
 
 | Implementation | adsctl as client | `adsctl serve` |
 |---|---|---|

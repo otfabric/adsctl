@@ -20,13 +20,27 @@ import (
 
 const subnet = "10.215.0."
 
-// The images of ads-interop v0.4.0, from the manifest.json of its release.
+// The adapters of ads-interop.
+var adapters = []string{"beckhoff-dotnet", "adslib", "ads-rs", "ads-client", "ads-async", "plc4x", "pyads"}
+
+// The images of ads-interop v0.6.0, from the manifest.json of its release.
 var images = map[string]string{
-	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:6b8b25ffb129f680fdfb12606314846bedec813f66c90fe08f4a7723d48fd1d7",
-	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:1cfd76cfd9964dd9b14f667a8c8ca9ad7d6f96a743c1dc84e2b39299eed36c5b",
-	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:f72faec621a8a725ebd1643708a2f9d6cf9044edcdadead6cebb3df8279c4aaa",
-	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:e2ff107db36872682dcb40277c69b383260945542cf3b561228964f03d9ac16a",
-	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:4c62d66409c10be6a9baab89562c8a0773d1720daab66d15b7bb3aac820ec7d3",
+	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:fdf07282ad681211a68c65a42120828a1d686f7a8cb5795e55fdbd60fa34291e",
+	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:b5ad9fd016988e158ecee1bf356258061b7ee42774989b4ebc57a900d21eedbd",
+	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:2a0de7645344e1284321d56ff5a824b6e52fe1175fa34da7273c068ad90d6068",
+	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:bc2c887e6dc931729fff66f5d161fb608695980a7f4d2d1bdbcc550da349e175",
+	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:f4b4452133705069466b46ce37d75f4a6cef181ca685352cc3edf81990a9ec8e",
+	"plc4x":           "ghcr.io/otfabric/ads-interop-plc4x@sha256:b7d7fbaa2ae45f94ce68eb3cbf9d08300c8ed4084f60ad491b2591c1b7776580",
+	"pyads":           "ghcr.io/otfabric/ads-interop-pyads@sha256:4128bebd23a9e52e50ec862af2c8ea2befdea498e46fc1d381ea32af1b2533cc",
+}
+
+// image returns the image of an adapter: the pinned one, unless
+// ADS_INTEROP_<ADAPTER>_IMAGE names another.
+func image(adapter string) string {
+	if v := os.Getenv("ADS_INTEROP_" + strings.ToUpper(strings.ReplaceAll(adapter, "-", "_")) + "_IMAGE"); v != "" {
+		return v
+	}
+	return images[adapter]
 }
 
 func docker(t *testing.T, args ...string) string {
@@ -45,7 +59,8 @@ func docker(t *testing.T, args ...string) string {
 // otherwise.
 func require(t *testing.T) {
 	t.Helper()
-	for _, image := range images {
+	for _, adapter := range adapters {
+		image := image(adapter)
 		if exec.Command("docker", "image", "inspect", image).Run() == nil {
 			continue
 		}
@@ -99,6 +114,8 @@ func TestInterop(t *testing.T) {
 	t.Run("ads-async", func(t *testing.T) { t.Parallel(); testAsync(t, net) })
 	t.Run("ads-rs", func(t *testing.T) { t.Parallel(); testRust(t, net) })
 	t.Run("methods", func(t *testing.T) { t.Parallel(); testMethods(t, net) })
+	t.Run("types", func(t *testing.T) { t.Parallel(); testTypes(t, net) })
+	t.Run("pyads", func(t *testing.T) { t.Parallel(); testPyads(t, net) })
 }
 
 // testClient runs the commands of adsctl against the server of Beckhoff's
@@ -109,11 +126,11 @@ func testClient(t *testing.T, net string) {
 		ADSPort    int
 		DeviceName string
 	}
-	if err := json.Unmarshal([]byte(docker(t, "run", "--rm", images["beckhoff-dotnet"], "print-fixture")), &f); err != nil {
+	if err := json.Unmarshal([]byte(docker(t, "run", "--rm", image("beckhoff-dotnet"), "print-fixture")), &f); err != nil {
 		t.Fatal(err)
 	}
 	const source = "192.0.2.30.1.1"
-	id := container(t, "--network", net, "--ip", subnet+"10", "-p", "127.0.0.1::48898", images["beckhoff-dotnet"], "server", "--route", source+"="+subnet+"1")
+	id := container(t, "--network", net, "--ip", subnet+"10", "-p", "127.0.0.1::48898", image("beckhoff-dotnet"), "server", "--route", source+"="+subnet+"1")
 	bin := build(t, "adsctl")
 	conn := []string{"-H", docker(t, "port", id, "48898/tcp"), "-t", fmt.Sprintf("%s:%d", f.NetID, f.ADSPort), "--source", source, "--timeout", "2s"}
 	run := func(args ...string) (int, string) {
@@ -190,7 +207,7 @@ func testClient(t *testing.T, net string) {
 
 // testServer runs every reference client against adsctl serve.
 func testServer(t *testing.T, net string) {
-	bin := build(t, "adsctl", "GOOS=linux", "GOARCH="+docker(t, "image", "inspect", "-f", "{{.Architecture}}", images["adslib"]))
+	bin := build(t, "adsctl", "GOOS=linux", "GOARCH="+docker(t, "image", "inspect", "-f", "{{.Architecture}}", image("adslib")))
 	dir := filepath.Dir(bin)
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -203,9 +220,9 @@ func testServer(t *testing.T, net string) {
 	if err := os.WriteFile(filepath.Join(dir, "device.json"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"--network", net, "--ip", subnet + "20", "-v", dir + ":/srv:ro", "--entrypoint", "/srv/adsctl", "--no-healthcheck", images["adslib"],
+	args := []string{"--network", net, "--ip", subnet + "20", "-v", dir + ":/srv:ro", "--entrypoint", "/srv/adsctl", "--no-healthcheck", image("adslib"),
 		"serve", "--listen", ":48898", "--address", "192.0.2.10.1.1:851", "--discovery", ":48899", "--compat", "dotnet-add-notification", "--config", "/srv/device.json", "--symbol", "Main.x:DINT:rw=7", "--symbol", "Main.ro:INT=5"}
-	clients := []string{"beckhoff-dotnet", "adslib", "ads-rs", "ads-client", "ads-async"}
+	clients := adapters
 	for i := range clients {
 		args = append(args, "--route", fmt.Sprintf("192.0.2.%d.1.1=%s%d", 40+i, subnet, 40+i))
 	}
@@ -222,12 +239,13 @@ func testServer(t *testing.T, net string) {
 		"adslib":          {"sum-read", "sum-write"},
 		"ads-rs":          {"sum-read"},
 		"ads-client":      {"identify"},
-		"ads-async":       {"state", "read", "write", "notify", "sum-read", "sum-write"},
+		"ads-async":       {"state", "sum-read", "sum-write"},  // its sum commands have one error for all items
+		"plc4x":           {"notify", "sum-read", "sum-write"}, // the same; to subscribe it wants the counter of online changes and notifications of 0xF008
 	}
 	const x, ro = "16416:12", "16416:16" // the places of the symbols
 	for i, adapter := range clients {
 		run := func(op string, flags ...string) (bool, string) {
-			cmd := exec.Command("docker", append([]string{"run", "--rm", "--network", net, "--ip", fmt.Sprintf("%s%d", subnet, 40+i), images[adapter], "client", op,
+			cmd := exec.Command("docker", append([]string{"run", "--rm", "--network", net, "--ip", fmt.Sprintf("%s%d", subnet, 40+i), image(adapter), "client", op,
 				"--host", subnet + "20", "--target-netid", "192.0.2.10.1.1", "--target-port", "851", "--local-netid", fmt.Sprintf("192.0.2.%d.1.1", 40+i)}, flags...)...)
 			out, _ := cmd.Output()
 			var a struct{ OK bool }
@@ -253,9 +271,10 @@ func testServer(t *testing.T, net string) {
 			{true, `[{"adsError":0},{"adsError":1796}]`, []string{"sum-write", "--items", x + ":" + data + "," + ro + ":0100"}},
 		} {
 			if slices.Contains(without[adapter], c.args[0]) {
+				t.Logf("%s %s: not tested: its library does not offer that, or in another form", adapter, c.args[0])
 				continue
 			}
-			if c.args[0] == "identify" && adapter == "adslib" { // it reads only the NetID
+			if c.args[0] == "identify" && (adapter == "adslib" || adapter == "pyads") { // AdsLib reads only the NetID
 				c.want = `"netId":"192.0.2.10.1.1"`
 			}
 			if ok, out := run(c.args[0], c.args[1:]...); ok != c.ok || !strings.Contains(out, c.want) {
@@ -274,7 +293,7 @@ func testServer(t *testing.T, net string) {
 func peer(t *testing.T, net, adapter string, n int, flags ...string) (string, func(stdin string, args ...string) (int, string)) {
 	t.Helper()
 	const source = "192.0.2.31.1.1"
-	id := container(t, append([]string{"--network", net, "--ip", fmt.Sprintf("%s%d", subnet, n), "-p", "127.0.0.1::48898", "-p", "127.0.0.1::48899/udp", images[adapter], "server", "--route", source + "=" + subnet + "1"}, flags...)...)
+	id := container(t, append([]string{"--network", net, "--ip", fmt.Sprintf("%s%d", subnet, n), "-p", "127.0.0.1::48898", "-p", "127.0.0.1::48899/udp", image(adapter), "server", "--route", source + "=" + subnet + "1"}, flags...)...)
 	for deadline := time.Now().Add(30 * time.Second); docker(t, "inspect", "-f", "{{.State.Health.Status}}", id) != "healthy"; time.Sleep(200 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the server of %s is not healthy", adapter)
@@ -288,6 +307,22 @@ func peer(t *testing.T, net, adapter string, n int, flags ...string) (string, fu
 		out, _ := cmd.CombinedOutput()
 		return cmd.ProcessState.ExitCode(), string(out)
 	}
+}
+
+// answers waits until the .NET server answers: its router has one connection for
+// an address, and has to notice the end of the last one. Only state is repeated.
+func answers(t *testing.T, run func(string, ...string) (int, string), target string) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		code, out := run("", "state", target, "--timeout=2s")
+		if code == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the server does not answer: %s", out)
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
 }
 
 type step struct {
@@ -361,18 +396,76 @@ func testMethods(t *testing.T, net string) {
 		{8, "outcome: not_sent", "", []string{"call", "Main.block#Nothing", "--yes", target}},
 		{2, "outcome: not_sent", "", []string{"call", "Main.block#Nothing", allow, target}},
 	} {
-		// The router has one connection for an address, and has to notice the
-		// end of the last one. Only state is repeated.
-		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-			code, out := run("", "state", target, "--timeout=2s")
-			if code == 0 {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("the server does not answer: %s", out)
-			}
-		}
-		time.Sleep(200 * time.Millisecond)
+		answers(t, run, target)
+		s.check(t, run)
+	}
+}
+
+// testTypes writes the limits of every type to the .NET server and reads them
+// back with other commands, and changes the state of the device.
+func testTypes(t *testing.T, net string) {
+	_, run := peer(t, net, "beckhoff-dotnet", 14, "--fixture", "types")
+	const target = "--target=192.0.2.10.1.1:25000"
+	args, want := []string{"read", target}, ""
+	for _, c := range [][3]string{
+		{"bool", "true", "BOOL"},
+		{"byte", "255", "BYTE"},
+		{"word", "65535", "WORD"},
+		{"dword", "4294967295", "DWORD"},
+		{"lword", "18446744073709551615", "LWORD"},
+		{"sint", "127", "SINT"},
+		{"usint", "255", "USINT"},
+		{"int", "32767", "INT"},
+		{"uint", "65535", "UINT"},
+		{"dint", "2147483647", "DINT"},
+		{"udint", "4294967295", "UDINT"},
+		{"lint", "9223372036854775807", "LINT"},
+		{"ulint", "18446744073709551615", "ULINT"},
+		{"real", "3.4028235e+38", "REAL"},
+		{"lreal", "1.7976931348623157e+308", "LREAL"},
+		{"string", "\"ABCDEFGHI\u00e9\"", "STRING(10)"},
+		{"wstring", "\"ABCDEFGH\u20ac\u00e9\"", "WSTRING(10)"},
+		{"time", "4294967295", "TIME"},
+		{"date", "4294944000", "DATE"},
+		{"tod", "86399999", "TIME_OF_DAY"},
+		{"dt", "4294967295", "DATE_AND_TIME"},
+		{"ltime", "18446744073709551615", "LTIME"},
+		{"enum", "High", "E_Small"},
+		{"negative", "[32767, -32768, 1]", "ARRAY [-1..1] OF INT"},
+		{"grid", "[[6, 5, 4], [3, 2, -1]]", "ARRAY [0..1][0..2] OF INT"},
+		{"outer", `{"flag": false, "inner": {"small": 255, "large": -9223372036854775808}, "list": [-1, 0, 32767, -32768]}`, "ST_Outer"},
+	} {
+		name := "Types." + c[0]
+		answers(t, run, target)
+		step{0, "wrote " + name, "", []string{"write", target, "--yes", name, strings.Trim(c[1], `"`)}}.check(t, run)
+		args, want = append(args, name), want+fmt.Sprintf("%s = %s (%s)\n", name, c[1], c[2])
+	}
+	for _, s := range []step{
+		{0, want, "", args},
+		{3, "outcome: not_sent", "", []string{"write", target, "--yes", "Types.sint", "128"}},
+		{3, "outcome: not_sent", "", []string{"write", target, "--yes", "Types.string", "ABCDEFGHIJK"}},
+		{0, "Types.sint = 127 (SINT)", "", []string{"read", target, "Types.sint"}},
+		{2, "", "", []string{"control", "stop", target}},
+		{0, "Run", "", []string{"state", target}},
+		{0, "accepted the request for Stop", "", []string{"control", "stop", "--yes", target}},
+		{0, "Stop", "", []string{"state", target}},
+	} {
+		answers(t, run, target)
+		s.check(t, run)
+	}
+}
+
+// testPyads has sum commands answered by the server of pyads. Its symbols have a
+// blank where the null of a string belongs, so they are used by address.
+func testPyads(t *testing.T, net string) {
+	_, run := peer(t, net, "pyads", 15)
+	const target = "--target=192.0.2.10.1.1:25000"
+	for _, s := range []step{
+		{0, "2 accepted, 0 refused, 0 unknown", "", []string{"sum", "write", target, "0x4020:3:INT=7", "0x4020:7:DINT=-5", "--yes"}},
+		{0, "0x4020:0x7 = -5 (DINT)\n0x4020:0x3 = 7 (INT)\n", "", []string{"sum", "read", target, "0x4020:7:DINT", "0x4020:3:INT"}},
+		{0, "= -5 (DINT)", "", []string{"read", target, "-g", "0x4020", "-o", "7", "--type", "DINT"}},
+		{6, "malformed", "", []string{"read", target, "Main.int1"}},
+	} {
 		s.check(t, run)
 	}
 }
