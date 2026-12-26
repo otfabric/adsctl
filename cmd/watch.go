@@ -188,9 +188,6 @@ func (a *app) finish(t *target, s summary, stats client.Stats, subs []*subscript
 	for _, sub := range subs {
 		if sub.Lost = sub.losses(); sub.view != nil {
 			sub.Unverified = sub.view.unverified
-			if len(subs) == 1 {
-				sub.Lost = s.Lost
-			}
 		}
 		s.Samples, s.Gaps, s.Unverified, known = s.Samples+sub.Samples, s.Gaps+sub.Gaps, s.Unverified+sub.Unverified, known+sub.Lost
 		err := sub.sub.Err()
@@ -230,7 +227,7 @@ func (a *app) finish(t *target, s summary, stats client.Stats, subs []*subscript
 			}
 		}
 		if s.Unattributed > 0 {
-			a.warn("%d samples lost right before a gap or the end: of which symbol is not known", s.Unattributed)
+			a.warn("%d samples lost: of which symbol is not known", s.Unattributed)
 		}
 		line := fmt.Sprintf("%d samples, %d lost, %d malformed frames, %d accepted with --compat", s.Samples, s.Lost, s.Malformed, s.Compatibility)
 		if s.Connections > 0 {

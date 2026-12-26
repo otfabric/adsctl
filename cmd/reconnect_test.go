@@ -405,7 +405,7 @@ func TestWatchReconnectLost(t *testing.T) {
 			for _, s := range end.Subscriptions {
 				known += s.Lost
 			}
-			if code != errs.ExitOK || end.Connections < 2 || end.Lost < uint64(60*len(symbols)) || known != end.Lost || len(symbols) == 1 && end.Unattributed != 0 {
+			if code != errs.ExitOK || end.Connections < 2 || end.Lost < uint64(60*len(symbols)) || known != end.Lost || end.Unattributed != 0 {
 				t.Errorf("exit %d, %+v, %s", code, end, errOut)
 			}
 		})
@@ -503,7 +503,7 @@ func TestWatchFinish(t *testing.T) {
 	if err := a.finish(&target{}, summary{Connections: 2}, stats, subs(), false, nil); err != nil {
 		t.Error(err)
 	}
-	for _, want := range []string{"a: 2 samples lost\n", "a: 3 samples not shown", "a: no sample came after the last gap", "7 samples lost right before a gap or the end",
+	for _, want := range []string{"a: 2 samples lost\n", "a: 3 samples not shown", "a: no sample came after the last gap", "7 samples lost: of which symbol is not known",
 		"5 samples, 9 lost, 1 malformed frames, 0 accepted with --compat, 2 connections, 1 gaps\n", "--compat dotnet-notification-length"} {
 		if !strings.Contains(errOut.String(), want) {
 			t.Errorf("no %q in %s", want, &errOut)

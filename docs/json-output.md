@@ -93,7 +93,7 @@ With `--reconnect` or `--fail-on-gap`, all of these are sums over every connecti
 | `connections` | Connections made, the first included |
 | `gaps` | Gaps of all symbols |
 | `unverified` | Samples that were received and not shown, because the connection or the program they came from had ended |
-| `unattributed` | Those of `lost` that were right before a gap or the end, when there are several symbols: of which one is not known. `lost` of the subscriptions and `unattributed` add up to `lost` |
+| `unattributed` | Those of `lost` that belong to none of the `subscriptions`, for example because the end came while adsctl subscribed again. Usually there are none. `lost` of the subscriptions and `unattributed` add up to `lost` |
 | In `subscriptions` | `gaps`, `unverified`, and `interrupted`: no sample came after the last gap |
 
 ### serve
