@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -232,7 +233,7 @@ func TestCall(t *testing.T) {
 		{6, "symbol not found", 0, []string{"call", "Main.nope#Start", "--yes"}},
 		{8, "unsupported type: \"POINTER TO INT\"", 0, []string{"call", "Main.pump#Address", "p=1", "--yes"}},
 		{7, "outcome: accepted: the device accepted the request, so do not repeat it", 0, []string{"call", "Main.pump#Huge", "--yes"}},
-		{7, "list cannot be shown: as JSON it takes more than 16 MiB", 0, []string{"call", "Main.pump#HugeOut", "--yes"}},
+		{7, "the result cannot be shown: all its values together take more than 16 MiB", 0, []string{"call", "Main.pump#HugeOut", "--yes"}},
 	} {
 		calls.Store(0)
 		code, out, errOut := run(t, append(to(address), c.args...)...)
@@ -449,8 +450,9 @@ func TestMethodsOf(t *testing.T) {
 	if err != nil || len(list) != 2 {
 		t.Fatal(list, err)
 	}
+	describe := newDescriber(types, list)
 	for _, m := range list {
-		if m := newMethod(types, "FB", m); m.Callable || !strings.Contains(m.Reason, "two methods") {
+		if m := describe.method(m); m.Callable || !strings.Contains(m.Reason, "two methods") {
 			t.Errorf("%+v", m)
 		}
 	}
@@ -460,6 +462,150 @@ func TestMethodsOf(t *testing.T) {
 	for _, typ := range []string{"T_Loop", "FB_Unknown", ""} {
 		if list, err := methodsOf(types, typ); err != nil || len(list) != 0 {
 			t.Error(typ, list, err)
+		}
+	}
+}
+
+// One long text of a device, or many methods, must not make the list many times
+// as long as what the device sent, and the checks end.
+func TestMethodsBounded(t *testing.T) {
+	const n = 600
+	long := strings.Repeat("M", 30000)
+	list := []adscodec.Method{{Name: long, Comment: "first"}}
+	for i := range n {
+		list = append(list, adscodec.Method{Name: fmt.Sprintf("Do%d", i), ReturnType: "BOOL", ReturnSize: 1, ReturnDataType: 33})
+	}
+	s, address := counting(t)
+	if err := errors.Join(
+		s.AddTypes(adscodec.DataType{Name: "FB_Many", DataType: 65, Size: 2, Flags: adscodec.TypeFlagMethods, Methods: list, Members: []adscodec.DataType{{Name: "n", Type: "INT", DataType: 2, Size: 2}}}),
+		s.AddSymbol(server.Symbol{Name: "Main.many", Type: "FB_Many", Data: []byte{0, 0}})); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(t, append(to(address), "methods", "Main.many")...)
+	if code != 0 || errOut != "" || len(out) > len(long)+n*200 || !strings.Contains(out, long+"  -  ") || strings.Count(out, "  yes") != n+1 {
+		t.Errorf("exit %d, %d bytes, %s", code, len(out), errOut)
+	}
+	code, out, errOut = run(t, append(to(address), "methods", "Main.many", "--format=json")...)
+	if code != 0 || errOut != "" || strings.Count(out, `"callable": true`) != n+1 {
+		t.Errorf("exit %d, %d bytes, %s", code, len(out), errOut)
+	}
+
+	types, err := adscodec.NewTypes(nil, adscodec.TypeLimits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := methodTable(newDescriber(types, list[1:]), list[1:], 10000)
+	if shown := strings.Count(text, "\nDo"); len(text) > 10000 || shown < 10 || !strings.HasSuffix(text, fmt.Sprintf("\n%d more methods are not shown: --format=json lists them all", n-shown)) {
+		t.Errorf("%d methods, %d bytes: %s", shown, len(text), text)
+	}
+}
+
+// The methods name the same large value again and again. That is not converted
+// for each of them.
+func TestMethodsLargeValues(t *testing.T) {
+	t.Parallel()
+	const elements = 400_000
+	member := func(name, typ string, id, size, offset uint32) adscodec.DataType {
+		return adscodec.DataType{Name: name, Type: typ, DataType: id, Size: size, Offset: offset}
+	}
+	property := member("p", "ST_Large", 65, 2*elements, adscodec.OffsetNone)
+	property.Flags = adscodec.TypeFlagProperty
+	inline := member("a", "INT", 2, 2*elements, 0)
+	inline.Dimensions = []adscodec.Dimension{{Length: elements / 2}, {Length: 2}}
+	list := []adscodec.Method{
+		{Name: "Pointer", ReturnType: "POINTER TO " + strings.Repeat("\u00e4", 1000), ReturnSize: 8},
+		{Name: "TooLarge", ReturnType: "ST_TooLarge", ReturnSize: 24 * elements, ReturnDataType: 65},
+	}
+	for i := range 100 {
+		list = append(list, adscodec.Method{Name: fmt.Sprintf("Do%d", i), ReturnType: "ST_Large", ReturnSize: 2 * elements, ReturnDataType: 65})
+	}
+	s, address := counting(t)
+	if err := errors.Join(
+		s.AddTypes(
+			adscodec.DataType{Name: "ST_Large", DataType: 65, Size: 2 * elements, Members: []adscodec.DataType{inline}},
+			adscodec.DataType{Name: "A_Large", Type: "ST_Large", DataType: 65, Size: 24 * elements, Dimensions: []adscodec.Dimension{{Length: 12}}},
+			adscodec.DataType{Name: "ST_TooLarge", DataType: 65, Size: 24 * elements, Members: []adscodec.DataType{member("a", "A_Large", 65, 24*elements, 0)}},
+			adscodec.DataType{Name: "FB_Large", DataType: 65, Size: 2, Flags: adscodec.TypeFlagMethods, Methods: list, Members: []adscodec.DataType{member("n", "INT", 2, 2, 0)}}),
+		s.AddSymbol(server.Symbol{Name: "Main.large", Type: "FB_Large", Data: []byte{0, 0}})); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(t, append(to(address), "methods", "Main.large", "--format=json")...)
+	var doc struct{ Result struct{ Methods []method } }
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || code != 0 || len(doc.Result.Methods) != len(list) {
+		t.Fatalf("%v, exit %d, %s%s", err, code, out, errOut)
+	}
+	all := doc.Result.Methods
+	if r := all[0].Reason; all[0].Callable || len([]rune(r)) != maxReason+3 || !strings.HasSuffix(r, "...") {
+		t.Errorf("%q", r)
+	}
+	if r := all[1].Reason; all[1].Callable || !strings.Contains(r, "more than 1000000 parts") {
+		t.Errorf("%q", r)
+	}
+	callable, unchecked := 0, 0
+	for _, m := range all[2:] {
+		if m.Callable {
+			callable++
+		} else if strings.HasPrefix(m.Reason, "not checked: ") {
+			unchecked++
+		}
+	}
+	if callable < 10 || callable > 20 || callable+unchecked != 100 || !strings.Contains(errOut, fmt.Sprintf("whether it can call %d of the methods", unchecked)) {
+		t.Errorf("%d callable, %d not checked, %s", callable, unchecked, errOut)
+	}
+	// Without the property, which has no bytes: a type counts once, as a member.
+	types, err := adscodec.NewTypes([]adscodec.DataType{{Name: "ST", DataType: 65, Size: 2 * elements, Members: []adscodec.DataType{inline, property}}}, adscodec.TypeLimits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := newDescriber(types, nil).count(adscodec.DataType{Type: "ST"}); n != elements+3 {
+		t.Errorf("%d parts", n)
+	}
+}
+
+// Each output fits, but not all of them, and not when the JSON is indented.
+func TestCallResultTogether(t *testing.T) {
+	const elements = 30000
+	s, address := counting(t)
+	block(t, s)
+	name := strings.Repeat("m", 200)
+	value := map[string]any{"l": slices.Repeat([]any{map[string]any{name: 0}}, elements)}
+	flat := map[string]any{"l": slices.Repeat([]any{-10000}, 950_000)}
+	out := func(name, typ string, size uint32) adscodec.Parameter {
+		return adscodec.Parameter{Name: name, Type: typ, DataType: 65, Size: size, Flags: adscodec.ParameterFlagOut}
+	}
+	large, wide := uint32(2*elements), uint32(1_900_000)
+	var calls atomic.Int32
+	handle := func(r server.Result) func(context.Context, server.Call) (server.Result, error) {
+		return func(context.Context, server.Call) (server.Result, error) { calls.Add(1); return r, nil }
+	}
+	if err := errors.Join(s.AddTypes(
+		adscodec.DataType{Name: "A_Part", Type: "ST_Long", DataType: 65, Size: large, Dimensions: []adscodec.Dimension{{Length: elements}}},
+		adscodec.DataType{Name: "ST_Part", DataType: 65, Size: large, Members: []adscodec.DataType{{Name: "l", Type: "A_Part", DataType: 65, Size: large}}},
+		adscodec.DataType{Name: "A_Wide", Type: "INT", DataType: 2, Size: wide, Dimensions: []adscodec.Dimension{{Length: wide / 2}}},
+		adscodec.DataType{Name: "ST_Wide", DataType: 65, Size: wide, Members: []adscodec.DataType{{Name: "l", Type: "A_Wide", DataType: 2, Size: wide}}},
+		adscodec.DataType{Name: "FB_Long", DataType: 65, Size: 2, Flags: adscodec.TypeFlagMethods, Members: []adscodec.DataType{{Name: "n", Type: "INT", DataType: 2, Size: 2}}, Methods: []adscodec.Method{
+			{Name: "Two", Parameters: []adscodec.Parameter{out("a", "ST_Part", large), out("b", "ST_Part", large)}},
+			{Name: "Three", ReturnType: "ST_Part", ReturnSize: large, ReturnDataType: 65, Parameters: []adscodec.Parameter{out("a", "ST_Part", large), out("b", "ST_Part", large)}},
+			{Name: "Wide", ReturnType: "ST_Wide", ReturnSize: wide, ReturnDataType: 65},
+		}}),
+		s.AddSymbol(server.Symbol{Name: "Main.long", Type: "FB_Long", Data: []byte{0, 0}}),
+		s.HandleMethod("Main.long", "Two", handle(server.Result{Outputs: map[string]any{"a": value, "b": value}})),
+		s.HandleMethod("Main.long", "Three", handle(server.Result{Return: value, Outputs: map[string]any{"a": value, "b": value}})),
+		s.HandleMethod("Main.long", "Wide", handle(server.Result{Return: flat}))); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		code         int
+		name, format string
+	}{
+		{0, "Two", "text"}, {0, "Two", "json"},
+		{errs.ExitPartial, "Three", "text"}, {errs.ExitPartial, "Three", "json"},
+		{0, "Wide", "text"}, {errs.ExitPartial, "Wide", "json"},
+	} {
+		calls.Store(0)
+		code, out, errOut := run(t, append(to(address), "call", "Main.long#"+c.name, "--yes", "--format="+c.format)...)
+		if code != c.code || calls.Load() != 1 || len(out) > maxRendered || code != 0 && (len(out) > 1000 || !strings.Contains(out+errOut, "result_unavailable") && c.format == "json" || !strings.Contains(out+errOut, "accepted") || !strings.Contains(out+errOut, "all its values together take more than 16 MiB")) {
+			t.Errorf("%s, %s: exit %d, %d calls, %d bytes, %.300s", c.name, c.format, code, calls.Load(), len(out), errOut)
 		}
 	}
 }

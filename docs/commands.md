@@ -195,6 +195,8 @@ The two looks cost up to 17 small requests. `sum write` looks twice more when it
 - TwinCAT describes methods that have the attribute [`TcRpcEnable`](https://infosys.beckhoff.com/content/1033/tc3_plc_intro/7145472907.html) in the PLC program. Whether that includes those that a function block inherits was not tested.
 - `yes` means that adsctl can convert the inputs and the result. It does not mean that a call is safe for the machine.
 - Not callable are methods with pointers, references, interfaces, `VAR_IN_OUT`, or an array that is not inside a structure, and everything that the device does not describe completely.
+- When a function block has many methods with very large values, adsctl does not check them all. The rest is `no: not checked`, with a warning; `call` checks the one that it calls.
+- A long name or signature is complete, and moves the rest of its row. The table ends after about 4 MiB with the number of methods that are left; `--format=json` lists them all.
 
 ## call
 
@@ -212,6 +214,7 @@ The two looks cost up to 17 small requests. `sum write` looks twice more when it
 - **A call is never repeated.** After an error, `outcome` says what is known ([exitcodes.md](exitcodes.md#did-the-method-run)). Unless it is `not_sent`, look at the state of the machine before you call again.
 - A method that starts something should take an identifier from the caller, so that the PLC program can recognise a repetition.
 - adsctl compares the [revision of the PLC program](#online-changes) before it opens the method, right before the call, and after it. When it changed before, nothing is called. When it changed after, the result is not shown, because it may not go with the types: `result_unavailable`.
+- All values together have to fit 16 MiB as they are printed, the spaces of the JSON included. With more, none is shown: `result_unavailable`, and the outcome stays `accepted`.
 - **That is best effort, and a call is no transaction.** After an online change between the last look and the call, the device can run the method with wrong inputs. By default adsctl refuses a device that does not tell about online changes, where `write` only warns, because wrong inputs run code.
 - `--timeout` is also how long adsctl waits for the method to end. The method runs in the time left in a PLC cycle, so it should be short.
 

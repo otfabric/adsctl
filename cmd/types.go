@@ -164,19 +164,20 @@ type renderer struct {
 	// could control a terminal.
 	forPeople bool
 	b         []byte
-	full      bool // it takes more than maxRendered
+	limit     int  // of b
+	full      bool // it takes more than that
 }
 
-// render returns false when the text is longer than maxRendered.
-func render(types *adscodec.Types, typ string, v any, forPeople bool) (string, bool) {
-	r := renderer{types: types, forPeople: forPeople}
+// render returns false when the text is longer than limit.
+func render(types *adscodec.Types, typ string, v any, forPeople bool, limit int) (string, bool) {
+	r := renderer{types: types, forPeople: forPeople, limit: limit}
 	r.value(adscodec.DataType{Type: typ}, v)
 	return string(r.b), !r.full
 }
 
 // add appends s, or nothing any more once the text is too long.
 func (r *renderer) add(s string) {
-	if r.full = r.full || len(r.b)+len(s) > maxRendered; !r.full {
+	if r.full = r.full || len(r.b)+len(s) > r.limit; !r.full {
 		r.b = append(r.b, s...)
 	}
 }

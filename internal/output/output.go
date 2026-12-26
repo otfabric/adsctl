@@ -6,12 +6,12 @@ package output
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"unicode"
+	"unicode/utf8"
 )
 
 // SchemaVersion is the version of the JSON documents.
@@ -28,6 +28,54 @@ func Result(w io.Writer, asJSON bool, command, text string, result any) error {
 		Command       string `json:"command"`
 		Result        any    `json:"result"`
 	}{SchemaVersion, command, result})
+}
+
+// ErrTooLong reports a result that was not written because of its length.
+var ErrTooLong = errors.New("the output is too long")
+
+// ResultWithin is [Result] for a result that a device can make long. It writes
+// nothing when that takes more than limit bytes.
+func ResultWithin(w io.Writer, asJSON bool, command, text string, result any, limit int) error {
+	size := len(text) + 1
+	if asJSON {
+		var b bytes.Buffer
+		if err := document(&b, "", result); err != nil {
+			return err
+		}
+		size = indented(b.Bytes(), 1) + len(command) + 100 // what is around the result takes less
+	}
+	if size > limit {
+		return ErrTooLong
+	}
+	return Result(w, asJSON, command, text, result)
+}
+
+// indented returns the length that a compact document has when it is
+// indented by two spaces, from a depth on. Each value then has a line of its own.
+func indented(b []byte, depth int) int {
+	n, quoted := len(b), false
+	for i := 0; i < len(b); i++ {
+		switch c := b[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == ':':
+			n++
+		case c == ',':
+			n += 1 + 2*depth
+		case (c == '{' || c == '[') && (b[i+1] == '}' || b[i+1] == ']'):
+			i++ // it stays on the line
+		case c == '{' || c == '[':
+			depth++
+			n += 1 + 2*depth
+		case c == '}' || c == ']':
+			depth--
+			n += 1 + 2*depth
+		}
+	}
+	return n
 }
 
 // Record writes one record of a stream: a line of text, or a JSON document on
@@ -68,19 +116,36 @@ func document(w io.Writer, indent string, v any) error {
 	return err
 }
 
-// Table aligns rows in columns.
+// MaxColumn is how far [Table] aligns a column, in characters. One long text of
+// a device must not add spaces to every other row.
+const MaxColumn = 60
+
+// Table aligns rows in columns. A cell of more than [MaxColumn] characters is
+// complete, and moves the rest of its row.
 func Table(rows [][]string) string {
-	var b strings.Builder
-	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	var widths []int
 	for _, r := range rows {
-		_, _ = fmt.Fprintln(w, strings.Join(r, "\t"))
+		for i, cell := range r {
+			if i == len(widths) {
+				widths = append(widths, 0)
+			}
+			widths[i] = max(widths[i], min(utf8.RuneCountInString(cell), MaxColumn))
+		}
 	}
-	_ = w.Flush()
-	lines := strings.Split(b.String(), "\n")
-	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i], " ")
+	var b strings.Builder
+	for _, r := range rows {
+		for len(r) > 0 && r[len(r)-1] == "" {
+			r = r[:len(r)-1]
+		}
+		for i, cell := range r {
+			b.WriteString(cell)
+			if i < len(r)-1 {
+				b.WriteString(strings.Repeat(" ", max(widths[i]-utf8.RuneCountInString(cell), 0)+2))
+			}
+		}
+		b.WriteByte('\n')
 	}
-	return strings.Join(lines, "\n")
+	return b.String()
 }
 
 // Safe escapes what a device could use to control a terminal.

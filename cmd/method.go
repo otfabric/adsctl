@@ -4,6 +4,9 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -57,8 +60,87 @@ func methodsOf(types *adscodec.Types, typ string) ([]adscodec.Method, error) {
 	return nil, nil
 }
 
-// newMethod describes a method of a type, and tells whether adsctl can call it.
-func newMethod(types *adscodec.Types, typ string, m adscodec.Method) method {
+// maxChecked bounds the work to find out which methods adsctl can call: the parts
+// of the values that it converts for that. It is enough for four methods with the
+// largest values that go-ads converts, or for many thousands of usual ones.
+const maxChecked = 4 * maxWork
+
+// maxWork is what go-ads does at most for one method: it refuses values of more
+// than a million parts or 16 MiB.
+const maxWork = 2 << 20
+
+// maxReason bounds a reason, in characters: it can hold names of the device that
+// belong to a type, and come back with every method.
+const maxReason = 300
+
+// describer describes the methods of one type.
+type describer struct {
+	types     *adscodec.Types
+	names     map[string]int   // how many methods have a name, in upper case
+	parts     map[string]int64 // of a value, by the name of its type
+	left      int64            // of maxChecked
+	unchecked int              // methods
+}
+
+func newDescriber(types *adscodec.Types, list []adscodec.Method) *describer {
+	d := &describer{types: types, names: map[string]int{}, parts: map[string]int64{}, left: maxChecked}
+	for _, m := range list {
+		d.names[strings.ToUpper(m.Name)]++
+	}
+	return d
+}
+
+// count returns about how many parts a value has: structures, elements and
+// members, on every level. NewTypes has made sure that this ends.
+func (d *describer) count(item adscodec.DataType) int64 {
+	e, ok := d.types.Composed(item)
+	if !ok {
+		return 1
+	}
+	own := len(item.Dimensions) > 0 // it can be an array without a type of its own
+	if n, ok := d.parts[item.Type]; ok && !own {
+		return n
+	}
+	n := int64(1)
+	if len(e.Dimensions) > 0 {
+		n = d.count(adscodec.DataType{Type: e.Type})
+		for _, dimension := range e.Dimensions {
+			n = min(n*int64(max(dimension.Length, 1)), maxChecked) // both have at most 32 bits
+		}
+	}
+	for _, m := range e.Members {
+		n++
+		if m.Offset != adscodec.OffsetNone && m.Flags&(adscodec.TypeFlagStatic|adscodec.TypeFlagProperty) == 0 {
+			n += d.count(m)
+		}
+	}
+	n = min(n, maxChecked)
+	if !own {
+		d.parts[item.Type] = n
+	}
+	return n
+}
+
+// check returns why adsctl cannot call a method, or nil.
+func (d *describer) check(m adscodec.Method) error {
+	if d.names[strings.ToUpper(m.Name)] > 1 { // call refuses it
+		return errors.New("two methods have this name")
+	}
+	work := d.count(adscodec.DataType{Type: m.ReturnType}) + int64(m.ReturnSize)/16
+	for _, p := range m.Parameters {
+		work += d.count(adscodec.DataType{Type: p.Type}) + int64(p.Size)/16
+	}
+	if work = min(work, maxWork); work > d.left {
+		d.unchecked++
+		return errors.New("not checked: the methods of this type have too many or too large values to check them all")
+	}
+	d.left -= work
+	_, err := d.types.MethodCodec(m)
+	return err
+}
+
+// method describes a method, and tells whether adsctl can call it.
+func (d *describer) method(m adscodec.Method) method {
 	out := method{Name: m.Name, ReturnType: m.ReturnType, Comment: m.Comment, Inputs: []parameter{}, Outputs: []parameter{}}
 	for _, p := range m.Parameters {
 		described := parameter{p.Name, p.Type, p.Size, p.Comment}
@@ -69,15 +151,45 @@ func newMethod(types *adscodec.Types, typ string, m adscodec.Method) method {
 			out.Outputs = append(out.Outputs, described)
 		}
 	}
-	// By its name, as call does: that refuses a name that two methods have.
-	found, err := types.Method(typ, m.Name)
-	if err == nil {
-		_, err = types.MethodCodec(found)
-	}
+	err := d.check(m)
 	if out.Callable = err == nil; err != nil {
 		out.Reason = err.Error()
+		if r := []rune(out.Reason); len(r) > maxReason {
+			out.Reason = string(r[:maxReason]) + "..."
+		}
 	}
 	return out
+}
+
+// row returns the cells of a method for people.
+func (m method) row() []string {
+	returns, callable := "-", "yes"
+	if m.ReturnType != "" {
+		returns = output.Safe(m.ReturnType)
+	}
+	if !m.Callable {
+		callable = "no: " + output.Safe(m.Reason)
+	}
+	return []string{output.Safe(m.Name), signature(m.Inputs), returns, signature(m.Outputs), callable, output.Safe(m.Comment)}
+}
+
+// maxListed bounds the table of methods for people, in bytes.
+const maxListed = 4 << 20
+
+// methodTable returns the table of as many methods as fit in limit.
+func methodTable(d *describer, list []adscodec.Method, limit int) string {
+	rows := [][]string{{"METHOD", "INPUTS", "RETURNS", "OUTPUTS", "CALLABLE", "COMMENT"}}
+	for i, m := range list {
+		row := d.method(m).row()
+		for _, cell := range row {
+			limit -= len(cell) + output.MaxColumn + 2 // at most
+		}
+		if limit < 0 {
+			return output.Table(rows) + fmt.Sprintf("%d more methods are not shown: --format=json lists them all", len(list)-i)
+		}
+		rows = append(rows, row)
+	}
+	return output.Table(rows)
 }
 
 func signature(list []parameter) string {
@@ -122,22 +234,17 @@ attribute TcRpcEnable, and may leave out those that a function block inherits.`,
 					return err
 				}
 				of := output.Safe(symbol.Name) + " (" + output.Safe(symbol.Type) + ")"
-				found, rows := []method{}, [][]string{{"METHOD", "INPUTS", "RETURNS", "OUTPUTS", "CALLABLE", "COMMENT"}}
-				for _, m := range list {
-					m := newMethod(table.codec, symbol.Type, m)
-					found = append(found, m)
-					returns, callable := "-", "yes"
-					if m.ReturnType != "" {
-						returns = output.Safe(m.ReturnType)
+				describe, found, text := newDescriber(table.codec, list), []method{}, of+": the device lists no methods"
+				switch {
+				case a.json:
+					for _, m := range list {
+						found = append(found, describe.method(m))
 					}
-					if !m.Callable {
-						callable = "no: " + output.Safe(m.Reason)
-					}
-					rows = append(rows, []string{output.Safe(m.Name), signature(m.Inputs), returns, signature(m.Outputs), callable, output.Safe(m.Comment)})
+				case len(list) > 0:
+					text = of + "\n" + methodTable(describe, list, maxListed)
 				}
-				text := of + "\n" + output.Table(rows)
-				if len(found) == 0 {
-					text = of + ": the device lists no methods"
+				if describe.unchecked > 0 {
+					a.warn("adsctl did not check whether it can call %d of the methods, and gives them as not callable: their values are too many or too large", describe.unchecked)
 				}
 				return a.result("methods", text, struct {
 					Instance string   `json:"instance"`
@@ -213,14 +320,24 @@ type callResult struct {
 	Detection bool       `json:"onlineChangeDetection"`
 }
 
-// showResult fills in the values of r and returns the text for people.
+// tooLong is the error of a call with a result that takes too much to print.
+func tooLong() error {
+	return errs.New(errs.Partial, errs.ResultUnavailable, "the device answered the call with a success, and the result cannot be shown: all its values together take more than %d MiB", maxRendered>>20)
+}
+
+// showResult fills in the values of r and returns the text for people. All values
+// together have the room that one value of read has.
 func showResult(types *adscodec.Types, m adscodec.Method, got client.MethodResult, r *callResult) (string, error) {
+	left := maxRendered
 	show := func(name, typ string, v any) (returned, string, error) {
 		shown := value{Name: name, Type: typ}
-		if !shown.show(types, v) {
-			return returned{}, "", errs.New(errs.Partial, errs.ResultUnavailable, "the device answered the call with a success, and %s cannot be shown: as JSON it takes more than %d MiB", name, maxRendered>>20)
+		ok := shown.show(types, v, left)
+		text := shown.text + " (" + output.Safe(typ) + ")"
+		doc, _ := shown.Value.(json.RawMessage)
+		if left -= max(len(doc), len(text)); !ok || left < 0 {
+			return returned{}, "", tooLong()
 		}
-		return returned{name, typ, shown.Value, shown.EnumName}, shown.text + " (" + output.Safe(typ) + ")", nil
+		return returned{name, typ, shown.Value, shown.EnumName}, text, nil
 	}
 	address := output.Safe(r.Instance + "#" + r.Method)
 	lines := []string{address + " was acknowledged, it has no return value"}
@@ -322,7 +439,14 @@ a TwinCAT device.`,
 					if err != nil {
 						return errs.WithOutcome(err, errs.Accepted)
 					}
-					return a.accepted("call", text, r)
+					err = output.ResultWithin(a.out, a.json, "call", text, r, maxRendered)
+					switch {
+					case errors.Is(err, output.ErrTooLong):
+						return errs.WithOutcome(tooLong(), errs.Accepted)
+					case err != nil:
+						return errs.WithOutcome(written(err), errs.Accepted)
+					}
+					return nil
 				})
 			})
 		},

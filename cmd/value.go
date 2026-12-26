@@ -163,19 +163,20 @@ type value struct {
 func newValue(types *adscodec.Types, s adscodec.Symbol, b []byte) value {
 	v := value{Name: s.Name, Type: s.Type, Hex: hex.EncodeToString(b)}
 	d, err := types.Decode(s.Type, b)
-	if err != nil || !v.show(types, d) { // the bytes only: nothing describes the type, or it is too long
+	if err != nil || !v.show(types, d, maxRendered) { // the bytes only: nothing describes the type, or it is too long
 		v.Value, v.text = nil, "0x"+v.Hex
 	}
 	return v
 }
 
 // show fills in what to print for a decoded value of v.Type. It returns false
-// when there is nothing to print but the bytes.
-func (v *value) show(types *adscodec.Types, d any) bool {
+// when there is nothing to print but the bytes, also because the JSON or the text
+// takes more than limit.
+func (v *value) show(types *adscodec.Types, d any, limit int) bool {
 	if _, ok := d.([]byte); ok {
 		return false
 	}
-	doc, ok := render(types, v.Type, d, false)
+	doc, ok := render(types, v.Type, d, false, limit)
 	if v.tooLong = !ok; v.tooLong {
 		return false
 	}
@@ -192,7 +193,7 @@ func (v *value) show(types *adscodec.Types, d any) bool {
 			v.EnumName, v.text = name, output.Safe(name)
 		}
 	default:
-		v.text, ok = render(types, v.Type, d, true)
+		v.text, ok = render(types, v.Type, d, true, limit)
 		v.tooLong = !ok
 	}
 	return !v.tooLong
