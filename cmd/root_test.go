@@ -28,7 +28,12 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk ful
 
 func run(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	return runFor(t, 20*time.Second, args...)
+}
+
+func runFor(t *testing.T, limit time.Duration, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), limit)
 	defer cancel()
 	var out, errOut bytes.Buffer
 	code = Run(ctx, args, &out, &errOut)

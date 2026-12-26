@@ -32,9 +32,9 @@ const (
 	zeroVersion            = 0x202 // reads as symbol version 0
 )
 
-func refusing(t *testing.T) (*server.Server, string) {
+func refusing(t *testing.T, opts ...server.Option) (*server.Server, string) {
 	t.Helper()
-	s, address := program(t, 1)
+	s, address := programWith(t, opts, 1)
 	var err error
 	for _, n := range []uint32{r701, r702, r704, r711} {
 		code := adscodec.ReturnCode(0x700 + n - refuse)
