@@ -3,9 +3,11 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/ams"
+	"github.com/otfabric/go-ads/client"
 	"github.com/otfabric/go-ads/server"
 
 	"github.com/otfabric/adsctl/internal/errs"
@@ -387,6 +390,50 @@ func TestServeConfig(t *testing.T) {
 	}
 	if code, _, _ := run(t, "serve", "--route", route, "--config", file(strings.Repeat(" ", maxConfig+1))); code != errs.ExitInvalidInput {
 		t.Errorf("a large file: exit %d", code)
+	}
+}
+
+// Events that a slow output has no room for are lost, and serve says how many.
+func TestServeEventsDropped(t *testing.T) {
+	t.Parallel()
+	out, in := io.Pipe()
+	var errOut bytes.Buffer
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	ended := make(chan int, 1)
+	go func() {
+		ended <- Run(ctx, []string{"serve", "--listen", "127.0.0.1:0", "--address", "127.0.0.1.1.1:851", "--route", route, "--symbol", "Main.x:INT:rw", "--format=json"}, in, &errOut)
+		_ = in.Close()
+	}()
+	lines := bufio.NewReader(out)
+	first, err := lines.ReadBytes('\n')
+	var listening struct{ Record struct{ Address string } }
+	if err = errors.Join(err, json.Unmarshal(first, &listening)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := client.Dial(ctx, listening.Record.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	d := c.Device(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
+	for range 1100 { // more than the 1024 that wait, and nobody reads the output now
+		if err := d.Write(ctx, server.SymbolGroup, 0, []byte{1, 0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cancel()
+	rest, err := io.ReadAll(lines)
+	if code := <-ended; code != 0 || err != nil {
+		t.Errorf("exit %d, %v", code, err)
+	}
+	var dropped int
+	if _, err := fmt.Sscanf(errOut.String(), "warning: %d events were not printed", &dropped); err != nil {
+		t.Fatalf("%v: %q", err, &errOut)
+	}
+	// Each write is an event, and so are the connection and its end.
+	if printed := bytes.Count(rest, []byte{'\n'}); dropped == 0 || printed+dropped < 1101 {
+		t.Errorf("%d printed, %d dropped", printed, dropped)
 	}
 }
 
