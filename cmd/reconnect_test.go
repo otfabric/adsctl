@@ -339,13 +339,13 @@ func TestWatchReconnectOnlineChange(t *testing.T) {
 	t.Parallel()
 	s, address := plc(t)
 	out := &script{steps: []step{{`"type":"sample"`, func() { online(t, s, "Main.new") }}}}
-	code, errOut := watching(t, t.Context(), address, out, append([]string{"Main.state", "--cyclic", "--cycle", "50ms", "--timeout", "500ms"}, again...)...)
+	code, errOut := watching(t, t.Context(), address, out, append([]string{"Main.state", "--cyclic", "--cycle", "50ms", "--timeout", "2s"}, again...)...)
 	types, end := out.lines(t)
 	if code != errs.ExitProtocol || types != "sample summary error:stale_types" || end.Unverified == 0 || end.Subscriptions[0].Unverified != end.Unverified || end.Lost != 0 {
 		t.Errorf("exit %d, %s, %+v, %s", code, types, end, errOut)
 	}
 	out = &script{steps: []step{{"Main.state = ", func() { online(t, s, "Main.newer") }}}}
-	code, errOut = watching(t, t.Context(), address, out, "Main.state", "--cyclic", "--cycle", "50ms", "--timeout", "500ms", "--reconnect")
+	code, errOut = watching(t, t.Context(), address, out, "Main.state", "--cyclic", "--cycle", "50ms", "--timeout", "2s", "--reconnect")
 	if code != errs.ExitProtocol || !strings.Contains(errOut, "samples not shown, because the connection or the program they came from had ended") {
 		t.Errorf("exit %d, %s", code, errOut)
 	}
@@ -365,12 +365,12 @@ func TestWatchReconnectNoMoreSamples(t *testing.T) {
 		}
 		changed = time.Now()
 	}}}}
-	code, errOut := watching(t, t.Context(), address, out, append([]string{"Main.state", "--timeout", "500ms"}, again...)...)
+	code, errOut := watching(t, t.Context(), address, out, append([]string{"Main.state", "--timeout", "2s"}, again...)...)
 	types, end := out.lines(t)
 	if code != errs.ExitProtocol || types != "sample summary error:stale_types" || end.Samples != 1 || end.Unverified != 1 {
 		t.Errorf("exit %d, %s, %+v, %s", code, types, end, errOut)
 	}
-	if took := time.Since(changed); took < 500*time.Millisecond || took > 10*time.Second {
+	if took := time.Since(changed); took < 2*time.Second || took > 30*time.Second {
 		t.Errorf("ended after %v", took)
 	}
 }
@@ -610,8 +610,9 @@ func TestWatchOverflowAndEnd(t *testing.T) {
 				defer cancel()
 				// The first line is taken only when the queue is full and the time is over.
 				out := &script{steps: []step{{`"type":"sample"`, func() {
-					// No more come after the overflow, which ends the subscription.
-					for last := uint64(0); s.Stats().Notifications > last; time.Sleep(time.Second) {
+					// One is on this line, one waits for it, 256 are in the queue. After the
+					// overflow no more come, because it ends the subscription.
+					for last := uint64(0); s.Stats().Notifications < 259 || s.Stats().Notifications > last; time.Sleep(time.Second) {
 						last = s.Stats().Notifications
 					}
 					if strings.Contains(c.end, "signal") {

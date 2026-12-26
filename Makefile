@@ -65,7 +65,7 @@ coverage-pkg-check: coverage ## Fail when a package is below COVER_PKG_MIN
 	for (p in s) { v = 100 * c[p] / s[p]; if (v < m) { printf "%s: %.1f%% < %s%%\n", p, v, m; bad = 1 } } exit bad }' coverage.out
 
 coverage: ## Coverage over ./... with COVER_MIN gate
-	@go test -count=1 -race -coverpkg=./... -coverprofile=coverage.out ./... >/dev/null
+	@go test -count=1 -race -coverpkg=./... -coverprofile=coverage.out ./...
 	@total=$$(go tool cover -func=coverage.out | awk '/^total:/ {sub("%","",$$3); print $$3}'); \
 	awk -v t="$$total" -v m="$(COVER_MIN)" 'BEGIN { if (t+0 < m+0) { printf "coverage %.1f%% < %s%%\n", t, m; exit 1 } else printf "coverage %.1f%%\n", t }'
 clean: ## Remove build output
