@@ -323,6 +323,7 @@ func TestNoRevisionIsNotZero(t *testing.T) {
 // handle and opens the symbol again. When the device refuses the release, or does
 // not answer it, nothing is written. After the write, it changes nothing.
 func TestPreliminaryRelease(t *testing.T) {
+	t.Parallel()
 	const release, sumReadWrite = adscodec.GroupReleaseHandle, adscodec.GroupSumReadWrite
 	commands := map[string]struct {
 		args  []string
@@ -382,6 +383,7 @@ func TestPreliminaryRelease(t *testing.T) {
 // When that fails, no value is shown: not of this symbol, and not of one after
 // it that would use the same table. An error of the last release changes nothing.
 func TestPreliminaryReleaseOfRead(t *testing.T) {
+	t.Parallel()
 	const release = adscodec.GroupReleaseHandle
 	for name, c := range map[string]struct {
 		device func(*testing.T) (*server.Server, string)

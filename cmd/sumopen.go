@@ -44,9 +44,12 @@ func (w *sumWriter) open(ctx context.Context, load func(context.Context, string)
 	if err := w.openOnce(ctx); err != nil || load == nil {
 		return err
 	}
+	if err := w.declare(ctx); err != nil {
+		return err
+	}
 	had := w.table.types
 	for _, i := range w.items {
-		if err := load(ctx, i.symbol.Type); err != nil {
+		if err := load(ctx, i.needs()); err != nil {
 			return err
 		}
 	}
@@ -61,7 +64,21 @@ func (w *sumWriter) open(ctx context.Context, load func(context.Context, string)
 	if err := w.close(ctx); err != nil {
 		return fmt.Errorf("release the first handles: %w", err)
 	}
-	return w.openOnce(ctx)
+	if err := w.openOnce(ctx); err != nil {
+		return err
+	}
+	return w.declare(ctx)
+}
+
+// declare adds to the symbols what is declared around them.
+func (w *sumWriter) declare(ctx context.Context) (err error) {
+	for n := range w.items {
+		i := &w.items[n]
+		if i.symbol, err = w.table.declared(ctx, i.symbol, i.text); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (w *sumWriter) openOnce(ctx context.Context) error {

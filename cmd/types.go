@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/client"
@@ -39,6 +40,35 @@ type typeTable struct {
 func elementary(typ string) bool {
 	_, err := adscodec.SizeOf(typ)
 	return err == nil
+}
+
+// anyType is for load: it reads the table whatever the type is.
+const anyType = ""
+
+// declared adds to a symbol what the structure or the array around it says: that it
+// is an address, or how its text is encoded. name is the one it was asked by.
+func (t *typeTable) declared(ctx context.Context, s adscodec.Symbol, name string) (adscodec.Symbol, error) {
+	s, err := t.codec.Declaration(s, name, func(name string) (adscodec.Symbol, bool, error) {
+		outer, err := t.d.Symbol(ctx, name)
+		if errors.Is(err, adscodec.CodeSymbolNotFound) {
+			return outer, false, nil // such as the name of a program
+		}
+		return outer, err == nil, err
+	})
+	if err != nil {
+		err = fmt.Errorf("symbol %q: what it is part of: %w", name, err)
+	}
+	return s, err
+}
+
+// unclear tells that nothing says how the text of a STRING is encoded. For a member
+// of a structure, the type table can.
+func unclear(s adscodec.Symbol) bool {
+	return s.Flags&adscodec.SymbolFlagAttributes != 0 && s.Attributes == nil && strings.HasPrefix(strings.ToUpper(s.Type), "STRING")
+}
+
+func ascii(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
 }
 
 // load reads the table when typ needs it.
@@ -78,7 +108,7 @@ func (t *typeTable) loadToShow(ctx context.Context, typ string) error {
 		return err
 	default:
 		t.failed = true
-		t.a.warn("structures, arrays and enumerations are shown as bytes: the device gives no usable type table: %s", output.Safe(e.Message))
+		t.a.warn("structures, arrays, enumerations and text of an unknown encoding are shown as bytes: the device gives no usable type table: %s", output.Safe(e.Message))
 		return nil
 	}
 }
@@ -112,31 +142,50 @@ func (t *typeTable) check(ctx context.Context, age time.Duration) error {
 	return nil
 }
 
-// open opens a symbol and calls load with its type. When that reads the table,
+// open opens a symbol to show, and reads the table when that needs it. It returns
+// the symbol as declared does. When it reads the table,
 // the symbol is opened again: the program may have changed in between, and the
 // handle and type of the older one do not go with the table. An error when the
 // first handle is released can say so: it is in broken too, and ends the command.
-func (t *typeTable) open(ctx context.Context, name string, load func(context.Context, string) error) (*client.Handle, error) {
-	h, err := t.d.Open(ctx, name)
+func (t *typeTable) open(ctx context.Context, name string) (*client.Handle, adscodec.Symbol, error) {
+	h, s, err := t.openOnce(ctx, name)
 	if err != nil {
-		return nil, err
+		return nil, s, err
 	}
-	had := t.types
-	err = load(ctx, h.Symbol().Type)
+	had, typ := t.types, s.Type
+	if unclear(s) && t.codec == nil {
+		typ = anyType
+	}
+	err = t.loadToShow(ctx, typ)
 	if err == nil && t.types == had {
-		return h, nil
+		return h, s, nil
 	}
 	if err != nil {
 		if changed := t.a.release(context.WithoutCancel(ctx), h); changed != nil {
 			err = fmt.Errorf("symbol %q: release the first handle: %w", name, changed)
 		}
-		return nil, err
+		return nil, s, err
 	}
 	if err := h.Close(ctx); err != nil {
 		t.broken = fmt.Errorf("symbol %q: release the first handle: %w", name, err)
-		return nil, t.broken
+		return nil, s, t.broken
 	}
-	return t.d.Open(ctx, name)
+	return t.openOnce(ctx, name)
+}
+
+func (t *typeTable) openOnce(ctx context.Context, name string) (*client.Handle, adscodec.Symbol, error) {
+	h, err := t.d.Open(ctx, name)
+	if err != nil {
+		return nil, adscodec.Symbol{}, err
+	}
+	s, err := t.declared(ctx, h.Symbol(), name)
+	if err != nil {
+		if changed := t.a.release(context.WithoutCancel(ctx), h); changed != nil {
+			err = fmt.Errorf("symbol %q: release the handle: %w", name, changed)
+		}
+		return nil, s, err
+	}
+	return h, s, nil
 }
 
 // value returns what to print for a symbol.

@@ -118,6 +118,7 @@ func TestOnlineChange(t *testing.T) {
 		{"sum read, change before the last check", 5, errs.ExitProtocol, "the symbols of the device changed", 2, []string{"sum", "read", "Main.x", "Main.state"}},
 		// The first handle is of the old program, and the device says so.
 		{"read, change before the type table", 1, errs.ExitProtocol, "release the first handle", 2, []string{"read", "Main.state"}},
+		{"read, change while the type table is read", 3, errs.ExitProtocol, "the symbols of the device changed", 2, []string{"read", "Main.state"}},
 		{"write", 1, 0, "Main.state = Set (E_State)\n", 3, []string{"write", "Main.state", "Set", "--yes"}},
 		{"write, change after the type table", 8, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
 		{"write, change while the symbol is opened with its type", 10, errs.ExitProtocol, "outcome: not_sent", 2, []string{"write", "Main.state", "Set", "--yes"}},
@@ -143,6 +144,7 @@ func TestOnlineChange(t *testing.T) {
 // A few bytes of a device can stand for far more JSON: the name of a member
 // comes with every element.
 func TestLargeJSON(t *testing.T) {
+	t.Parallel()
 	member := strings.Repeat("m", 10_000)
 	config, err := json.Marshal(map[string]any{
 		"routes":  []serveRoute{{"127.0.0.1.1.1", "127.0.0.1"}},

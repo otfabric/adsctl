@@ -194,24 +194,44 @@ func TestWatchEnds(t *testing.T) {
 	}
 }
 
-// slowWriter stops at the first sample until its time is over.
+// slowWriter stops at the first sample until the client has lost some.
 type slowWriter struct {
 	bytes.Buffer
-	stop time.Duration
+	t    *testing.T
+	s    *server.Server
+	done bool
 }
 
 func (w *slowWriter) Write(b []byte) (int, error) {
-	time.Sleep(w.stop)
-	w.stop = 0
+	// The queue of go-ads has 256 samples. One more is printed, and one waits
+	// between them. The next one is lost, and with --fail-on-overflow it is the last
+	// that the device sends.
+	start := time.Now()
+	for !w.done && w.s.Stats().Notifications < 258 {
+		if time.Since(start) > 90*time.Second {
+			w.t.Error("too few samples")
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !w.done {
+		time.Sleep(time.Second)
+	}
+	w.done = true
 	return w.Buffer.Write(b)
 }
 
-// The queue of go-ads has 256 samples, less than 3 s of the shortest cycle.
+// slow is a device for a watch with a slowWriter.
+func slow(t *testing.T) ([]string, *slowWriter) {
+	t.Helper()
+	s, address := program(t, 5)
+	return to(address), &slowWriter{t: t, s: s}
+}
+
 // Samples lost to a slow output are on the line after the gap and in the summary.
 func TestWatchLost(t *testing.T) {
 	t.Parallel()
-	conn, _ := device(t)
-	out := &slowWriter{stop: 4 * time.Second}
+	conn, out := slow(t)
 	var errOut bytes.Buffer
 	args := append([]string{"watch", "Main.x", "--cyclic", "--cycle", "10ms", "--count", "280", "--format=json"}, conn...)
 	if code := Run(t.Context(), args, out, &errOut); code != errs.ExitOK {
@@ -246,8 +266,7 @@ func TestWatchLost(t *testing.T) {
 // The loss that ends a subscription is on no line: no sample follows it.
 func TestWatchFailOnOverflow(t *testing.T) {
 	t.Parallel()
-	conn, _ := device(t)
-	out := &slowWriter{stop: 4 * time.Second}
+	conn, out := slow(t)
 	var errOut bytes.Buffer
 	args := append([]string{"watch", "Main.x", "--cyclic", "--cycle", "10ms", "--fail-on-overflow", "--format=json"}, conn...)
 	if code := Run(t.Context(), args, out, &errOut); code != errs.ExitPartial {
@@ -267,8 +286,7 @@ func TestWatchOverflowAtTheEnd(t *testing.T) {
 	for _, limit := range [][]string{{"--count", "1"}, {"--duration", "3s"}, {"--count", "2", "--duration", "3s"}} {
 		t.Run(strings.Join(limit, " "), func(t *testing.T) {
 			t.Parallel()
-			conn, _ := device(t)
-			out := &slowWriter{stop: 4 * time.Second}
+			conn, out := slow(t)
 			var errOut bytes.Buffer
 			args := append([]string{"watch", "Main.x", "--cyclic", "--cycle", "10ms", "--fail-on-overflow", "--format=json"}, conn...)
 			if code := Run(t.Context(), append(args, limit...), out, &errOut); code != errs.ExitPartial {
