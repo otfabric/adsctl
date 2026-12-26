@@ -144,6 +144,7 @@ func TestOnlineChange(t *testing.T) {
 // A few bytes of a device can stand for far more JSON: the name of a member
 // comes with every element.
 func TestLargeJSON(t *testing.T) {
+	t.Parallel()
 	member := strings.Repeat("m", 10_000)
 	config, err := json.Marshal(map[string]any{
 		"routes":  []serveRoute{{"127.0.0.1.1.1", "127.0.0.1"}},

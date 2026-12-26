@@ -27,6 +27,13 @@ import (
 // how often Start ran.
 func block(t *testing.T, s *server.Server) *atomic.Int32 {
 	t.Helper()
+	return blockWith(t, s, 90000)
+}
+
+// blockWith is block with another number of elements in the results of Huge and
+// HugeOut. The server checks all of them whenever something is added.
+func blockWith(t *testing.T, s *server.Server, elements uint32) *atomic.Int32 {
+	t.Helper()
 	const in, out = adscodec.ParameterFlagIn, adscodec.ParameterFlagOut
 	word := []adscodec.DataType{{Name: "n", Type: "INT", DataType: 2, Size: 2}}
 	long := strings.Repeat("m", 200)
@@ -46,7 +53,7 @@ func block(t *testing.T, s *server.Server) *atomic.Int32 {
 		return server.Result{Return: c.Inputs["on"], Outputs: map[string]any{"was": c.Inputs["mode"], "speed2": c.Inputs["speed"], "text": "a\x1bb", "job": map[string]any{"n": 7}}}, nil
 	}
 	huge := func(context.Context, server.Call) (server.Result, error) {
-		list := make([]any, 90000)
+		list := make([]any, elements)
 		for i := range list {
 			list[i] = map[string]any{long: 0}
 		}
@@ -57,12 +64,12 @@ func block(t *testing.T, s *server.Server) *atomic.Int32 {
 		return server.Result{Outputs: map[string]any{"list": r.Return}}, err
 	}
 	none := func(context.Context, server.Call) (server.Result, error) { return server.Result{}, nil }
-	list := adscodec.Parameter{Name: "list", Type: "ST_Huge", DataType: 65, Size: 180000, Flags: out}
+	list := adscodec.Parameter{Name: "list", Type: "ST_Huge", DataType: 65, Size: 2 * elements, Flags: out}
 	if err := errors.Join(s.AddTypes(
 		adscodec.DataType{Name: "ST_Job", DataType: 65, Size: 2, Members: word},
 		adscodec.DataType{Name: "ST_Long", DataType: 65, Size: 2, Members: []adscodec.DataType{{Name: long, Type: "INT", DataType: 2, Size: 2}}},
-		adscodec.DataType{Name: "A_Long", Type: "ST_Long", DataType: 65, Size: 180000, Dimensions: []adscodec.Dimension{{Length: 90000}}},
-		adscodec.DataType{Name: "ST_Huge", DataType: 65, Size: 180000, Members: []adscodec.DataType{{Name: "l", Type: "A_Long", DataType: 65, Size: 180000}}},
+		adscodec.DataType{Name: "A_Long", Type: "ST_Long", DataType: 65, Size: 2 * elements, Dimensions: []adscodec.Dimension{{Length: elements}}},
+		adscodec.DataType{Name: "ST_Huge", DataType: 65, Size: 2 * elements, Members: []adscodec.DataType{{Name: "l", Type: "A_Long", DataType: 65, Size: 2 * elements}}},
 		adscodec.DataType{Name: "T_Opaque", DataType: 65, Size: 3},
 		adscodec.DataType{Name: "T_Pump", Type: "FB_Pump", DataType: 65, Size: 2},
 		adscodec.DataType{Name: "FB_Pump", DataType: 65, Size: 2, Flags: adscodec.TypeFlagMethods, Members: word, Methods: []adscodec.Method{
@@ -83,7 +90,7 @@ func block(t *testing.T, s *server.Server) *atomic.Int32 {
 				{Name: "job", Type: "ST_Job", DataType: 65, Size: 2, Flags: out},
 			}},
 			{Name: "Reset"},
-			{Name: "Huge", ReturnType: "ST_Huge", ReturnSize: 180000, ReturnDataType: 65},
+			{Name: "Huge", ReturnType: "ST_Huge", ReturnSize: 2 * elements, ReturnDataType: 65},
 			{Name: "HugeOut", Parameters: []adscodec.Parameter{list}},
 			{Name: "Address", Parameters: []adscodec.Parameter{{Name: "p", Type: "POINTER TO INT", Size: 8, Flags: in}}},
 		}}),
@@ -166,7 +173,7 @@ func TestMethodsAfterOnlineChange(t *testing.T) {
 	refused := 0
 	for n := range 60 {
 		s, address := counting(t)
-		block(t, s)
+		blockWith(t, s, 10)
 		p, changed := changing(t, s, address, n)
 		code, out, errOut := run(t, append(to(p.address), "methods", "Main.pump")...)
 		if !*changed {
@@ -318,7 +325,7 @@ func TestCallAfterOnlineChange(t *testing.T) {
 	outcomes := map[int]int{}
 	for n := range 80 {
 		s, address := counting(t)
-		calls := block(t, s)
+		calls := blockWith(t, s, 10)
 		p, changed := changing(t, s, address, n)
 		code, out, errOut := run(t, append(append(to(p.address), start...), "--yes", "--format=json")...)
 		if !*changed {
@@ -564,6 +571,7 @@ func TestMethodsLargeValues(t *testing.T) {
 
 // Each output fits, but not all of them, and not when the JSON is indented.
 func TestCallResultTogether(t *testing.T) {
+	t.Parallel()
 	const elements = 30000
 	s, address := counting(t)
 	block(t, s)
