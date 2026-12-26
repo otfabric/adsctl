@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-ads/adscodec"
@@ -94,11 +92,10 @@ type session struct {
 // view is what is needed to show the samples of a symbol.
 type view struct {
 	symbol     adscodec.Symbol
-	table      *typeTable    // nil after a gap: it is from another connection or program
-	failing    time.Time     // since when samples cannot be shown; zero when they can
-	last       sampled       // the last one of those
-	unverified uint64        // samples that could not be shown
-	lost       atomic.Uint64 // that a sample after them told
+	table      *typeTable // nil after a gap: it is from another connection or program
+	failing    time.Time  // since when samples cannot be shown; zero when they can
+	last       sampled    // the last one of those
+	unverified uint64     // samples that could not be shown
 }
 
 // look looks a symbol up on the connection there is now.
@@ -126,16 +123,13 @@ func (s *session) subscribe(ctx context.Context, index int, name string, r clien
 		return nil, err
 	}
 	sub, err := s.s.Subscribe(ctx, s.addr, name, r, func(u client.Update) {
-		if u.Gap == nil {
-			v.lost.Add(u.Sample.Lost)
-		}
 		put(sampled{index: index, Sample: u.Sample, gap: u.Gap})
 	})
 	if err != nil {
 		return nil, fmt.Errorf("symbol %q: %w", name, err)
 	}
 	s.views = append(s.views, v)
-	result := &subscription{Name: v.symbol.Name, sub: sub, losses: v.lost.Load, view: v}
+	result := &subscription{Name: v.symbol.Name, sub: sub, losses: func() uint64 { return sub.Stats().Lost }, view: v}
 	// The table was read before the session looked at the type. When the program is
 	// still the same, both have the same definition.
 	return result, v.table.check(ctx, 0)
@@ -209,33 +203,3 @@ func (s *session) pending() (*sampled, time.Duration) {
 func (s *session) lost() <-chan struct{}   { return nil }
 func (s *session) err() error              { return nil }
 func (s *session) release(context.Context) {}
-
-// tally adds up the statistics of the connections of a session.
-type tally struct {
-	mu    sync.Mutex
-	total client.Stats
-}
-
-// follow returns when ctx and the session have ended.
-func (t *tally) follow(ctx context.Context, s *client.Session) {
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	for {
-		c, err := s.WaitClient(ctx)
-		if err != nil {
-			return
-		}
-		// Done comes when the output has taken the last sample. The next connections
-		// do not wait for that, and nothing of them may be missed.
-		wg.Go(func() { <-c.Done(); t.add(c.Stats()) })
-		<-c.Disconnected() // the session never gives a client that has ended
-	}
-}
-
-func (t *tally) add(s client.Stats) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.total.SamplesLost += s.SamplesLost
-	t.total.Malformed += s.Malformed
-	t.total.Compatibility += s.Compatibility
-}

@@ -405,7 +405,7 @@ func TestWatchReconnectLost(t *testing.T) {
 			for _, s := range end.Subscriptions {
 				known += s.Lost
 			}
-			if code != errs.ExitOK || end.Connections < 2 || end.Lost < uint64(60*len(symbols)) || known != end.Lost || len(symbols) == 1 && end.Unattributed != 0 {
+			if code != errs.ExitOK || end.Connections < 2 || end.Lost < uint64(60*len(symbols)) || known != end.Lost || end.Unattributed != 0 {
 				t.Errorf("exit %d, %+v, %s", code, end, errOut)
 			}
 		})
@@ -418,56 +418,6 @@ func TestWatchReconnectLost(t *testing.T) {
 			t.Errorf("exit %d, %s", code, &errOut)
 		}
 	})
-}
-
-// Output that takes nothing holds up the end of a connection. The losses of the
-// connections after it count too, and each once.
-func TestTallyBlocked(t *testing.T) {
-	_, address := program(t, 1)
-	r := newRelay(t, address)
-	target := ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}
-	s, err := client.DialSession(t.Context(), r.address, client.Reconnect{MinWait: 50 * time.Millisecond, MaxWait: 50 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var total tally
-	followed, taken := make(chan struct{}), make(chan struct{})
-	go func() { defer close(followed); total.follow(t.Context(), s) }()
-	var clients []*client.Client
-	for range 3 {
-		c, err := s.WaitClient(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		clients = append(clients, c)
-		h, err := c.Device(target).Open(t.Context(), "Main.x")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := h.Subscribe(t.Context(), client.SubscribeRequest{Cycle: 10 * time.Millisecond, Mode: adscodec.TransCyclic, QueueSamples: 2}, func(client.Sample) { <-taken }); err != nil {
-			t.Fatal(err)
-		}
-		for start := time.Now(); c.Stats().SamplesLost < 5; time.Sleep(10 * time.Millisecond) {
-			if time.Since(start) > 20*time.Second {
-				t.Fatal("no samples were lost")
-			}
-		}
-		r.cut(false)
-		<-c.Disconnected()
-	}
-	if _, err := s.WaitClient(t.Context()); err != nil { // the last one is over
-		t.Fatal(err)
-	}
-	close(taken)
-	_ = s.Close()
-	<-followed
-	var want uint64
-	for _, c := range clients {
-		want += c.Stats().SamplesLost
-	}
-	if total.total.SamplesLost != want || want < 15 {
-		t.Errorf("%d samples lost, want %d", total.total.SamplesLost, want)
-	}
 }
 
 // The parts of a session that no device leads to on purpose.
@@ -553,7 +503,7 @@ func TestWatchFinish(t *testing.T) {
 	if err := a.finish(&target{}, summary{Connections: 2}, stats, subs(), false, nil); err != nil {
 		t.Error(err)
 	}
-	for _, want := range []string{"a: 2 samples lost\n", "a: 3 samples not shown", "a: no sample came after the last gap", "7 samples lost right before a gap or the end",
+	for _, want := range []string{"a: 2 samples lost\n", "a: 3 samples not shown", "a: no sample came after the last gap", "7 samples lost: of which symbol is not known",
 		"5 samples, 9 lost, 1 malformed frames, 0 accepted with --compat, 2 connections, 1 gaps\n", "--compat dotnet-notification-length"} {
 		if !strings.Contains(errOut.String(), want) {
 			t.Errorf("no %q in %s", want, &errOut)

@@ -142,17 +142,11 @@ the first gap instead.`,
 			a.stream = true
 			if again.on || again.failOnGap {
 				return a.connectAgain(cmd.Context(), &t, again.wait, func(ctx context.Context, s *session) error {
-					var total tally
-					followed := make(chan struct{})
-					following, stop := context.WithCancel(context.WithoutCancel(ctx))
-					defer stop()
-					go func() { defer close(followed); total.follow(following, s.s) }()
 					subs, watchErr := a.watch(ctx, s, args, r, again.failOnGap, count, duration)
-					sum := summary{Connections: s.s.Stats().Connections}
 					_ = s.s.Close()
-					stop()
-					<-followed
-					return a.finish(&t, sum, total.total, subs, failOnOverflow, watchErr)
+					<-s.s.Done() // the output has taken the last sample, and nothing is counted any more
+					stats := s.s.Stats()
+					return a.finish(&t, summary{Connections: stats.Connections}, stats.Total, subs, failOnOverflow, watchErr)
 				})
 			}
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, c *client.Client, d *client.Device) error {
@@ -194,9 +188,6 @@ func (a *app) finish(t *target, s summary, stats client.Stats, subs []*subscript
 	for _, sub := range subs {
 		if sub.Lost = sub.losses(); sub.view != nil {
 			sub.Unverified = sub.view.unverified
-			if len(subs) == 1 {
-				sub.Lost = s.Lost
-			}
 		}
 		s.Samples, s.Gaps, s.Unverified, known = s.Samples+sub.Samples, s.Gaps+sub.Gaps, s.Unverified+sub.Unverified, known+sub.Lost
 		err := sub.sub.Err()
@@ -236,7 +227,7 @@ func (a *app) finish(t *target, s summary, stats client.Stats, subs []*subscript
 			}
 		}
 		if s.Unattributed > 0 {
-			a.warn("%d samples lost right before a gap or the end: of which symbol is not known", s.Unattributed)
+			a.warn("%d samples lost: of which symbol is not known", s.Unattributed)
 		}
 		line := fmt.Sprintf("%d samples, %d lost, %d malformed frames, %d accepted with --compat", s.Samples, s.Lost, s.Malformed, s.Compatibility)
 		if s.Connections > 0 {
