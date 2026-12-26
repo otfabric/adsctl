@@ -2,6 +2,19 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.6.2
+
+**Previous release:** v0.6.1
+
+On go-ads v0.8.0. There is nothing to migrate.
+
+### Fixed
+
+- **`write` and `sum write` could overwrite an address.** A device can give a symbol the type `ULINT` and flag it as a reference or an interface pointer. adsctl looked at the type only and wrote the number. Now it refuses such a symbol before anything is sent: `unsupported_type`, exit code 8. This also holds for `sum write --allow-unverified-addresses`. `--hex` still writes the bytes you give.
+- A type table that describes an elementary type as something else, such as a `ULINT` that is a pointer, is not used to convert a value for a write.
+
+---
+
 ## v0.6.1
 
 **Previous release:** v0.6.0

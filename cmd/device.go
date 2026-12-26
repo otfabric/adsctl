@@ -573,7 +573,7 @@ read, it writes nothing either way.`,
 					s := h.Symbol()
 					var typed any
 					if !asHex {
-						if typed, data, err = parseText(table.codec, s.Type, text); err != nil {
+						if typed, data, err = symbolText(table.codec, s, text); err != nil {
 							return err
 						}
 					}
