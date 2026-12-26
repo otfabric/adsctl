@@ -16,7 +16,7 @@ The tests of `cmd` run whole commands in the process, against `adsctl serve` on 
 
 ## Interoperability
 
-`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.6.0, pinned by digest in `interop/interop_test.go`. `ADS_INTEROP_<ADAPTER>_IMAGE` names another image. The pull request gate runs it on amd64 and arm64.
+`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.7.0, pinned by digest in `interop/interop_test.go`. `ADS_INTEROP_<ADAPTER>_IMAGE` names another image. The pull request gate runs it on amd64 and arm64.
 
 | Implementation | adsctl as client | `adsctl serve` |
 |---|---|---|
@@ -32,4 +32,6 @@ The server of ads keeps no route: the test of `route add-with-password` shows th
 
 `call` is tested against a server without a counter of online changes, so with `--allow-undetected-online-change`; online changes around a call only against a device made with go-ads.
 
-`control` is tested against `adsctl serve` only; `route list`, `route add` and `route remove` against a device made with go-ads; a search by broadcast on the loopback address only.
+The `file` commands, `system` and `route list` run against the .NET server of ads-interop, and AdsLib reads the files after each step. Target description and routes come from Beckhoff's package SystemServer; **the files and the state come from code of ads-interop**, so they show nothing about TwinCAT. Refusals and local files are tested against a device made with go-ads.
+
+`control` is tested against `adsctl serve` only; `route add` and `route remove` against a device made with go-ads; a search by broadcast on the loopback address only.

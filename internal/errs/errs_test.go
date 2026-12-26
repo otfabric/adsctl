@@ -84,3 +84,37 @@ func TestCalled(t *testing.T) {
 		}
 	}
 }
+
+// What an error says about a file comes from the report and not from the code.
+func TestFile(t *testing.T) {
+	if File(nil) != nil {
+		t.Error("an error for nil")
+	}
+	change := func(target client.FileState, cause error) error {
+		return &client.FileError{Op: "write", Path: "a", Report: client.FileReport{Sent: 3, Target: target, Temporary: "t"}, Err: cause}
+	}
+	for _, c := range []struct {
+		err           error
+		kind          Kind
+		code, outcome string
+	}{
+		{change(client.FileUnchanged, client.ErrFileExists), Protocol, "file_exists", NotSent},
+		{change(client.FileUnchanged, adscodec.CodeServiceNotSupported), Unsupported, "unsupported", Refused},
+		{change(client.FileUnknown, adscodec.CodeNotFound), Protocol, "file_not_found", Unknown},
+		{change(client.FileUnknown, adscodec.CodeExists), Protocol, "file_exists", Unknown},
+		{change(client.FileUnknown, client.ErrTimeout), Timeout, "timeout", Unknown},
+		{change(client.FileChanged, client.ErrFileContent), Protocol, "file_content", Unknown},
+		{change(client.FileUnchanged, New(InvalidInput, "local_file", "gone")), InvalidInput, "local_file", NotSent},
+		{client.ErrFileChanged, Partial, "file_changed", ""},
+		{client.ErrDirectory, Protocol, "is_directory", ""},
+		{adscodec.CodeInvalidAccess, Protocol, "ads_error", ""},
+	} {
+		e := Classify(File(c.err))
+		if e.Kind != c.kind || e.Code != c.code || e.Outcome != c.outcome || e.Message != c.err.Error() {
+			t.Errorf("%v: %+v", c.err, e)
+		}
+		if f := e.File; (f == nil) != (c.outcome == "") || f != nil && (f.Sent != 3 || f.Temporary != "t" || f.SHA256 != "" || f.Verification != "none") {
+			t.Errorf("%v: %+v", c.err, f)
+		}
+	}
+}

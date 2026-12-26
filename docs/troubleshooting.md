@@ -70,6 +70,16 @@ adsctl looks for a change of the PLC program before it writes to a name, with a 
 
 Look at `outcome` in the error: [exitcodes.md](exitcodes.md#did-the-write-happen).
 
+## A file command fails
+
+| What you see | What to do |
+|---|---|
+| `the device has no files at AMS port 10000` | The device is not a TwinCAT system with this service, or it does not let this client use it |
+| `file_not_found`, exit 6 | `adsctl file list` shows what is there. Put the path in quotes: a shell changes backslashes |
+| `file_exists`, exit 6 | Nothing was replaced. `--overwrite` does that |
+| `file_content`, exit 6 | The device reported a success and has something else. Look for a full disk |
+| Outcome `unknown` | Look at the file before you try again: [what happened to the file](exitcodes.md#what-happened-to-the-file) |
+
 ## Is it the device or adsctl?
 
 `adsctl serve` is a device that is known to work. The same command against it shows whether the command line is right: [the first recipe](commands.md#try-it-without-a-device).

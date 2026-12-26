@@ -50,8 +50,11 @@ func group(name, short, long, example string) *cobra.Command {
 	}
 }
 
-// routeError replaces the hints that are about variables.
-func routeError(err error) error {
+func routeError(err error) error { return systemError(err, "route table") }
+
+// systemError replaces the hints that are about variables. what is what the
+// system service was asked for.
+func systemError(err error, what string) error {
 	code, ok := errors.AsType[adscodec.ReturnCode](err)
 	if !ok {
 		return err
@@ -59,7 +62,7 @@ func routeError(err error) error {
 	e := *errs.Classify(err)
 	switch code {
 	case adscodec.CodeServiceNotSupported, adscodec.CodeInvalidIndexGroup, adscodec.CodeTargetPortNotFound:
-		e.Hint = "the device has no route table at AMS port 10000, the system service of TwinCAT"
+		e.Hint = "the device has no " + what + " at AMS port 10000, the system service of TwinCAT"
 	case adscodec.CodeTargetMachineNotFound, adscodec.CodeDeviceTimeout: // the same for every request
 	default:
 		e.Hint = ""

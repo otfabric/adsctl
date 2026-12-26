@@ -8,7 +8,7 @@
 | 4 | `transport` | No connection, or it was lost (`ExitTransport`) |
 | 5 | `timeout` | No answer in time, or fewer samples than `--count` within `--duration` (`ExitTimeout`) |
 | 6 | `protocol` | The device answered with an error, or with something that is not valid ADS (`ExitProtocol`) |
-| 7 | `partial` | The output is incomplete (`ExitPartial`): `read` got some of the symbols, not all; an item of `sum read` or `sum write` failed; the device acknowledged a `call`, but its result cannot be shown; a part of the search of `discover` failed; `watch --fail-on-overflow` lost a sample; or `watch --fail-on-gap` found that samples may be missing |
+| 7 | `partial` | The output is incomplete (`ExitPartial`): `read` got some of the symbols, not all; an item of `sum read` or `sum write` failed; the device acknowledged a `call`, but its result cannot be shown; a part of the search of `discover` failed; the file changed during `file read`; `watch --fail-on-overflow` lost a sample; or `watch --fail-on-gap` found that samples may be missing |
 | 8 | `unsupported` | The device does not have the service, or adsctl does not support the type or size (`ExitUnsupported`) |
 | 9 | `permission` | The device denied access (`ExitPermission`) |
 | 10 | `internal` | The output could not be written, or a bug (`ExitInternal`). For a change, look at its [outcome](#did-the-write-happen) |
@@ -40,6 +40,13 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `no_online_change_detection` | `unsupported` | The device does not tell about online changes, and `--require-online-change-detection` was given, or `call` without `--allow-undetected-online-change`. Nothing was written or called |
 | `limit` | `unsupported` | Larger or deeper than go-ads allows |
 | `result_unavailable` | `partial` | `call`: the device acknowledged the call, and its result cannot be shown. [Do not take it for a call that failed](#did-the-method-run) |
+| `file_not_found` | `protocol` | `file`: ADS error 0x70C, no such file or directory |
+| `file_exists` | `protocol` | `file write`, `file rename`: the file exists, and `--overwrite` was not given |
+| `is_directory` | `protocol` | `file`: the path is a directory |
+| `file_content` | `protocol` | `file write`, `file append`: the device does not have the content that was sent |
+| `file_changed` | `partial` | `file read`: the size or the time of the file changed meanwhile |
+| `local_file` | `invalid_input` | `file`: the local file cannot be read or made |
+| `local_file_exists` | `invalid_input` | `file read`: the local file exists, and `--overwrite` was not given |
 | `overflow` | `partial` | `watch --fail-on-overflow` lost a sample |
 | `gap` | `partial` | `watch --fail-on-gap`: the connection was lost, or the device ended a subscription |
 | `invalidated` | `protocol` | The device ended a subscription, as after a download of the PLC program. It is the `reason` of a gap |
@@ -50,7 +57,7 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 
 ## Did the write happen?
 
-A timeout or a lost connection does not prove that nothing was written. Every error of `write`, `sum write`, `call`, `control`, `route add`, `route remove` and `route add-with-password` has an `outcome`, also on a line of its own in text. Only a command line that cannot be parsed has none: nothing was sent then.
+A timeout or a lost connection does not prove that nothing was written. Every error of `write`, `sum write`, `call`, `control`, `route add`, `route remove`, `route add-with-password`, `file write`, `file append`, `file rename` and `file delete` has an `outcome`, also on a line of its own in text. Only a command line that cannot be parsed has none: nothing was sent then.
 
 | `outcome` | Meaning |
 |---|---|
@@ -74,5 +81,17 @@ An error of `call` never has the outcome `refused`. Beckhoff documents what the 
 | `unknown` | `ads_error` | The device answered with an ADS error, whichever it is. The method may have run, wholly or in part | Look at the state of the machine |
 | `accepted` | `result_unavailable` | The device acknowledged the call. The PLC program changed, or may have changed, since then, or the result cannot be read or is too long to show | Look at the state of the machine |
 | `accepted` | `output` | The device acknowledged the call, and adsctl could not write the result | Look at the state of the machine |
+
+### What happened to the file?
+
+A change of a file takes several requests. An error of `file write`, `file append`, `file rename` and `file delete` has a `file` in its JSON, once adsctl was connected. Its `target` is about the file that you named, or for a rename about both names. Go by that:
+
+| `target` | What is known | `outcome` |
+|---|---|---|
+| `unchanged` | No request was sent that can change the file, or the device refused it with a code that is published to mean that it was not carried out. You can try again | `not_sent`, or `refused` when an ADS error ended the command |
+| `changed` | The file was changed, by this command or at the same time, and not as it should be | `unknown` |
+| `unknown` | A request that can change it was sent, and its effect is not known. An ADS error does not prove that nothing happened | `unknown` |
+
+The text of the error has the target too. `temporary` is the path of a file on the device that may be left. `acknowledged` counts bytes for which the device sent no error, which does not say that they are in the file: TwinCAT is documented to report a success on a full disk.
 
 adsctl never repeats a request by itself.
