@@ -21,6 +21,7 @@ import (
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/ams"
 	"github.com/otfabric/go-ads/discovery"
+	"github.com/otfabric/go-ads/secure"
 	"github.com/otfabric/go-ads/server"
 
 	"github.com/otfabric/adsctl/internal/errs"
@@ -176,6 +177,7 @@ func newEvent(e server.Event) (eventRecord, string) {
 func newServeCmd(a *app) *cobra.Command {
 	var listen, discover, address, name, config string
 	var symbols, routes, compat []string
+	var protect serverTLS
 	var anyClient, allowControl bool
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -201,8 +203,11 @@ behind one address (docs/serve.md).`,
 					return err
 				}
 			}
-			if c.Listen == "" || cmd.Flags().Changed("listen") {
+			switch {
+			case cmd.Flags().Changed("listen") || c.Listen == "" && protect.cert == "":
 				c.Listen = listen
+			case c.Listen == "":
+				c.Listen = server.DefaultSecureAddress
 			}
 			if len(c.Devices) > 0 {
 				if !c.empty() {
@@ -244,11 +249,12 @@ behind one address (docs/serve.md).`,
 				}
 				opts = append(opts, server.WithCompatibility(server.DotNetAddNotification))
 			}
-			return a.serve(cmd.Context(), discover, c, shared, opts, allowControl)
+			return a.serve(cmd.Context(), discover, c, protect, shared, opts, allowControl)
 		},
 	}
+	protect.flags(cmd)
 	f := cmd.Flags()
-	f.StringVar(&listen, "listen", server.DefaultAddress, "TCP `address` to listen on")
+	f.StringVar(&listen, "listen", server.DefaultAddress, "TCP `address` to listen on; port 8016 by default with --tls-cert")
 	f.StringVar(&discover, "discovery", "", "Also answer adsctl discover, at this UDP `address`, such as 127.0.0.1:48899")
 	f.StringVar(&address, "address", "127.0.0.1.1.1:851", "AMS `address` of the device, NetID[:port]")
 	f.StringVar(&name, "name", defaultName, "Name of the device, at most 16 bytes")
@@ -302,6 +308,15 @@ func (d serveDevice) device(opts []server.Option, control bool) (*server.Server,
 	return s, nil
 }
 
+// netID returns the NetID of the device, which is that of the router for TLS.
+func (d serveDevice) netID() (ams.NetID, error) {
+	if d.Address == "" {
+		return ams.NetID{}, errs.Invalid("device 1 of the file has no address")
+	}
+	a, err := parseAddr("address", d.Address, plcPort)
+	return a.NetID, err
+}
+
 func (d serveDevice) info() adscodec.DeviceInfo {
 	info := adscodec.DeviceInfo{Name: d.Name}
 	if v := d.Version; v != nil {
@@ -316,7 +331,7 @@ type servedDevice struct {
 	Symbols int    `json:"symbols"`
 }
 
-func (a *app) serve(ctx context.Context, discover string, c serveConfig, shared, opts []server.Option, control bool) error {
+func (a *app) serve(ctx context.Context, discover string, c serveConfig, protect serverTLS, shared, opts []server.Option, control bool) error {
 	devices := c.Devices
 	if len(devices) == 0 {
 		devices = []serveDevice{c.serveDevice}
@@ -334,6 +349,18 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, shared,
 			return errs.Invalid("route of %s: %w", r.NetID, err)
 		}
 		shared = append(shared, server.WithRoute(id, ip.Unmap()))
+	}
+	fingerprint := ""
+	id, err := devices[0].netID()
+	if err != nil {
+		return err
+	}
+	s, err := protect.settings(id)
+	if err != nil {
+		return err
+	}
+	if s != nil {
+		shared, fingerprint = append(shared, server.WithTLS(*s)), secure.FingerprintOf(s.Certificate.Leaf).String()
 	}
 	// The first failed write to stdout ends the server.
 	failed := make(chan error, 1)
@@ -380,6 +407,9 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, shared,
 		return err
 	}
 	text, udp := fmt.Sprintf("listening on %s as %s", ln.Addr(), strings.Join(names, ", ")), ""
+	if fingerprint != "" {
+		text += ", Secure ADS with the certificate " + fingerprint
+	}
 	if discover != "" {
 		conn, r, err := responder(ctx, discover, first.NetID, list[0].Name, devices[0].info())
 		if err != nil {
@@ -399,7 +429,9 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, shared,
 		Target    string         `json:"target"`
 		Symbols   int            `json:"symbols"`
 		Devices   []servedDevice `json:"devices"`
-	}{ln.Addr().String(), udp, first.String(), symbols, list}); err != nil {
+
+		Fingerprint string `json:"fingerprint,omitempty"`
+	}{ln.Addr().String(), udp, first.String(), symbols, list, fingerprint}); err != nil {
 		_ = ln.Close()
 		return err
 	}

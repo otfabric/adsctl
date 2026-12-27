@@ -2,6 +2,7 @@
 
 - [Flags of every command](#flags-of-every-command)
 - [Flags of the commands that connect](#flags-of-the-commands-that-connect)
+- [Secure ADS](#secure-ads)
 - [info](#info), [state](#state), [control](#control)
 - [symbols](#symbols), [read](#read), [write](#write), [watch](#watch)
 - [sum read](#sum-read), [sum write](#sum-write)
@@ -29,12 +30,33 @@ All except `discover`, `route add-with-password`, `serve`, `version` and `comple
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-H`, `--host` | `ADSCTL_HOST` | TCP address of the AMS router, port 48898 when it has none |
+| `-H`, `--host` | `ADSCTL_HOST` | TCP address of the AMS router, port 48898 when it has none, or 8016 with [Secure ADS](#secure-ads) |
 | `-t`, `--target` | `ADSCTL_TARGET` | AMS address of the device, `NetID[:port]`, port 851 when it has none. The `route`, `file` and `system` commands always use port 10000, the system service |
 | `--source` | `ADSCTL_SOURCE`, else the local IPv4 address with `.1.1` | AMS address of adsctl, port 33000 when it has none. Needed on an IPv6 connection |
 | `--compat` | none | `dotnet-notification-length`: accept the notifications of the .NET server of Beckhoff, whose length field is 4 too small. Only `watch` needs it |
 
 Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `010` is ten.
+
+## Secure ADS
+
+With `--tls-cert`, the same commands use ADS in TLS on port 8016. **This is experimental**: it was tested with Beckhoff's .NET router and AdsLib, and not with a TwinCAT router. Do not rely on it in production.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--tls-cert` | `ADSCTL_TLS_CERT` | PEM file with the certificate of adsctl. It turns TLS on |
+| `--tls-key` | `ADSCTL_TLS_KEY` | PEM file with its key, without a password, when it is not in the same file |
+| `--tls-fingerprint` | `ADSCTL_TLS_FINGERPRINT` | SHA-256 fingerprint of the certificate of the router: 64 hex digits, also with colons. Repeatable, or with commas, for the time in which the router gets another one |
+| `--tls-ca` | `ADSCTL_TLS_CA` | PEM file with the CA that signed the certificate of the router. Those of the operating system are not used |
+| `--tls-name` | the name or address in `--host` | With `--tls-ca`: the name that the certificate has to have |
+| `--tls-allow-legacy-common-name` | off | With `--tls-ca`: take the common name of a certificate that has no alternative names, as in the examples of Beckhoff. Not when the CA is limited to some names |
+| `--tls13-only` | off | Refuse TLS 1.2 |
+
+- Say how to know the router: `--tls-fingerprint` or `--tls-ca`, one of them. Nothing turns the check off, and a certificate is never trusted because it is the first. Read the fingerprint on the device itself: `adsctl discover` shows one too, but anybody can answer that.
+- Any of these flags or variables without `--tls-cert` is an error. adsctl never goes back to ADS without TLS.
+- The router also has to trust the certificate of adsctl, and to have a route for the AMS NetID in `--source`.
+- **A TwinCAT 3.1.4026 router with its default settings refuses the connection**: `tls_no_common_version`. Set it to TLS 1.3 in `StaticRoutes.xml`, as [go-ads](https://github.com/otfabric/go-ads/blob/main/LIMITATIONS.md#secure-ads) shows, and use `--tls13-only`.
+- `adsctl info` shows the version of TLS, and the NetID and the fingerprint of the router.
+- `discover` and `route add-with-password` use UDP, which has no TLS.
 
 ## info
 
@@ -398,6 +420,24 @@ adsctl symbols
 adsctl write Main.counter 6 --yes
 adsctl read Main.counter Main.name
 ```
+
+### Use Secure ADS
+
+A certificate of your own and its fingerprint, which the router has to trust, made with OpenSSL:
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=$(hostname)" -keyout adsctl-key.pem -out adsctl-cert.pem
+openssl x509 -in adsctl-cert.pem -noout -fingerprint -sha256
+```
+
+Then name both files, and the fingerprint that the device shows for its own certificate:
+
+```sh
+export ADSCTL_TLS_CERT=adsctl-cert.pem ADSCTL_TLS_KEY=adsctl-key.pem
+adsctl info -H 192.0.2.10 -t 192.0.2.10.1.1 --tls-fingerprint "$ROUTER_FINGERPRINT"
+```
+
+Without a device, [`adsctl serve --tls-cert`](serve.md#secure-ads) is the other end.
 
 ### Try sum commands and discovery without a device
 

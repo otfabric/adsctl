@@ -30,6 +30,7 @@ type target struct {
 	host, target, source string
 	compat               []string
 	system               bool // the system service, whatever port target has
+	tls                  clientTLS
 }
 
 func (t *target) flags(cmd *cobra.Command) {
@@ -42,6 +43,7 @@ func (t *target) flags(cmd *cobra.Command) {
 	f.StringVarP(&t.target, "target", "t", env("ADSCTL_TARGET", ""), usage)
 	f.StringVar(&t.source, "source", env("ADSCTL_SOURCE", ""), "AMS `address` of adsctl, NetID[:port], to which the device needs a route; the local IPv4 address with .1.1 by default (env ADSCTL_SOURCE)")
 	f.StringSliceVar(&t.compat, "compat", nil, "Accept a known `deviation`: dotnet-notification-length")
+	t.tls.flags(cmd)
 	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-notification-length"}, cobra.ShellCompDirectiveNoFileComp))
 	for _, name := range []string{"host", "target", "source"} {
 		_ = cmd.RegisterFlagCompletionFunc(name, cobra.NoFileCompletions)
@@ -74,13 +76,24 @@ func (t *target) options(a *app) (ams.Addr, []client.Option, error) {
 		}
 		opts = append(opts, client.WithCompatibility(client.DotNetNotificationLength))
 	}
+	s, err := t.tls.settings()
+	if err != nil {
+		return addr, nil, err
+	}
+	if s != nil {
+		opts = append(opts, client.WithTLS(*s))
+	}
 	return addr, opts, nil
 }
 
 // notConnected adds a hint to the error of a first connection.
-func notConnected(err error) error {
+func (t *target) notConnected(err error) error {
 	e := *errs.Classify(err)
-	if e.Kind == errs.Timeout || e.Kind == errs.Transport {
+	switch {
+	case e.Hint != "" || e.Kind != errs.Timeout && e.Kind != errs.Transport:
+	case t.tls.cert != "":
+		e.Hint = "no Secure ADS connection to the AMS router: check --host, the network, a firewall on port 8016, and that Secure ADS is on in the router"
+	default:
 		e.Hint = "no TCP connection to the AMS router: check --host, the network, and a firewall on port 48898"
 	}
 	return &e
@@ -108,7 +121,7 @@ func (a *app) connect(ctx context.Context, t *target, do func(context.Context, *
 	defer cancel()
 	c, err := client.Dial(dialing, t.host, opts...)
 	if err != nil {
-		return notConnected(err)
+		return t.notConnected(err)
 	}
 	defer func() {
 		_ = c.Close()
@@ -129,7 +142,7 @@ func (a *app) connectAgain(ctx context.Context, t *target, wait client.Reconnect
 	defer cancel()
 	s, err := client.DialSession(dialing, t.host, wait, opts...)
 	if err != nil {
-		return notConnected(err)
+		return t.notConnected(err)
 	}
 	defer func() {
 		_ = s.Close()
@@ -161,8 +174,15 @@ func newInfoCmd(a *app) *cobra.Command {
 				}
 				took := time.Since(start).Round(time.Microsecond)
 				version := fmt.Sprintf("%d.%d.%d", i.Major, i.Minor, i.Build)
-				return a.result("info", output.Table([][]string{{"Device", d.Addr().String()}, {"Name", output.Safe(i.Name)}, {"Version", version}, {"State", s.ADS.String()}, {"Device state", strconv.Itoa(int(s.Device))},
-					{"Router", t.host}, {"Source", c.LocalAddr().String()}, {"Response time", took.String()}}),
+				rows := [][]string{{"Device", d.Addr().String()}, {"Name", output.Safe(i.Name)}, {"Version", version}, {"State", s.ADS.String()}, {"Device state", strconv.Itoa(int(s.Device))},
+					{"Router", t.host}, {"Source", c.LocalAddr().String()}, {"Response time", took.String()}}
+				var protected *tlsInfo
+				if about, ok := c.Secure(); ok {
+					protected = newTLSInfo(about)
+					rows = append(rows, []string{"Secure ADS", protected.Version + ", " + protected.CipherSuite}, []string{"Router NetID", protected.RouterNetID},
+						[]string{"Router name", output.Safe(protected.Hostname)}, []string{"Certificate", protected.Fingerprint})
+				}
+				return a.result("info", output.Table(rows),
 					struct {
 						Target  string `json:"target"`
 						Name    string `json:"name"`
@@ -171,7 +191,9 @@ func newInfoCmd(a *app) *cobra.Command {
 						Router       string  `json:"router"`
 						Source       string  `json:"source"`
 						ResponseTime float64 `json:"responseTimeMs"`
-					}{d.Addr().String(), i.Name, version, newState(s), t.host, c.LocalAddr().String(), float64(took.Microseconds()) / 1000})
+
+						TLS *tlsInfo `json:"tls,omitempty"`
+					}{d.Addr().String(), i.Name, version, newState(s), t.host, c.LocalAddr().String(), float64(took.Microseconds()) / 1000, protected})
 			})
 		},
 	}

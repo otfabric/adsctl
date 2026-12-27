@@ -13,6 +13,15 @@ Start with `adsctl info -v`. The first line of this table that fits is the place
 | Exit 6, `not permitted (0x704)` | The variable is read-only | `adsctl symbols` shows the flags |
 | Exit 5 after other requests worked | The device is slow or the network loses packets | `--timeout 20s`; compare the response time in `adsctl info` |
 
+## Secure ADS does not connect
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `tls_untrusted`, exit 4 | The router has another certificate than the one you named | Compare the fingerprint in the message with the one that the device shows. If they differ, somebody may be in between |
+| `tls_no_common_version`, exit 4 | The router has only old cipher suites | [Set it to TLS 1.3](commands.md#secure-ads) |
+| `tls_refused`, exit 9 | The router does not trust the certificate of adsctl, or has no route for `--source` | Add both on the device |
+| `no Secure ADS connection`, exit 4 or 5 | Nothing answers on port 8016 | Check the address, the firewall, and that Secure ADS is on in the router |
+
 ## discover finds nothing
 
 - The device is in another network: a broadcast stays in its own. Ask for the address of the device: `adsctl discover 192.0.2.10`.
