@@ -30,6 +30,7 @@ const (
 	otherVersion           = 0x200 // reads as a symbol version that is not the real one
 	noVersion              = 0x201 // reads as no bytes
 	zeroVersion            = 0x202 // reads as symbol version 0
+	busyGroup              = 0x203 // is busy
 )
 
 func refusing(t *testing.T, opts ...server.Option) (*server.Server, string) {

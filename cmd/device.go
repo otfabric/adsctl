@@ -29,6 +29,7 @@ const (
 type target struct {
 	host, target, source string
 	compat               []string
+	utf8                 bool
 	system               bool // the system service, whatever port target has
 	tls                  clientTLS
 }
@@ -43,6 +44,7 @@ func (t *target) flags(cmd *cobra.Command) {
 	f.StringVarP(&t.target, "target", "t", env("ADSCTL_TARGET", ""), usage)
 	f.StringVar(&t.source, "source", env("ADSCTL_SOURCE", ""), "AMS `address` of adsctl, NetID[:port], to which the device needs a route; the local IPv4 address with .1.1 by default (env ADSCTL_SOURCE)")
 	f.StringSliceVar(&t.compat, "compat", nil, "Accept a known `deviation`: dotnet-notification-length")
+	f.BoolVar(&t.utf8, "utf8-strings", false, "Take every STRING for UTF-8, for a PLC project with that setting on a device that does not say so")
 	t.tls.flags(cmd)
 	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-notification-length"}, cobra.ShellCompDirectiveNoFileComp))
 	for _, name := range []string{"host", "target", "source"} {
@@ -75,6 +77,9 @@ func (t *target) options(a *app) (ams.Addr, []client.Option, error) {
 			return addr, nil, errs.New(errs.Usage, "usage", "--compat %q: want dotnet-notification-length", c)
 		}
 		opts = append(opts, client.WithCompatibility(client.DotNetNotificationLength))
+	}
+	if a.utf8 = t.utf8; t.utf8 {
+		opts = append(opts, client.WithUTF8Strings())
 	}
 	s, err := t.tls.settings()
 	if err != nil {
@@ -176,6 +181,10 @@ func newInfoCmd(a *app) *cobra.Command {
 				version := fmt.Sprintf("%d.%d.%d", i.Major, i.Minor, i.Build)
 				rows := [][]string{{"Device", d.Addr().String()}, {"Name", output.Safe(i.Name)}, {"Version", version}, {"State", s.ADS.String()}, {"Device state", strconv.Itoa(int(s.Device))},
 					{"Router", t.host}, {"Source", c.LocalAddr().String()}, {"Response time", took.String()}}
+				text := a.textInfo(ctx, d)
+				if text.Encoding != "" {
+					rows = append(rows, []string{"STRING", text.Encoding}, []string{"Code page", strconv.Itoa(int(text.CodePage))})
+				}
 				var protected *tlsInfo
 				if about, ok := c.Secure(); ok {
 					protected = newTLSInfo(about)
@@ -191,9 +200,10 @@ func newInfoCmd(a *app) *cobra.Command {
 						Router       string  `json:"router"`
 						Source       string  `json:"source"`
 						ResponseTime float64 `json:"responseTimeMs"`
+						textInfo
 
 						TLS *tlsInfo `json:"tls,omitempty"`
-					}{d.Addr().String(), i.Name, version, newState(s), t.host, c.LocalAddr().String(), float64(took.Microseconds()) / 1000, protected})
+					}{d.Addr().String(), i.Name, version, newState(s), t.host, c.LocalAddr().String(), float64(took.Microseconds()) / 1000, text, protected})
 			})
 		},
 	}
@@ -211,12 +221,33 @@ func newState(s adscodec.DeviceState) state { return state{uint16(s.ADS), s.ADS.
 
 func newStateCmd(a *app) *cobra.Command {
 	var t target
+	var watch bool
+	var count uint64
+	var duration time.Duration
 	cmd := &cobra.Command{
-		Use:     "state",
-		Short:   "Read the ADS state of a device",
-		Example: "  adsctl state -H 192.0.2.10 -t 192.0.2.10.1.1:851",
+		Use:   "state",
+		Short: "Read the ADS state of a device, or watch it",
+		Long: `Read the ADS state of a device. With --watch, print the state of now and then each
+other one, until a signal, --count or --duration ends it.
+
+A PLC runtime sends its state. The system service of TwinCAT, a router and an EtherCAT
+master do not. The device looks every 100 ms, so a state that ends sooner can be missed,
+and a lost connection ends the command.`,
+		Example: "  adsctl state -H 192.0.2.10 -t 192.0.2.10.1.1:851\n  adsctl state --watch --duration 1h -H 192.0.2.10 -t 192.0.2.10.1.1:851",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !watch && (cmd.Flags().Changed("count") || cmd.Flags().Changed("duration")) {
+				return errs.New(errs.Usage, "usage", "--count and --duration need --watch")
+			}
+			if duration < 0 {
+				return errs.New(errs.Usage, "usage", "--duration must not be negative")
+			}
+			if watch {
+				a.stream = true
+				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+					return a.watchState(ctx, d, count, duration)
+				})
+			}
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 				s, err := d.State(ctx)
 				if err != nil {
@@ -227,6 +258,9 @@ func newStateCmd(a *app) *cobra.Command {
 		},
 	}
 	t.flags(cmd)
+	cmd.Flags().BoolVar(&watch, "watch", false, "Print each change of the state")
+	cmd.Flags().Uint64Var(&count, "count", 0, "With --watch, end after this many states; 0 means no limit")
+	cmd.Flags().DurationVar(&duration, "duration", 0, "With --watch, end after this time; 0 means no limit")
 	return cmd
 }
 
@@ -297,21 +331,37 @@ type symbol struct {
 func newSymbolsCmd(a *app) *cobra.Command {
 	var t target
 	cmd := &cobra.Command{
-		Use:     "symbols [text]",
-		Short:   "List the symbols of a device",
-		Long:    "List the symbols of a device: all, or those with the text in their name, in upper or lower case.",
-		Example: "  adsctl symbols motor -H 192.0.2.10 -t 192.0.2.10.1.1",
+		Use:   "symbols [text or pattern]",
+		Short: "List the symbols of a device",
+		Long: `List the symbols of a device: all, or those with the text in their name, in upper or
+lower case.
+
+With * or ? the text is a pattern for the whole name, and finds members of structures
+and elements of arrays too: Main.*.speed, or Main.motors[*].on. Between two dots, * is
+any text and ? one character; ** is any number of names. For a pattern adsctl reads the
+type table of the device.`,
+		Example: "  adsctl symbols motor -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl symbols 'Main.*.speed' -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
-				all, err := d.Symbols(ctx)
+				pattern := len(args) == 1 && strings.ContainsAny(args[0], "*?")
+				var all []adscodec.Symbol
+				var err error
+				if pattern {
+					var types *client.Types
+					if types, err = d.Types(ctx); err == nil {
+						all, err = types.Find(ctx, args[0])
+					}
+				} else {
+					all, err = d.Symbols(ctx)
+				}
 				if err != nil {
 					return err
 				}
 				found := []symbol{}
 				rows := [][]string{{"NAME", "TYPE", "SIZE", "GROUP", "OFFSET", "FLAGS", "COMMENT"}}
 				for _, s := range all {
-					if len(args) == 1 && !strings.Contains(strings.ToLower(s.Name), strings.ToLower(args[0])) {
+					if len(args) == 1 && !pattern && !strings.Contains(strings.ToLower(s.Name), strings.ToLower(args[0])) {
 						continue
 					}
 					readOnly, persistent := s.Flags&adscodec.SymbolFlagReadOnly != 0, s.Flags&adscodec.SymbolFlagPersistent != 0
@@ -378,11 +428,6 @@ type located struct {
 	value
 }
 
-func newLocated(group, offset uint32, typ string, b []byte) located {
-	v := newValue(nil, adscodec.Symbol{Name: fmt.Sprintf("%#x:%#x", group, offset), Type: typ}, b)
-	return located{group, offset, v}
-}
-
 func (a *app) readLocation(cmd *cobra.Command, t *target, l *location, length string) error {
 	group, offset, err := l.parse()
 	if err != nil {
@@ -411,10 +456,13 @@ func (a *app) readLocation(cmd *cobra.Command, t *target, l *location, length st
 		if l.typ != "" && len(b) != n {
 			return errs.New(errs.Protocol, "invalid_answer", "%s has %d bytes, the device sent %d", l.typ, n, len(b))
 		}
-		v := newLocated(group, offset, l.typ, b)
+		v, err := (&typeTable{a: a, d: d}).value(ctx, atPlace(group, offset, l.typ), b)
+		if err != nil {
+			return err
+		}
 		return a.result("read", v.line(), struct {
 			Symbols []located `json:"symbols"`
-		}{[]located{v}})
+		}{[]located{{group, offset, v}}})
 	})
 }
 
@@ -426,7 +474,7 @@ func newReadCmd(a *app) *cobra.Command {
 		Use:   "read [name...]",
 		Short: "Read symbols by name, or a value by index group and offset",
 		Long: `Read the values of symbols. A structure or an array is printed as JSON, with the
-names of enumerations. For them adsctl first reads the type table of the device;
+names of enumerations. Main.list[1..4] stands for four elements of an array. For them adsctl first reads the type table of the device;
 a type that is not in it is printed as bytes in hex.
 
 With several names, a symbol that the device refuses does not stop the others:
@@ -442,6 +490,10 @@ how much.`,
 			}
 			if byLocation {
 				return a.readLocation(cmd, &t, &l, length)
+			}
+			args, err := expand(args)
+			if err != nil {
+				return err
 			}
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 				var lines []string
@@ -505,7 +557,7 @@ func (a *app) read(ctx context.Context, table *typeTable, name string) (value, e
 	if err != nil {
 		return value{}, fmt.Errorf("symbol %q: %w", name, err)
 	}
-	return table.value(s, b), nil
+	return table.value(ctx, s, b)
 }
 
 // release closes a handle. ctx must not have ended. It returns an error only
@@ -579,7 +631,7 @@ read, it writes nothing either way.`,
 				if asHex {
 					data, err = parseHex("value", text)
 				} else if l.used() {
-					data, err = encodeText(nil, l.typ, text)
+					err = checkPlace(l.typ, text)
 				}
 				if err != nil {
 					return err
@@ -590,11 +642,17 @@ read, it writes nothing either way.`,
 						return err
 					}
 					return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+						table := &typeTable{a: a, d: d}
+						if !asHex {
+							if data, err = table.encodePlace(ctx, l.typ, text); err != nil {
+								return err
+							}
+						}
 						*sent = true
 						if err := d.Write(ctx, group, offset, data); err != nil {
 							return errs.Changed(err)
 						}
-						v := newLocated(group, offset, l.typ, data)
+						v := located{group, offset, table.written(ctx, atPlace(group, offset, l.typ), data)}
 						return a.accepted("write", "wrote "+v.line(), struct {
 							located
 							Outcome string `json:"outcome"`
@@ -612,7 +670,7 @@ read, it writes nothing either way.`,
 					}
 					defer func() { _ = a.release(context.WithoutCancel(ctx), h) }() // the write was answered
 					table := &typeTable{a: a, d: d}
-					var bound *client.TypedHandle // for a type that needs the table
+					var bound *client.Variable[any] // for a type that needs the table
 					if !asHex {
 						typ := h.Symbol().Type
 						if !ascii(text) {
@@ -637,7 +695,7 @@ read, it writes nothing either way.`,
 							if err := h.Close(ctx); err != nil {
 								return fmt.Errorf("symbol %q: release the first handle: %w", args[0], err)
 							}
-							if bound, err = d.OpenTyped(ctx, table.types, args[0]); err != nil {
+							if bound, err = client.Open[any](ctx, table.types, args[0]); err != nil {
 								return unsupported(err)
 							}
 							h = bound.Raw()
@@ -649,7 +707,7 @@ read, it writes nothing either way.`,
 						if s, err = table.declared(ctx, s, args[0]); err != nil {
 							return err
 						}
-						if typed, data, err = symbolText(table.codec, s, text); err != nil {
+						if typed, data, err = table.symbolText(ctx, s, text); err != nil {
 							return err
 						}
 					}
@@ -669,7 +727,7 @@ read, it writes nothing either way.`,
 					if err != nil {
 						return errs.Changed(fmt.Errorf("symbol %q: %w", s.Name, err))
 					}
-					v := table.value(s, data)
+					v := table.written(ctx, s, data)
 					return a.accepted("write", "wrote "+v.line(), struct {
 						value
 						Outcome   string `json:"outcome"`

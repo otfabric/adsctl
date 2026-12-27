@@ -26,7 +26,7 @@ A command that ends by itself writes one document:
 
 | Command | `result` |
 |---|---|
-| `info` | `target`, `name`, `version`, the keys of `state`, `router`, `source` (the AMS address of adsctl) and `responseTimeMs`. With [Secure ADS](commands.md#secure-ads) also `tls`: `version`, `cipherSuite`, `fingerprint` (of the certificate of the router), `routerNetId` and `hostname`, which nothing verifies |
+| `info` | `target`, `name`, `version`, the keys of `state`, `router`, `source` (the AMS address of adsctl) and `responseTimeMs`. When the device tells: `stringEncoding` (`Latin-1` or `UTF-8`, of a `STRING` whose declaration does not say it) and `codePage` (of names, such as 1252). With [Secure ADS](commands.md#secure-ads) also `tls`: `version`, `cipherSuite`, `fingerprint` (of the certificate of the router), `routerNetId` and `hostname`, which nothing verifies |
 | `state` | `adsState`, `adsStateName`, `deviceState` |
 | `control` | `requestedAdsState`, `requestedAdsStateName`, `requestedDeviceState`, `outcome`: what was asked for, not what `state` would read |
 | `symbols` | `symbols`: a list of `name`, `type`, `size`, `indexGroup`, `indexOffset`, `readOnly`, `persistent`, `flags` (all of them, as a number), `comment` |
@@ -78,11 +78,15 @@ In `value`, an enumeration is always its number, also inside a structure, so tha
 
 ## Streams
 
-`watch` and `serve` write one document on each line (JSON Lines), with a `type` and a `record`:
+`watch`, `state --watch` and `serve` write one document on each line (JSON Lines), with a `type` and a `record`:
 
 ```json
 {"schemaVersion":"1.0","type":"sample","record":{"time":"2026-12-24T17:20:52.393635Z","name":"Main.x","type":"INT","value":1,"hex":"0100"}}
 ```
+
+### state
+
+With `--watch`, `type` is `state`; the record has `time`, the time of the device, the keys of the result of `state`, and `lost`, the number of states that adsctl received and dropped before this one, when there are any.
 
 ### watch
 

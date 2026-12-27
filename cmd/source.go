@@ -67,7 +67,8 @@ func (s *connection) show(ctx context.Context, got sampled) (value, bool, error)
 			return value{}, false, err
 		}
 	}
-	return s.table.value(symbol, got.Data), true, nil
+	v, err := s.table.value(ctx, symbol, got.Data)
+	return v, err == nil, err
 }
 
 func (s *connection) pending() (*sampled, time.Duration) { return nil, 0 }
@@ -148,9 +149,14 @@ func (s *session) show(ctx context.Context, got sampled) (value, bool, error) {
 	// it said that the type is INT, and for a text what is around it can say how it is
 	// encoded.
 	if elementary(v.declared) && !strings.Contains(strings.ToUpper(v.symbol.Type), "STRING") {
-		return (&typeTable{a: s.a}).value(v.symbol, got.Data), true, nil
+		return (&typeTable{a: s.a}).shown(nil, v.symbol, got.Data), true, nil
 	}
-	if err := s.verify(ctx, v); err != nil {
+	var shown value
+	err := s.verify(ctx, v)
+	if err == nil {
+		shown, err = v.table.value(ctx, v.symbol, got.Data)
+	}
+	if err != nil {
 		if ctx.Err() != nil { // the end, and no sample that is missing
 			return value{}, false, err
 		}
@@ -172,7 +178,7 @@ func (s *session) show(ctx context.Context, got sampled) (value, bool, error) {
 		v.unverified--
 	}
 	v.failing = time.Time{}
-	return v.table.value(v.symbol, got.Data), true, nil
+	return shown, true, nil
 }
 
 // verify makes sure that the table is that of the program there is now.

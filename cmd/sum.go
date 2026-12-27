@@ -208,6 +208,10 @@ not stop the others: every item is printed, and the exit code is 7 when any fail
 		Example: "  adsctl sum read Main.counter Main.speed 0x4020:8:REAL -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			args, err := expand(args)
+			if err != nil {
+				return err
+			}
 			items := make([]sumItem, len(args))
 			for i, arg := range args {
 				var err error
@@ -249,7 +253,10 @@ not stop the others: every item is printed, and the exit code is 7 when any fail
 						r.Error = errs.Classify(i.err)
 						lines = append(lines, output.Safe(r.Name)+": "+output.Safe(r.Error.Message))
 					} else {
-						v := table.value(i.symbol, i.data)
+						v, err := table.value(ctx, i.symbol, i.data)
+						if err != nil {
+							return err
+						}
 						r.value = &v
 						lines = append(lines, v.line())
 					}
@@ -332,7 +339,7 @@ read, it writes nothing either way.`,
 							return errs.New(errs.Usage, "usage", "%s: want group:offset:type, or group:offset with --hex", i.text)
 						}
 						if !asHex {
-							if i.data, err = encodeText(nil, i.symbol.Type, i.value); err != nil {
+							if err = checkPlace(i.symbol.Type, i.value); err != nil {
 								return errs.Invalid("%s: %w", i.text, err)
 							}
 						}
@@ -358,6 +365,9 @@ read, it writes nothing either way.`,
 				err := a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 					w.table = &typeTable{a: a, d: d}
 					if items[0].placed {
+						if err := w.encodePlaces(ctx); err != nil {
+							return err
+						}
 						return w.places(ctx)
 					}
 					w.guard = &guard{a: a, d: d, require: require}
@@ -402,14 +412,29 @@ func (w *sumWriter) load() func(context.Context, string) error {
 }
 
 // convert makes the bytes of all items, which are names.
-func (w *sumWriter) convert() error {
+func (w *sumWriter) convert(ctx context.Context) error {
 	for n := range w.items {
 		i := &w.items[n]
 		if i.err != nil {
 			return i.err
 		}
-		if err := i.fit(w.table.codec, w.asHex); err != nil {
+		if err := i.fit(ctx, w.table, w.asHex); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// encodePlaces makes the bytes of all items, which are places.
+func (w *sumWriter) encodePlaces(ctx context.Context) error {
+	for n := range w.items {
+		if i := &w.items[n]; !w.asHex {
+			var err error
+			if i.data, err = w.table.encodePlace(ctx, i.symbol.Type, i.value); err != nil {
+				e := *errs.Classify(err)
+				e.Message = i.text + ": " + e.Message
+				return &e
+			}
 		}
 	}
 	return nil
@@ -426,7 +451,7 @@ func (w *sumWriter) byHandle(ctx context.Context) error {
 		return err
 	}
 	w.access = accessHandle
-	if err := w.convert(); err != nil {
+	if err := w.convert(ctx); err != nil {
 		return err
 	}
 	if err := w.guard.check(ctx); err != nil {
@@ -438,7 +463,7 @@ func (w *sumWriter) byHandle(ctx context.Context) error {
 	}
 	*w.sent = true
 	results, err := w.table.d.SumWriteHandles(ctx, writes)
-	return w.done(results, err)
+	return w.done(ctx, results, err)
 }
 
 // byAddress writes names to their addresses, for a device without handles. Such
@@ -450,7 +475,7 @@ func (w *sumWriter) byAddress(ctx context.Context) error {
 	if err := resolve(ctx, w.table, w.items, w.load()); err != nil {
 		return err
 	}
-	if err := w.convert(); err != nil {
+	if err := w.convert(ctx); err != nil {
 		return err
 	}
 	if w.table.types != nil {
@@ -472,21 +497,21 @@ func (w *sumWriter) places(ctx context.Context) error {
 	}
 	*w.sent = true
 	results, err := w.table.d.SumWrite(ctx, requests)
-	return w.done(results, err)
+	return w.done(ctx, results, err)
 }
 
-func (w *sumWriter) done(results []adscodec.SumResult, err error) error {
+func (w *sumWriter) done(ctx context.Context, results []adscodec.SumResult, err error) error {
 	if err != nil {
 		return errs.Changed(sumError(err, len(w.items), "write"))
 	}
-	return w.sumWritten(results)
+	return w.sumWritten(ctx, results)
 }
 
 // fit converts the value to the type of the symbol and checks its size.
-func (i *sumItem) fit(types *adscodec.Types, asHex bool) error {
+func (i *sumItem) fit(ctx context.Context, table *typeTable, asHex bool) error {
 	if !asHex {
 		var err error
-		if _, i.data, err = symbolText(types, i.symbol, i.value); err != nil {
+		if _, i.data, err = table.symbolText(ctx, i.symbol, i.value); err != nil {
 			e := *errs.Classify(err)
 			e.Message = i.symbol.Name + ": " + e.Message
 			return &e
@@ -498,7 +523,7 @@ func (i *sumItem) fit(types *adscodec.Types, asHex bool) error {
 	return nil
 }
 
-func (w *sumWriter) sumWritten(results []adscodec.SumResult) error {
+func (w *sumWriter) sumWritten(ctx context.Context, results []adscodec.SumResult) error {
 	a, table, items := w.table.a, w.table, w.items
 	out := sumWritten{Access: w.access}
 	if w.guard != nil {
@@ -507,7 +532,7 @@ func (w *sumWriter) sumWritten(results []adscodec.SumResult) error {
 	var lines []string
 	for n, i := range items {
 		s := i.symbol
-		w := sumWrite{located: located{s.Group, s.Offset, table.value(s, i.data)}, Outcome: errs.Accepted}
+		w := sumWrite{located: located{s.Group, s.Offset, table.written(ctx, s, i.data)}, Outcome: errs.Accepted}
 		line := w.line() + ": "
 		if err := results[n].Err(); err != nil {
 			w.Error = errs.Classify(err)

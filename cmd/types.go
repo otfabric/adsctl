@@ -35,6 +35,7 @@ type typeTable struct {
 	failed  bool
 	checked time.Time
 	tooLong map[string]bool // symbols that the user was warned about
+	text    textStorage     // how a STRING is stored
 	broken  error           // the table may be from another program than the symbols
 }
 
@@ -93,7 +94,7 @@ func (t *typeTable) fetch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	t.types, t.codec, t.checked = types, codec, time.Now()
+	t.types, t.codec, t.checked, t.text = types, codec, time.Now(), notAsked
 	return nil
 }
 
@@ -130,6 +131,15 @@ func (t *typeTable) loadToWrite(ctx context.Context, typ string) error {
 		}
 	}
 	return &e
+}
+
+// symbolText is [symbolText] with the encoding of the program.
+func (t *typeTable) symbolText(ctx context.Context, s adscodec.Symbol, text string) (v any, b []byte, err error) {
+	types, err := t.toWrite(ctx, func(types *adscodec.Types) error { _, _, err := symbolText(types, s, text); return err })
+	if err != nil {
+		return nil, nil, err
+	}
+	return symbolText(types, s, text)
 }
 
 // check returns an error when the program of the device is no longer the one the
@@ -192,9 +202,30 @@ func (t *typeTable) openOnce(ctx context.Context, name string) (*client.Handle, 
 	return h, s, nil
 }
 
-// value returns what to print for a symbol.
-func (t *typeTable) value(s adscodec.Symbol, b []byte) value {
-	v := newValue(t.codec, s, b)
+// value returns what to print for a symbol. An error says that nobody knows what the
+// bytes mean.
+func (t *typeTable) value(ctx context.Context, s adscodec.Symbol, b []byte) (value, error) {
+	types, err := t.toShow(ctx, s, b)
+	if err != nil {
+		return value{}, fmt.Errorf("symbol %q: %w", s.Name, err)
+	}
+	return t.shown(types, s, b), nil
+}
+
+// written returns what to print for bytes that the device was sent. It has no error: the
+// outcome of the write is known, and nothing after it may hide that.
+func (t *typeTable) written(ctx context.Context, s adscodec.Symbol, b []byte) value {
+	types, err := t.toShow(ctx, s, b)
+	if err != nil {
+		t.noText(err)
+		t.text = isUnknown
+		types = t.text.with(t.codec)
+	}
+	return t.shown(types, s, b)
+}
+
+func (t *typeTable) shown(types *adscodec.Types, s adscodec.Symbol, b []byte) value {
+	v := newValue(types, s, b)
 	if v.tooLong && !t.tooLong[s.Name] {
 		if t.tooLong == nil {
 			t.tooLong = map[string]bool{}
