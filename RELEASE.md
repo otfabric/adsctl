@@ -2,6 +2,19 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.11.1
+
+**Date:** 2026-12-27
+**Previous release:** v0.11.0
+
+On go-ads v0.14.0. Commands, exit codes and JSON keys stay as they are. The name `INT16` comes from recorded traffic of a TwinCAT 2.11 controller; adsctl itself was not verified with a TwinCAT device.
+
+### Fixed
+
+- `INT` variables of TwinCAT 2.11 have a value in `read`, `watch` and `sum read`, and can be written with `write` and `sum write`. That version names their type `INT16`, so they were shown as bytes and refused. The output has the type `INT` now. adsctl reads the type table of the device for them, since a program can have a type `INT16` of its own: then that one counts. `watch` ends with `stale_types` when the program changes, as for every type that needs the table. Without a usable table nothing changes: they are shown as bytes, and nothing is written without `--hex`.
+
+---
+
 ## v0.11.0
 
 **Date:** 2026-12-27

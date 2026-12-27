@@ -47,8 +47,11 @@ func elementary(typ string) bool {
 const anyType = ""
 
 // declared adds to a symbol what the structure or the array around it says: that it
-// is an address, or how its text is encoded. name is the one it was asked by.
+// is an address, or how its text is encoded. name is the one it was asked by. With
+// the type table, INT16 of TwinCAT 2 becomes INT: go-ads decides that. Without it,
+// the type keeps its name, which load takes for one that needs the table.
 func (t *typeTable) declared(ctx context.Context, s adscodec.Symbol, name string) (adscodec.Symbol, error) {
+	s.Type = t.codec.TypeOf(s)
 	s, err := t.codec.Declaration(s, name, func(name string) (adscodec.Symbol, bool, error) {
 		outer, err := t.d.Symbol(ctx, name)
 		if errors.Is(err, adscodec.CodeSymbolNotFound) {
