@@ -44,6 +44,11 @@ func (w *sumWriter) open(ctx context.Context, load func(context.Context, string)
 	if err := w.openOnce(ctx); err != nil || load == nil {
 		return err
 	}
+	for _, i := range w.items {
+		if i.symbol.Type == "" {
+			return noType(i.text)
+		}
+	}
 	if err := w.declare(ctx); err != nil {
 		return err
 	}

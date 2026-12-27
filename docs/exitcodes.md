@@ -8,11 +8,11 @@
 | 4 | `transport` | No connection, or it was lost (`ExitTransport`) |
 | 5 | `timeout` | No answer in time, or fewer samples than `--count` within `--duration` (`ExitTimeout`) |
 | 6 | `protocol` | The device answered with an error, or with something that is not valid ADS (`ExitProtocol`) |
-| 7 | `partial` | The output is incomplete (`ExitPartial`): `read` got some of the symbols, not all; an item of `sum read` or `sum write` failed; the device acknowledged a `call`, but its result cannot be shown; a part of the search of `discover` failed; the file changed during `file read`; `watch --fail-on-overflow` lost a sample; or `watch --fail-on-gap` found that samples may be missing |
+| 7 | `partial` | The output is incomplete (`ExitPartial`): `read` got some of the symbols, not all; an item of `sum read` or `sum write`, or a member of `write --members`, failed; the device did not tell the size of every area of `memory`; the device acknowledged a `call`, but its result cannot be shown; a part of the search of `discover` failed; the file changed during `file read`; `watch --fail-on-overflow` lost a sample; or `watch --fail-on-gap` found that samples may be missing |
 | 8 | `unsupported` | The device does not have the service, or adsctl does not support the type or size (`ExitUnsupported`) |
 | 9 | `permission` | The device denied access, or its router refused the certificate (`ExitPermission`) |
 | 10 | `internal` | The output could not be written, or a bug (`ExitInternal`). For a change, look at its [outcome](#did-the-write-happen) |
-| 130 | `interrupted` | Ctrl-C or SIGTERM ended the command before it was done (`ExitInterrupted`). For `watch` without `--count`, and `serve`, that is the normal end: 0 |
+| 130 | `interrupted` | Ctrl-C or SIGTERM ended the command before it was done (`ExitInterrupted`). For `watch` without `--count`, and `serve`, that is the normal end: 0. A write with `--single-requests` still prints the outcome of each item |
 
 An error is an `error:` line on stderr, and often a `hint:` line with the usual cause ([troubleshooting.md](troubleshooting.md)). With `--format json` it is a document on stdout ([json-output.md](json-output.md#errors)).
 
@@ -47,6 +47,7 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `no_online_change_detection` | `unsupported` | The device does not tell about online changes, and `--require-online-change-detection` was given, or `call` without `--allow-undetected-online-change`. Nothing was written or called |
 | `limit` | `unsupported` | Larger or deeper than go-ads allows |
 | `result_unavailable` | `partial` | `call`: the device acknowledged the call, and its result cannot be shown. [Do not take it for a call that failed](#did-the-method-run) |
+| `skipped` | `partial` | `sum write` and `write --members` with `--single-requests`: the item was not sent, because an earlier one had no answer or its handle became invalid |
 | `file_not_found` | `protocol` | `file`: ADS error 0x70C, no such file or directory |
 | `file_exists` | `protocol` | `file write`, `file rename`: the file exists, and `--overwrite` was not given |
 | `is_directory` | `protocol` | `file`: the path is a directory |
@@ -75,7 +76,7 @@ A timeout or a lost connection does not prove that nothing was written. Every er
 
 A result has the `outcome` `accepted` too. It means that the device accepted the request. For `control` it does not mean that the device reached the state, and for a route it does not prove that the route is there or gone.
 
-In a result of `sum write` each item has an outcome of its own. An error of `sum write` is about all items: with `unknown`, the device may have written all of them, some or none. When the output failed after items had different outcomes, it is `unknown` too.
+In a result of `sum write` each item has an outcome of its own, and so has each member of `write --members`. An error of the whole command is about all items: with `unknown`, the device may have written all of them, some or none. When the output failed after items had different outcomes, it is `unknown` too.
 
 ### Did the method run?
 

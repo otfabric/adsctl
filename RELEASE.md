@@ -2,6 +2,35 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.15.0
+
+**Date:** 2026-12-28
+**Previous release:** v0.14.0
+
+On go-ads v0.19.1. Addresses such as `%MW10`, some members of a structure, `VARIANT`, unions, and devices without sum commands. Commands, exit codes and JSON keys stay as they are, and there are new ones, except for what is under Changed. The new functions were tested with simulators, most of them made with go-ads itself, and with no TwinCAT device.
+
+### Added
+
+- **Addresses**: `read`, `write`, `watch`, `sum read` and `sum write` take `%MW10`, `%IX2.7` or `%MD4:REAL` in place of a name.
+- **`adsctl memory`** shows how large the memory areas of a PLC are.
+- **`adsctl write Main.motor '{"speed": 30}' --members --yes`** writes the members that the JSON names, and leaves the others alone. Each has an outcome of its own.
+- **`VARIANT`**: `read` shows the value and its type, as `variantType` in JSON, and `write --type LREAL` or `--type 'INT[]'` gives it one.
+- **`write --pointer`** writes an address into a pointer. Its JSON has no `hex`.
+- **`'Main.list.items[]'`** reads the elements in use of an array whose length another variable has.
+- **`--single-requests`** sends a request for each item to a device without sum commands. adsctl never does so by itself, and stops at the first item without an answer: the others are `not_sent`.
+- `call` takes arrays, `VAR_IN_OUT`, and bytes whose length another input has.
+- `adsctl serve` has unions, `VARIANT` and the areas of inputs, outputs, retain and data, in its configuration file.
+
+### Changed
+
+- `write` takes a union, as JSON with one of its members that is as long as the union. It refused every union.
+- `read` shows the value of a `VARIANT`, when the device gives it. It showed the bytes of the symbol, and `hex` in JSON has those of the value now, as the device sent them. `sum read` still shows those of the symbol.
+- `adsctl serve` keeps the value of a symbol of the type `VARIANT` with its type. A file that gives its bytes in `hex`, or declares a type with that name, works as before.
+- When a device tells where a symbol is and not its type, the error of a write says so. Such a symbol is still not written, except with `--hex`.
+- A name that begins with `%` is an address now, and one that is not valid is an error of the command line.
+
+---
+
 ## v0.14.0
 
 **Date:** 2026-12-27

@@ -72,6 +72,11 @@ func unclear(s adscodec.Symbol) bool {
 	return s.Flags&adscodec.SymbolFlagAttributes != 0 && s.Attributes == nil && strings.HasPrefix(strings.ToUpper(s.Type), "STRING")
 }
 
+// noType is the error of a value for a symbol of which the device tells only the place.
+func noType(name string) error {
+	return errs.New(errs.Unsupported, "unsupported_type", "the device does not tell the type of %s: give the bytes with --hex", name)
+}
+
 func ascii(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
 }
@@ -256,6 +261,13 @@ type renderer struct {
 func render(types *adscodec.Types, typ string, v any, forPeople bool, limit int) (string, bool) {
 	r := renderer{types: types, forPeople: forPeople, limit: limit}
 	r.value(adscodec.DataType{Type: typ}, v)
+	return string(r.b), !r.full
+}
+
+// renderList is render for several values of one type, as a JSON list.
+func renderList(types *adscodec.Types, typ string, list []any, forPeople bool, limit int) (string, bool) {
+	r := renderer{types: types, forPeople: forPeople, limit: limit}
+	r.array(adscodec.DataType{Type: typ}, 1, list)
 	return string(r.b), !r.full
 }
 

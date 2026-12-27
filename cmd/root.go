@@ -95,7 +95,7 @@ Secure ADS has both, and is experimental: see --tls-cert of each command.`,
 	f.CountVarP(&a.verbose, "verbose", "v", "Log connections to stderr")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "Write no warnings or log to stderr")
 	_ = root.RegisterFlagCompletionFunc("format", cobra.FixedCompletions([]string{"text", "json"}, cobra.ShellCompDirectiveNoFileComp))
-	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newSumCmd(a), newMethodsCmd(a), newCallCmd(a), newDiscoverCmd(a), newDoctorCmd(a), newRouteCmd(a), newFileCmd(a), newSystemCmd(a), newServeCmd(a), newVersionCmd(a))
+	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newSumCmd(a), newMethodsCmd(a), newCallCmd(a), newDiscoverCmd(a), newDoctorCmd(a), newMemoryCmd(a), newRouteCmd(a), newFileCmd(a), newSystemCmd(a), newServeCmd(a), newVersionCmd(a))
 	return root
 }
 
@@ -209,6 +209,8 @@ func runWith(ctx context.Context, args []string, stdin io.Reader, t terminal, st
 	switch {
 	case err == nil:
 		return errs.ExitOK
+	case errors.Is(err, errs.ErrStopped):
+		return errs.ExitInterrupted
 	case errors.Is(err, errs.ErrPartial):
 		return errs.ExitPartial
 	}

@@ -47,7 +47,7 @@ Start with `adsctl doctor` and the address of the device, or with `adsctl info -
 
 ## sum read or sum write ends with exit 8
 
-The device has no sum commands. `adsctl read` and `adsctl write` do the same with one request for each symbol.
+The device has no sum commands. [`--single-requests`](commands.md#flags-of-the-commands-that-connect) sends a request for each item, and so do `adsctl read` and `adsctl write`.
 
 With `no_handles`, `sum write` found that the device has no handles for symbols. `adsctl write` needs them too. [`--allow-unverified-addresses`](commands.md#sum-write) writes to addresses, which is safe only while nobody changes the PLC program.
 
@@ -67,6 +67,10 @@ Samples may be missing there: the connection was lost, or the device ended the s
 ## watch loses samples
 
 `[3 lost]` on a line, and the count at the end, are samples adsctl received and had to drop, because the output was slower than the device. Write to a file instead of a terminal, or use a longer `--cycle`. With `--fail-on-overflow` a loss is an error.
+
+## `does not tell the type of` a symbol
+
+The device tells where the symbol is, and not what it is. `adsctl read` shows its bytes, and `adsctl write --hex` writes them. By [address](commands.md#read), `--type` says what it is.
 
 ## A warning that the device does not tell about online changes
 

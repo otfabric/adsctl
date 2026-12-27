@@ -4,9 +4,11 @@ package cmd
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -288,7 +290,13 @@ next:
 			if p.Flags&adscodec.ParameterFlagIn == 0 || !strings.EqualFold(p.Name, in.name) {
 				continue
 			}
-			v, err := textValue(types, p.Type, in.text)
+			var v any
+			var err error
+			if p.LengthIs != 0 { // a pointer to as many bytes as another input says
+				v, err = parseHex("value", in.text)
+			} else {
+				v, err = textValue(types, p.Type, in.text)
+			}
 			if err != nil {
 				e := *errs.Classify(err)
 				e.Message = "input " + p.Name + ": " + e.Message
@@ -331,7 +339,13 @@ func showResult(types *adscodec.Types, m adscodec.Method, got client.MethodResul
 	left := maxRendered
 	show := func(name, typ string, v any) (returned, string, error) {
 		shown := value{Name: name, Type: typ}
-		ok := shown.show(types, v, left)
+		ok := false
+		if b, isBytes := v.([]byte); isBytes { // behind a pointer
+			shown.text, ok = "0x"+hex.EncodeToString(b), 2*len(b) <= left
+			shown.Value = json.RawMessage(strconv.Quote(shown.text))
+		} else {
+			ok = shown.show(types, v, left)
+		}
 		text := shown.text + " (" + output.Safe(typ) + ")"
 		doc, _ := shown.Value.(json.RawMessage)
 		if left -= max(len(doc), len(text)); !ok || left < 0 {
@@ -374,7 +388,9 @@ runs code in the PLC and can move a machine. The PLC program has to allow calls 
 the method, with the attribute TcRpcEnable.
 
 Every input needs a value, in the form that adsctl write takes: nothing has a
-default. A return value such as FALSE is a result, not an error: the exit code is 0
+default. An array is JSON, and so is what is both an input and an output. A pointer to
+bytes with the attribute TcRpcLengthIs takes the bytes in hex, and the input with their
+length has to fit them. A return value such as FALSE is a result, not an error: the exit code is 0
 when the device acknowledged the call.
 
 The call is never repeated. An error says whether the method was not called, may

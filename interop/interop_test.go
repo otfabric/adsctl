@@ -27,15 +27,15 @@ const subnet = "10.215.0."
 // The adapters of ads-interop.
 var adapters = []string{"beckhoff-dotnet", "adslib", "ads-rs", "ads-client", "ads-async", "plc4x", "pyads"}
 
-// The images of ads-interop v0.9.0, from the manifest.json of its release.
+// The images of ads-interop v0.10.0, from the manifest.json of its release.
 var images = map[string]string{
-	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:5bcb9a6db44ac05655163a25fa7dd5618f0a15f97bac6a0cfb3aedec5dc8636c",
-	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:9b0f8bce0eaf9b81378b446d61983fee4343c1f3aa51d82d848d5bf6deaa9179",
-	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:d3ba11d376435e4965321bada7f7e502a465c47de46c478613c483d10562f68d",
-	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:51ab37140664ff9a2d357abf9dc8b2fe7f39857e5a83cc6c0b50bfdca41ba1df",
-	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:67d1e27eb5eb9736abaa24a82122e964f4c9da7454f659dbb7fcc7d678ae697e",
-	"plc4x":           "ghcr.io/otfabric/ads-interop-plc4x@sha256:d9f91394ef860722bf609fa89d5a4cd6f9ac4ee093b599afe8f6ea7229dad0f2",
-	"pyads":           "ghcr.io/otfabric/ads-interop-pyads@sha256:963b7298bec023f89d839f3d1018d2b65f06827e8870ca7ccdee88b2bd43d717",
+	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:e8aec70e3c64ac8d8f99809b1d33011d8859a0f0c8958d5af0d74f25e0af8353",
+	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:8b3e66101ec4921c38a5b439d68bb1b29a9bf901b48dcd16602f4e1b06414db8",
+	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:1d8807f7fc11f0c86fc23c5bc3d27fb5b3a2327d28b19ad69944776126ac959c",
+	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:9899b9b42ba60d35fe22c9e9fca0c7d278a0dbb3efb59aeee15a380bd9930bac",
+	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:f9bdb80f08e39db60b61bdc381d4e32192120f2271271aeb3e1449e3ee6df056",
+	"plc4x":           "ghcr.io/otfabric/ads-interop-plc4x@sha256:b865fd830c4b3cfc2d50731fcb4e128ecf10e3447eeb12c08a44a0e11ebb76b0",
+	"pyads":           "ghcr.io/otfabric/ads-interop-pyads@sha256:932c56c702a4b3d083c4eade859276893a5cd63f32ade45cb0a58b844e61fa20",
 }
 
 // image returns the image of an adapter: the pinned one, unless
@@ -239,6 +239,11 @@ func testClient(t *testing.T, net string) {
 		{8, "the device has no sum commands: use adsctl read", []string{"sum", "read", "Main.scratchDint", "Main.watched"}},
 		// It has handles, so the flag must not lead to the addresses.
 		{8, "the device has no sum commands: use adsctl write", []string{"sum", "write", "Main.scratchDint=1", "Main.watched=1", "--yes", "--allow-unverified-addresses"}},
+		// With --single-requests, which members need too.
+		{0, "Main.scratchDint = 21 (DINT): accepted\nMain.watched = 22 (", []string{"sum", "write", "Main.scratchDint=21", "Main.watched=22", "--yes", "--single-requests"}},
+		{0, "Main.scratchDint = 21 (DINT)\nMain.watched = 22 (", []string{"sum", "read", "Main.scratchDint", "Main.watched", "--single-requests"}},
+		{0, "Main.struct1.flag: accepted\nMain.struct1.ratio: accepted\n", []string{"write", "Main.struct1", `{"flag": true, "ratio": 0.25}`, "--members", "--yes", "--single-requests"}},
+		{0, `{"flag": true, "count": -5, "ratio": 0.25} (ST_Sample)`, []string{"read", "Main.struct1"}},
 		{0, "Main.watched = ", []string{"watch", "Main.watched", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length"}},
 		{0, `"lost":0,"malformed":0,"compatibility":`, []string{"watch", "Main.watched", "--count", "1", "--duration", "10s", "--compat", "dotnet-notification-length", "--format=json"}},
 		{5, "--compat dotnet-notification-length", []string{"watch", "Main.watched", "--count", "1", "--duration", "2s"}},
@@ -521,6 +526,9 @@ func testRust(t *testing.T, net string) {
 		{7, "0x1:0x0 = 7 (INT): refused: ", "", []string{"sum", "write", "0x4020:40:DINT=6", "1:0:INT=7", "0x4020:50:INT=8", "--yes"}},
 		{0, "= 6 (DINT)", "", []string{"read", "-g", "0x4020", "-o", "40", "--type", "DINT"}},
 		{0, "= 8 (INT)", "", []string{"read", "-g", "0x4020", "-o", "50", "--type", "INT"}},
+		{0, "wrote %MD40 = -9 (DINT)", "", []string{"write", "%MD40:DINT", "--yes", "--", "-9"}},
+		{0, "%MD40 = -9 (DINT)\n%MW50 = 8 (WORD)\n", "", []string{"read", "%MD40:DINT", "%MW50"}},
+		{0, "= -9 (DINT)", "", []string{"read", "-g", "0x4020", "-o", "40", "--type", "DINT"}},
 	} {
 		s.check(t, run)
 	}
@@ -541,6 +549,8 @@ func testMethods(t *testing.T, net string) {
 		{0, "returned true (BOOL)\ntotal = 305419896 (DINT)\npart = -3 (SINT)\n", "", call("INTERLEAVED", "y=4000000000", "x=9")},
 		{0, `returned "xyz" (STRING(5))`, "", call("Text", "s=Gr\u00fc\u00dfe", "n=5")},
 		{0, `returned {"flag": false, "count": -77, "ratio": 0.5} (ST_Sample)` + "\nok = true (BOOL)\n", "", call("Structure", "n=7", `s={"flag": true, "count": 77, "ratio": -0.25}`)},
+		{0, "returned [-200, 32767] (ARRAY [0..1] OF INT)\ntotals = [32667, -70000] (ARRAY [0..1] OF DINT)\n", "", call("Lists", "n=3", "samples=[100, -200, 32767]")},
+		{0, "returned true (BOOL)\ntotal = 69995 (DINT)\nold = 70000 (DINT)\n", "", call("Exchange", "add=-5", "total=70000")},
 		{0, "Main.block#Nothing was acknowledged", "", call("Nothing")},
 		// The server answers with an error after the method ran.
 		{6, "outcome: unknown", "", call("Mixed", "a=false", "b=1.5", "c=-2")},

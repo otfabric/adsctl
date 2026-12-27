@@ -46,11 +46,12 @@ type serveDevice struct {
 	Name    string        `json:"name"`
 	Types   []serveType   `json:"types"`
 	Symbols []serveSymbol `json:"symbols"`
+	Areas   []serveArea   `json:"areas"`
 	Version *serveVersion `json:"version"`
 }
 
 func (d serveDevice) empty() bool {
-	return d.Address == "" && d.Name == "" && d.Types == nil && d.Symbols == nil && d.Version == nil
+	return d.Address == "" && d.Name == "" && d.Types == nil && d.Symbols == nil && d.Areas == nil && d.Version == nil
 }
 
 // defaultName is that of a device without another one.
@@ -77,42 +78,55 @@ type serveSymbol struct {
 	Hex      string    `json:"hex"` // for types that are not declared
 	Writable bool      `json:"writable"`
 	Comment  string    `json:"comment"`
+
+	VariantType string `json:"variantType"` // of the value of a VARIANT, with [] for an array
+	variant     bool   // see findVariants
 }
 
 // serveText is the text of a value. In the file it can also be the JSON itself:
 // an object, an array, a number or a boolean.
-type serveText string
+type serveText struct {
+	text string
+	set  bool // also to the empty text
+}
 
 // UnmarshalJSON implements [json.Unmarshaler].
 func (t *serveText) UnmarshalJSON(b []byte) error {
+	t.set = true
 	if b[0] == '"' {
-		return json.Unmarshal(b, (*string)(t))
+		return json.Unmarshal(b, &t.text)
 	}
-	*t = serveText(b)
+	t.text = string(b)
 	return nil
 }
 
 // parseSymbol takes name:type[:rw][=value].
 func parseSymbol(s string) (serveSymbol, error) {
-	spec, value, _ := strings.Cut(s, "=")
+	spec, value, set := strings.Cut(s, "=")
 	p := strings.Split(spec, ":")
 	if len(p) < 2 || len(p) > 3 || len(p) == 3 && p[2] != "rw" {
 		return serveSymbol{}, errs.Invalid("--symbol %q: want name:type[:rw][=value]", s)
 	}
-	return serveSymbol{Name: p[0], Type: p[1], Writable: len(p) == 3, Value: serveText(value)}, nil
+	return serveSymbol{Name: p[0], Type: p[1], Writable: len(p) == 3, Value: serveText{value, set}}, nil
 }
 
 func (s serveSymbol) symbol(types *adscodec.Types) (server.Symbol, error) {
 	out := server.Symbol{Name: s.Name, Type: s.Type, Comment: s.Comment, Writable: s.Writable}
 	var err error
 	switch {
-	case s.Hex != "" && s.Value != "":
+	case s.variant:
+		if out.Type = adscodec.VariantType; s.Hex != "" || (s.VariantType != "") != s.Value.set {
+			err = errs.Invalid("a VARIANT has a value with its variantType, or neither")
+		}
+	case s.VariantType != "":
+		err = errs.Invalid("variantType is for a VARIANT")
+	case s.Hex != "" && s.Value.text != "":
 		err = errs.Invalid("value and hex exclude each other")
 	case s.Hex != "":
 		out.Data, err = parseHex("hex", s.Hex)
 		out.Size = len(out.Data)
-	case s.Value != "":
-		out.Data, err = encodeText(types, s.Type, string(s.Value))
+	case s.Value.text != "":
+		out.Data, err = encodeText(types, s.Type, s.Value.text)
 	}
 	if err != nil {
 		return out, errs.Invalid("symbol %q: %w", s.Name, err)
@@ -286,6 +300,9 @@ func (d serveDevice) device(opts []server.Option, control bool) (*server.Server,
 	if err != nil {
 		return nil, err
 	}
+	if d.findVariants() {
+		entries = withVariants(entries)
+	}
 	types, err := adscodec.NewTypes(entries, adscodec.TypeLimits{})
 	if err = errors.Join(err, s.AddTypes(entries...)); err != nil {
 		return nil, errs.Invalid("types: %w", err)
@@ -295,8 +312,16 @@ func (d serveDevice) device(opts []server.Option, control bool) (*server.Server,
 		if err != nil {
 			return nil, err
 		}
-		if err := s.AddSymbol(v); err != nil {
+		if err = s.AddSymbol(v); err == nil && sym.VariantType != "" {
+			err = sym.setVariant(s, types)
+		}
+		if err != nil {
 			return nil, errs.Invalid("%w", err)
+		}
+	}
+	for _, area := range d.Areas {
+		if err := area.add(s); err != nil {
+			return nil, errs.Invalid("area %q: %w", area.Area, err)
 		}
 	}
 	if control {

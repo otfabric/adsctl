@@ -225,10 +225,10 @@ func TestSumWriteByHandle(t *testing.T) {
 		{"one handle, one unsupported", with(plain, flag), nth(open, open, r702), 6, []string{"not_sent", `"adsError": 1794`}, 1, 0, 0, 1},
 		{"the same, the other way round", with(plain, flag), nth(open, r702, open), 6, []string{"not_sent", `"adsError": 1794`}, 1, 0, 0, 1},
 		{"the same, one after the other", with(plain, flag), all(swap(sumOpen, r701), from(3, swap(open, r702), open)), 6, []string{"not_sent", `"adsError": 1794`}, 1, 0, 0, 1},
-		{"handles, no entries", with(plain, flag), swap(entries, r702), 6, []string{"not_sent", `"adsError": 1794`}, 2, 0, 0, 1},
-		{"handles, no entries in a sum command", with(plain, flag), swap(entries, r702, sumOpen), 6, []string{"not_sent", `"adsError": 1794`}, 2, 0, 0, 1},
+		{"handles, no entries", with(plain, flag), swap(entries, r702), 8, []string{"not_sent", "does not tell the type of Main.x"}, 2, 0, 0, 1},
+		{"handles, no entries in a sum command", with(plain, flag), swap(entries, r702, sumOpen), 8, []string{"not_sent", "does not tell the type of Main.x"}, 2, 0, 0, 1},
 		{"handles, no sum command for the entries", with(plain, flag), swap(sumOpen, r701, entries), 8, []string{"not_sent", `"adsError": 1793`}, 2, 0, 0, 1},
-		{"handles, no entries, one after the other", with(plain, flag), all(swap(sumOpen, r701), swap(entries, r702)), 6, []string{"not_sent", `"adsError": 1794`}, 2, 0, 0, 1},
+		{"handles, no entries, one after the other", with(plain, flag), all(swap(sumOpen, r701), swap(entries, r702)), 8, []string{"not_sent", "does not tell the type of Main.x"}, 2, 0, 0, 1},
 		{"no handles any more after the type table", []string{"Main.x=5", "Main.state=Set", flag}, from(2, swap(open, r702), open), 6, []string{"not_sent", `"adsError": 1794`}, 2, 0, 0, 1},
 		{"no answer to the open", with(plain, flag), drop(open), 5, []string{"not_sent"}, 0, 0, 0, 1},
 

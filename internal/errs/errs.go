@@ -60,6 +60,9 @@ var exitCodes = map[Kind]int{
 // ErrPartial ends a command that wrote a result in which some items failed.
 var ErrPartial = errors.New("some items failed")
 
+// ErrStopped is ErrPartial when a signal ended the command before all items were sent.
+var ErrStopped = fmt.Errorf("%w: interrupted", ErrPartial)
+
 // Outcomes of a request that changes the device.
 const (
 	NotSent  = "not_sent" // it was not transmitted
@@ -147,7 +150,7 @@ func WithAccess(err error, access string) error {
 func Changed(err error) *Error {
 	code, refused := errors.AsType[adscodec.ReturnCode](err)
 	switch {
-	case errors.Is(err, client.ErrNotSent), errors.Is(err, discovery.ErrNotSent):
+	case errors.Is(err, client.ErrNotSent), errors.Is(err, client.ErrSkipped), errors.Is(err, discovery.ErrNotSent):
 		return WithOutcome(err, NotSent)
 	case refused && !noAnswer[code]:
 		return WithOutcome(err, Refused)
@@ -290,6 +293,8 @@ func Classify(err error) *Error {
 	}
 	netErr, isNet := errors.AsType[net.Error](err)
 	switch {
+	case errors.Is(err, client.ErrSkipped): // whatever happened to an item before it
+		set(Partial, "skipped")
 	case errors.Is(err, context.Canceled):
 		set(Interrupted, "interrupted")
 	case errors.Is(err, secure.ErrConfig):
@@ -348,7 +353,7 @@ func Classify(err error) *Error {
 		set(Unsupported, "unsupported_type")
 	case errors.Is(err, client.ErrLimit), errors.Is(err, adscodec.ErrTypeLimit), errors.Is(err, discovery.ErrLimit):
 		set(Unsupported, "limit")
-	case errors.Is(err, adscodec.ErrValue), errors.Is(err, ams.ErrInvalidAddress), errors.Is(err, server.ErrSymbol), errors.Is(err, server.ErrType):
+	case errors.Is(err, adscodec.ErrValue), errors.Is(err, adscodec.ErrMapping), errors.Is(err, ams.ErrInvalidAddress), errors.Is(err, server.ErrSymbol), errors.Is(err, server.ErrType):
 		set(InvalidInput, "invalid_value")
 	case isNet && netErr.Timeout():
 		set(Timeout, "timeout")

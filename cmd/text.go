@@ -111,9 +111,14 @@ func (t *typeTable) toWrite(ctx context.Context, convert func(*adscodec.Types) e
 // text is shown as bytes then. An answer that the program changed is one, as is a
 // connection that no longer works: nobody knows then what the bytes mean.
 func (t *typeTable) toShow(ctx context.Context, s adscodec.Symbol, b []byte) (*adscodec.Types, error) {
+	return t.toShowText(ctx, b, func(types *adscodec.Types) error { _, err := types.DecodeSymbol(s, b); return err })
+}
+
+// toShowText is toShow for bytes that decode converts.
+func (t *typeTable) toShowText(ctx context.Context, b []byte, decode func(*adscodec.Types) error) (*adscodec.Types, error) {
 	if t.text == notAsked {
 		high := slices.ContainsFunc(b, func(c byte) bool { return c >= utf8.RuneSelf })
-		if !high || !needsText(t.codec, func(types *adscodec.Types) error { _, err := types.DecodeSymbol(s, b); return err }) {
+		if !high || !needsText(t.codec, decode) {
 			return t.codec, nil
 		}
 		text, err := t.ask(ctx)

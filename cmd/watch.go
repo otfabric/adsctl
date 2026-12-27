@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -107,6 +108,8 @@ func newWatchCmd(a *app) *cobra.Command {
 		Long: `Subscribe to symbols and print a line for each sample, until a signal ends it.
 A device usually sends the current value first.
 
+A name can be an address of the PLC, as for adsctl read: %MW10 or %MD4:REAL.
+
 The time is that of the device. When adsctl cannot keep up, the oldest samples of
 a symbol are dropped, and the next line says how many. A summary at the end counts
 the samples of every symbol, printed and lost, and the malformed frames. When every
@@ -142,6 +145,12 @@ the first gap instead.`,
 			args, err := expand(args)
 			if err != nil {
 				return err
+			}
+			if err := checkAddresses(args); err != nil {
+				return err
+			}
+			if (again.on || again.failOnGap) && slices.ContainsFunc(args, isAddress) {
+				return errs.New(errs.Usage, "usage", "--reconnect and --fail-on-gap need names: after a new connection, nothing tells whether an address still belongs to the same variable")
 			}
 			a.stream = true
 			if again.on || again.failOnGap {

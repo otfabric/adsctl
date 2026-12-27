@@ -174,8 +174,11 @@ type value struct {
 	Value    any    `json:"value,omitempty"`
 	EnumName string `json:"enumName,omitempty"`
 	Hex      string `json:"hex"`
-	text     string // for people
-	tooLong  bool   // as JSON, so there are only the bytes
+
+	VariantType string `json:"variantType,omitempty"` // of the value of a VARIANT
+
+	text    string // for people
+	tooLong bool   // as JSON, so there are only the bytes
 }
 
 func newValue(types *adscodec.Types, s adscodec.Symbol, b []byte) value {
@@ -223,6 +226,9 @@ func (v value) line() string {
 	typ := v.Type
 	if typ == "" {
 		typ = fmt.Sprintf("%d bytes", len(v.Hex)/2)
+	}
+	if v.VariantType != "" {
+		typ = "VARIANT of " + v.VariantType
 	}
 	return output.Safe(v.Name) + " = " + v.text + " (" + output.Safe(typ) + ")"
 }
