@@ -140,7 +140,7 @@ With `*` or `?`, it is a pattern for the whole name, and finds members of struct
 - A date or a time is printed as the literal of a PLC program: `T#1h30m`, `TOD#15:36:55`, `D#2026-12-31`, `DT#2026-12-31-15:36:55`, and the same with `LTIME#`, `LTOD#`, `LDATE#` and `LDT#`. ADS sends no time zone: it is what the clock of the device shows. What does not fit is printed as the number the device keeps, such as a `DATE` that is not at midnight ([LIMITATIONS.md](../LIMITATIONS.md)).
 - An enumeration is printed as the name of its value, or as the number when it has no name. An alias or a subrange is printed as what it stands for, and a pointer as its address.
 - A part has a name of its own: `Main.motor.speed`, `Main.list[3]`. `'Main.list[1..4]'` stands for four elements, here and in `sum read` and `watch`: at most 1000, and with one dimension only.
-- A `VARIANT` is printed as the value it has now, with its type: `Main.v = 5 (VARIANT of INT)`, `[1, 2] (VARIANT of INT[])` for several, or `empty`. Its bytes are only an address. When the device gives no such value, or does not describe its type, a warning says so and you get those bytes. In JSON, `hex` has the bytes of what is shown: the value or the symbol. `sum read` always shows the bytes of the symbol, and so does `watch` when the device takes a subscription to them: `adsctl serve` does not.
+- A `VARIANT` is printed as the value it has now, with its type: `Main.v = 5 (VARIANT of INT)`, `[1, 2] (VARIANT of INT[])` for several, or `empty`. Its bytes are only an address. When the device gives no such value, or does not describe its type, a warning says so and you get those bytes. In JSON, `hex` has the bytes that the device sent for what is shown: the value or the symbol. `sum read` always shows the bytes of the symbol, and so does `watch` when the device takes a subscription to them: `adsctl serve` does not.
 - `'Main.list.items[]'` stands for the elements in use of an array whose length another variable has, as the attribute `TcArrayLengthIs` in its declaration says. Another array is an error. Also for `sum read`.
 - Of a type that the device does not describe you get the bytes in hex.
 - TwinCAT 2.11 calls an `INT` `INT16` in its symbol table. adsctl takes it for `INT` and shows that name, when the type table of the device has no type `INT16`: a program can have one of its own. Without a usable table you get the bytes, and `write` and `sum write` write nothing. `symbols` shows the name that the device gives.
@@ -224,11 +224,12 @@ For a structure or an array:
 
 - The device has to describe the type with a GUID.
 - adsctl does not empty a `VARIANT`.
+- In JSON, `hex` has the bytes of the value. It is not there for a text that is stored differently in a program with UTF-8: how the device stores it is asked twice, for the output and for the write.
 - adsctl was tested with devices made with go-ads only.
 
 ### An address in a pointer
 
-`adsctl write Main.p 0x1F40 --pointer --yes` writes a number into a variable that is a pointer. **A wrong address can crash the PLC program or damage its data**, and nothing can check one. Without the flag, adsctl refuses such a variable.
+`adsctl write Main.p 0x1F40 --pointer --yes` writes a number into a variable that is a pointer. **A wrong address can crash the PLC program or damage its data**, and nothing can check one. Without the flag, adsctl refuses such a variable. The JSON of the result has the address in `value` and no `hex`, since adsctl does not know for sure how many bytes the write had.
 
 ### Online changes
 

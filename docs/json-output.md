@@ -73,7 +73,7 @@ The report of an upload is in `result`, and for an error in `file`, also when th
 | `value` | A boolean, a number or a string; an object for a structure, and an array for an array, one in the other for several dimensions. Not present for a type that the device does not describe, or when it would take more than 16 MiB |
 | `enumName` | The name of the value of an enumeration, when it has one |
 | `variantType` | The type of the value of a `VARIANT`, with `[]` for several. `value` and `hex` are then those of that value. Not present for an empty one, which has no value either |
-| `hex` | The bytes, always, except in the result of `call` |
+| `hex` | The bytes, as they were read or sent. Not present in the result of `call`, of `write --pointer`, and of `write --type` for some texts: [see there](commands.md#the-value-of-a-variant) |
 
 `LINT` and `ULINT` go beyond the 53 bits that JavaScript and jq keep exactly: use `hex` where that matters. `NaN`, `+Inf` and `-Inf` are strings, because JSON has no number for them.
 

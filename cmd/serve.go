@@ -85,25 +85,29 @@ type serveSymbol struct {
 
 // serveText is the text of a value. In the file it can also be the JSON itself:
 // an object, an array, a number or a boolean.
-type serveText string
+type serveText struct {
+	text string
+	set  bool // also to the empty text
+}
 
 // UnmarshalJSON implements [json.Unmarshaler].
 func (t *serveText) UnmarshalJSON(b []byte) error {
+	t.set = true
 	if b[0] == '"' {
-		return json.Unmarshal(b, (*string)(t))
+		return json.Unmarshal(b, &t.text)
 	}
-	*t = serveText(b)
+	t.text = string(b)
 	return nil
 }
 
 // parseSymbol takes name:type[:rw][=value].
 func parseSymbol(s string) (serveSymbol, error) {
-	spec, value, _ := strings.Cut(s, "=")
+	spec, value, set := strings.Cut(s, "=")
 	p := strings.Split(spec, ":")
 	if len(p) < 2 || len(p) > 3 || len(p) == 3 && p[2] != "rw" {
 		return serveSymbol{}, errs.Invalid("--symbol %q: want name:type[:rw][=value]", s)
 	}
-	return serveSymbol{Name: p[0], Type: p[1], Writable: len(p) == 3, Value: serveText(value)}, nil
+	return serveSymbol{Name: p[0], Type: p[1], Writable: len(p) == 3, Value: serveText{value, set}}, nil
 }
 
 func (s serveSymbol) symbol(types *adscodec.Types) (server.Symbol, error) {
@@ -111,18 +115,18 @@ func (s serveSymbol) symbol(types *adscodec.Types) (server.Symbol, error) {
 	var err error
 	switch {
 	case s.variant:
-		if out.Type = adscodec.VariantType; s.Hex != "" || (s.VariantType == "") != (s.Value == "") {
+		if out.Type = adscodec.VariantType; s.Hex != "" || (s.VariantType != "") != s.Value.set {
 			err = errs.Invalid("a VARIANT has a value with its variantType, or neither")
 		}
 	case s.VariantType != "":
 		err = errs.Invalid("variantType is for a VARIANT")
-	case s.Hex != "" && s.Value != "":
+	case s.Hex != "" && s.Value.text != "":
 		err = errs.Invalid("value and hex exclude each other")
 	case s.Hex != "":
 		out.Data, err = parseHex("hex", s.Hex)
 		out.Size = len(out.Data)
-	case s.Value != "":
-		out.Data, err = encodeText(types, s.Type, string(s.Value))
+	case s.Value.text != "":
+		out.Data, err = encodeText(types, s.Type, s.Value.text)
 	}
 	if err != nil {
 		return out, errs.Invalid("symbol %q: %w", s.Name, err)

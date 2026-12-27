@@ -5,6 +5,9 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -128,6 +131,7 @@ func TestVariant(t *testing.T) {
 		{0, "wrote Main.v = Running (VARIANT of E_State)", []string{"write", "Main.v", "Running", "--type", "E_State", "--yes"}},
 		{0, `"hex": "01000200"`, []string{"write", "Main.v", "[1, 2]", "--type", "INT[]", "--yes", "--format=json"}},
 		{0, `= {"speed": 2, "state": "Idle", "text": "", "after": "T#5s"} (VARIANT of ST_Motor)`, []string{"write", "Main.v", `{"speed": 2, "state": 0, "text": "", "after": "T#5s"}`, "--type", "ST_Motor", "--yes"}},
+		{0, `"hex": "0000e03f"`, []string{"write", "Main.v", "1.75", "--type", "REAL", "--yes", "--format=json"}},
 		{3, "outcome: not_sent", []string{"write", "Main.v", "70000", "--type", "INT", "--yes"}},
 		{3, "outcome: not_sent", []string{"write", "Main.v", "[1, 70000]", "--type", "INT[]", "--yes"}},
 		{3, "outcome: not_sent", []string{"write", "Main.v", `[{"after": "nonsense"}]`, "--type", "ST_Motor[]", "--yes"}},
@@ -184,7 +188,7 @@ func TestPointer(t *testing.T) {
 	for _, s := range []tried{
 		{8, "outcome: not_sent", []string{"write", "Main.p", "0x10", "--yes"}},
 		{0, "wrote Main.p = 0x102 (POINTER TO INT)", []string{"write", "Main.p", "0x102", "--pointer", "--yes"}},
-		{0, `"hex": "0000000000000000"`, []string{"write", "Main.p", "0", "--pointer", "--yes", "--format=json"}},
+		{0, `"value": 0`, []string{"write", "Main.p", "0", "--pointer", "--yes", "--format=json"}},
 		{0, "wrote Main.p", []string{"write", "Main.p", "258", "--pointer", "--yes"}},
 		{6, "outcome: refused", []string{"write", "Main.fixed", "1", "--pointer", "--yes"}},
 		{3, "want a number", []string{"write", "Main.p", "1x", "--pointer", "--yes"}},
@@ -198,9 +202,10 @@ func TestPointer(t *testing.T) {
 	}
 }
 
-// The device tells the size of the pointer twice, and not the same the first time.
+// The device tells the size of the pointer twice, and not the same the first time. adsctl
+// sees the first answer and go-ads the second, so adsctl must not say which bytes were sent.
 func TestPointerOfTwoSizes(t *testing.T) {
-	for size, digits := range map[uint32]string{0: "4523010000000000", 1: "4523010000000000", 4: "45230100", 600000: "4523010000000000"} {
+	for _, size := range []uint32{0, 1, 4, 600000} {
 		s, address := counting(t)
 		const other = 0x301
 		if err := errors.Join(
@@ -212,7 +217,13 @@ func TestPointerOfTwoSizes(t *testing.T) {
 			t.Fatal(err)
 		}
 		conn := to(newTap(t, address, once(swap(adscodec.GroupInfoByNameEx, other), adscodec.GroupInfoByNameEx)).address)
-		tried{0, `"hex": "` + digits + `"`, []string{"write", "Main.p", "0x12345", "--pointer", "--yes", "--format=json"}}.run(t, conn)
+		code, out, errOut := run(t, append(conn, "write", "Main.p", "0x12345", "--pointer", "--yes", "--format=json")...)
+		if code != 0 || !strings.Contains(out, `"value": 74565`) || strings.Contains(out, `"hex"`) {
+			t.Errorf("a size of %d: exit %d, %s%s", size, code, out, errOut)
+		}
+		if b, err := s.Value("Main.p"); err != nil || !bytes.Equal(b, []byte{0x45, 0x23, 1, 0, 0, 0, 0, 0}) {
+			t.Errorf("%x, %v", b, err)
+		}
 	}
 }
 
@@ -382,10 +393,122 @@ func TestServeOldVariant(t *testing.T) {
 	}
 }
 
+// An empty text is a value, and no text is none.
+func TestServeEmptyText(t *testing.T) {
+	conn := configured(t, `{"symbols": [
+    {"name": "Main.v", "type": "VARIANT", "variantType": "STRING(5)", "value": "", "writable": true},
+    {"name": "Main.list", "type": "VARIANT", "variantType": "STRING(5)[]", "value": ["", "a"]},
+    {"name": "Main.none", "type": "VARIANT"},
+    {"name": "Main.n", "type": "INT", "value": ""}
+  ]}`, "--symbol", "Main.s:STRING(5)=")
+	const all = "Main.v = \"\" (VARIANT of STRING(5))\nMain.list = [\"\", \"a\"] (VARIANT of STRING(5)[])\nMain.none = empty (VARIANTTYPE)\nMain.n = 0 (INT)\nMain.s = \"\" (STRING(5))\n"
+	tried{0, all, []string{"read", "Main.v", "Main.list", "Main.none", "Main.n", "Main.s"}}.run(t, conn)
+	tried{0, `"hex": "000000000000"`, []string{"read", "Main.v", "--format=json"}}.run(t, conn)
+	tried{0, "wrote Main.v = \"\" (VARIANT of STRING(5))", []string{"write", "Main.v", "", "--type", "STRING(5)", "--yes"}}.run(t, conn)
+}
+
+// The bytes of a VARIANT are those that the device sent: behind the end of a text there can
+// be anything, and nothing that encodes the text again has it.
+func TestVariantBytes(t *testing.T) {
+	for _, length := range []int{5, 4066, 4071, 4072, 9000} { // up to 4071, all of it is in the first answer
+		text := append([]byte("a\x00left \xe9 over"), bytes.Repeat([]byte{0x5a}, length)...)[:length+1]
+		raw := append(le(0x18071995), 0, 0, 0, 0, 0, 0, 0, 1)
+		raw = binary.BigEndian.AppendUint32(raw, uint32(length))
+		raw = append(append(append(raw, le(uint32(length+1))...), 0, 0, 30, 0), text...)
+		raw = append(raw, make([]byte, 8)...)
+		s, address := counting(t)
+		if err := errors.Join(s.AddTypes(adscodec.DataType{Name: adscodec.VariantType, DataType: 65, Size: 24}),
+			s.AddSymbol(server.Symbol{Name: "Main.vv", Type: adscodec.VariantType}),
+			s.AddSymbol(server.Symbol{Name: "Main.raw", Type: "raw", Size: len(raw), Data: raw})); err != nil {
+			t.Fatal(err)
+		}
+		conn := to(newTap(t, address, func(b []byte) []byte { return bytes.ReplaceAll(b, []byte("Main.vv$"), []byte("Main.raw")) }).address)
+		code, out, errOut := run(t, append(conn, "read", "Main.vv", "--format=json")...)
+		if code != 0 || !strings.Contains(out, `"value": "a"`) || !strings.Contains(out, `"hex": "`+hex.EncodeToString(text)+`"`) {
+			t.Errorf("STRING(%d): exit %d, %.500s\n%s", length, code, out, errOut)
+		}
+	}
+}
+
+// Each request for the value of a VARIANT can fail, and the program can change meanwhile.
+func TestVariantReadFails(t *testing.T) {
+	s, address := counting(t)
+	if err := errors.Join(s.AddTypes(adscodec.DataType{Name: adscodec.VariantType, DataType: 65, Size: 24}),
+		s.AddSymbol(server.Symbol{Name: "Main.vv", Type: adscodec.VariantType}),
+		s.SetVariant("Main.vv", adscodec.Variant{Type: "STRING(9000)", Value: "h\u00e9"})); err != nil {
+		t.Fatal(err)
+	}
+	read := []string{"read", "Main.vv", "--timeout", "500ms"}
+	tried{0, "Main.vv = \"h\u00e9\" (VARIANT of STRING(9000))", read}.run(t, to(address))
+	value := func(n int, then func()) func([]byte) []byte {
+		return func(b []byte) []byte {
+			if bytes.Contains(b, []byte("Main.vv$")) {
+				if n--; n == 0 {
+					if then == nil {
+						return nil
+					}
+					then()
+				}
+			}
+			return b
+		}
+	}
+	for n := 1; n <= 2; n++ {
+		tried{5, "timeout", read}.run(t, to(newTap(t, address, value(n, nil)).address))
+	}
+	// The third look at the upload information is for the encoding of the text.
+	const info = adscodec.GroupUploadInfo2
+	seen := 0
+	tried{0, "", read}.run(t, to(newTap(t, address, func(b []byte) []byte {
+		if bytes.Contains(b, le(info)) {
+			seen++
+		}
+		return b
+	}).address))
+	tried{5, "timeout", read}.run(t, to(newTap(t, address, dropNth(info, seen)).address))
+	changed := value(2, func() {
+		if err := s.SetValue(counter, []byte{9, 0, 0, 0}); err != nil {
+			t.Error(err)
+		}
+	})
+	tried{6, "stale_types", append([]string{"--format=json"}, read...)}.run(t, to(newTap(t, address, changed).address))
+}
+
+// Everything that is printed counts, also what is between the elements.
+func TestVariantLimit(t *testing.T) {
+	types, err := adscodec.NewTypes([]adscodec.DataType{{Name: "E", Type: "INT", DataType: 2, Size: 2, Enum: []adscodec.EnumValue{{Name: "A", Value: int64(1)}}}}, adscodec.TypeLimits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		v     adscodec.Variant
+		limit int // what the longer one of these takes
+		doc   string
+		text  string
+	}{
+		{adscodec.Variant{Type: "INT", Array: true, Value: []any{int64(7)}}, 3, "[7]", "[7]"},
+		{adscodec.Variant{Type: "INT", Array: true, Value: []any{int64(7), int64(8), int64(9)}}, 9, "[7,8,9]", "[7, 8, 9]"},
+		{adscodec.Variant{Type: "E", Array: true, Value: []any{int64(1), int64(1)}}, 10, "[1,1]", `["A", "A"]`},
+		{adscodec.Variant{Type: "STRING(5)", Array: true, Value: []any{"\x01"}}, 10, `["\u0001"]`, `["\u0001"]`},
+		{adscodec.Variant{Type: "STRING(5)", Value: "abc"}, 5, `"abc"`, `"abc"`},
+	} {
+		got, ok := showVariant(types, adscodec.Symbol{}, c.v, c.limit)
+		if doc, _ := got.Value.(json.RawMessage); !ok || string(doc) != c.doc || got.text != c.text {
+			t.Errorf("%+v: %s, %s, %t", c.v, doc, got.text, ok)
+		}
+		if _, ok := showVariant(types, adscodec.Symbol{}, c.v, c.limit-1); ok {
+			t.Errorf("%+v fits %d bytes", c.v, c.limit-1)
+		}
+	}
+}
+
 func TestServeSpecialConfig(t *testing.T) {
 	for want, config := range map[string]string{
 		"a union needs members":                `{"types": [{"name": "U", "union": true, "base": "INT"}]}`,
 		"or neither":                           `{"symbols": [{"name": "a", "type": "VARIANT", "value": 5}]}`,
+		"a value with its variantType":         `{"symbols": [{"name": "a", "type": "VARIANT", "value": ""}]}`,
+		"a VARIANT has a value":                `{"symbols": [{"name": "a", "type": "VARIANT", "variantType": "STRING(5)"}]}`,
+		`symbol "b": `:                         `{"symbols": [{"name": "b", "type": "VARIANT", "variantType": "INT", "value": ""}]}`,
 		"variantType is for a VARIANT":         `{"symbols": [{"name": "a", "type": "INT", "variantType": "INT"}]}`,
 		"want input, output, retain, data":     `{"areas": [{"area": "memory", "size": 5}]}`,
 		"2 bytes in hex, and a size of 1":      `{"areas": [{"area": "data", "size": 1, "hex": "0102"}]}`,

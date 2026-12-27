@@ -74,7 +74,7 @@ func isVariantType(name string) bool {
 func (s serveSymbol) setVariant(to *server.Server, types *adscodec.Types) error {
 	v := adscodec.Variant{}
 	v.Type, v.Array = strings.CutSuffix(s.VariantType, "[]")
-	v, err := variantValue(types, v, string(s.Value))
+	v, err := variantValue(types, v, s.Value.text)
 	if err != nil {
 		return errs.Invalid("symbol %q: %w", s.Name, err)
 	}

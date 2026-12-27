@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -55,7 +56,7 @@ func (t *typeTable) inUse(ctx context.Context, names []string) ([]string, error)
 // one that can be shown: then the bytes of the symbol are all there is, as for any type that
 // is not known.
 func (t *typeTable) readVariant(ctx context.Context, s adscodec.Symbol, name string) (v value, ok bool, err error) {
-	got, err := client.ReadVariant(ctx, t.types, name)
+	got, b, err := t.variantBytes(ctx, name)
 	_, refused := errors.AsType[adscodec.ReturnCode](err)
 	if refused && !programChanged(err) || errors.Is(err, adscodec.ErrMalformed) || errors.Is(err, adscodec.ErrUnsupportedType) || errors.Is(err, client.ErrLimit) {
 		t.a.warn("%s: the value of the VARIANT cannot be shown: %s", output.Safe(name), output.Safe(errs.Classify(err).Message))
@@ -64,57 +65,73 @@ func (t *typeTable) readVariant(ctx context.Context, s adscodec.Symbol, name str
 	if err != nil {
 		return value{}, false, err
 	}
-	if v, ok = t.showVariant(ctx, s, got); !ok {
+	if v, ok = showVariant(t.text.with(t.codec), s, got, maxRendered); !ok {
 		t.a.warn("%s: the value of the VARIANT takes more than 16 MiB as JSON", output.Safe(name))
 	}
+	v.Hex = hex.EncodeToString(b)
 	return v, ok, nil
 }
 
-// showVariant returns what to print for the value of a VARIANT, with the type that it has.
-func (t *typeTable) showVariant(ctx context.Context, s adscodec.Symbol, got adscodec.Variant) (value, bool) {
+// A VARIANT is read as a header, with the length of its value after the GUID of the type,
+// and the value.
+const (
+	variantHeader = 24
+	variantLength = 4096 // enough for most values, and what the packages of Beckhoff ask for
+)
+
+// variantBytes reads the value of a VARIANT, with the bytes that the device sent for it. To
+// encode the value again would lose what is no part of it, such as the bytes behind the end
+// of a STRING. That is why this is not client.ReadVariant, which gives the value only.
+func (t *typeTable) variantBytes(ctx context.Context, name string) (adscodec.Variant, []byte, error) {
+	fail := func(err error) (adscodec.Variant, []byte, error) { return adscodec.Variant{}, nil, err }
+	b, err := t.d.ReadByName(ctx, adscodec.VariantName(name), variantLength)
+	if len(b) == variantLength { // there can be more, and the header says how much
+		size := min(binary.LittleEndian.Uint32(b[16:]), math.MaxInt32-variantHeader)
+		if all := variantHeader + int(size); all > len(b) {
+			b, err = t.d.ReadByName(ctx, adscodec.VariantName(name), all)
+		}
+	}
+	if err == nil {
+		err = t.types.Check(ctx) // that the table is still the one for these bytes
+	}
+	if err != nil {
+		return fail(err)
+	}
+	types, err := t.toShowText(ctx, b, func(types *adscodec.Types) error { _, err := types.DecodeVariant(b); return err })
+	if err != nil {
+		return fail(err)
+	}
+	v, err := types.DecodeVariant(b)
+	if err != nil {
+		return fail(err)
+	}
+	// The value can have grown between the two requests, and DecodeVariant has checked it.
+	return v, b[variantHeader:][:binary.LittleEndian.Uint32(b[16:])], nil
+}
+
+// showVariant returns what to print for the value of a VARIANT, with the type that it has and
+// without its bytes. It returns false when its JSON or its text takes more than
+// limit, with the brackets and commas of an array.
+func showVariant(types *adscodec.Types, s adscodec.Symbol, got adscodec.Variant, limit int) (value, bool) {
 	v := value{Name: s.Name, Type: s.Type, VariantType: got.Type}
 	if got.Type == "" {
 		v.text = "empty"
 		return v, true
 	}
-	list := []any{got.Value}
-	if got.Array {
-		list, _ = got.Value.([]any) // as go-ads decodes it
-		v.VariantType += "[]"
-	}
-	encode := func(types *adscodec.Types) error {
-		var all []byte
-		var errs error
-		for _, e := range list {
-			b, err := types.Encode(got.Type, e)
-			all, errs = append(all, b...), errors.Join(errs, err)
-		}
-		if errs == nil {
-			v.Hex = hex.EncodeToString(all)
-		}
-		return errs
-	}
-	if types, err := t.toWrite(ctx, encode); err == nil {
-		_ = encode(types) // without them, there is the value
-	}
-	left := maxRendered
-	var docs, texts []string
-	for _, e := range list {
+	if !got.Array {
 		one := value{Type: got.Type}
-		if !one.show(t.codec, e, left) {
-			return v, false
-		}
-		if got.Array { // as in any other array
-			one.text, _ = render(t.codec, got.Type, e, true, left)
-		}
-		doc, _ := one.Value.(json.RawMessage)
-		left -= max(len(doc), len(one.text))
-		docs, texts, v.EnumName = append(docs, string(doc)), append(texts, one.text), one.EnumName
+		ok := one.show(types, got.Value, limit)
+		v.Value, v.text, v.EnumName = one.Value, one.text, one.EnumName
+		return v, ok
 	}
-	if v.Value, v.text = json.RawMessage(docs[0]), texts[0]; got.Array {
-		v.Value, v.text, v.EnumName = json.RawMessage("["+strings.Join(docs, ",")+"]"), "["+strings.Join(texts, ", ")+"]", ""
+	v.VariantType += "[]"
+	list, _ := got.Value.([]any) // as go-ads decodes it
+	doc, ok := renderList(types, got.Type, list, false, limit)
+	if ok {
+		v.Value = json.RawMessage(doc)
+		v.text, ok = renderList(types, got.Type, list, true, limit)
 	}
-	return v, true
+	return v, ok
 }
 
 // specialWrite is a write by name that is not one of the bytes of a symbol.
@@ -173,8 +190,11 @@ func (a *app) writeSpecial(cmd *cobra.Command, t *target, w specialWrite, requir
 
 type writtenName struct {
 	value
-	Outcome   string `json:"outcome"`
-	Detection bool   `json:"onlineChangeDetection"`
+	// Hex takes the place of that in value: the bytes that were sent, or nil when adsctl does
+	// not know them for sure.
+	Hex       *string `json:"hex,omitempty"`
+	Outcome   string  `json:"outcome"`
+	Detection bool    `json:"onlineChangeDetection"`
 }
 
 func (a *app) writePointer(ctx context.Context, table *typeTable, w specialWrite, detection bool, sent *bool) error {
@@ -188,18 +208,16 @@ func (a *app) writePointer(ctx context.Context, table *typeTable, w specialWrite
 		return errs.Changed(err)
 	}
 	text := fmt.Sprintf("%#x", address)
-	b := binary.LittleEndian.AppendUint64(nil, address)
-	if s.Size == 4 {
-		b = b[:4]
-	}
-	v := value{Name: s.Name, Type: s.Type, Value: address, Hex: hex.EncodeToString(b), text: text}
-	return a.accepted("write", "wrote "+v.line(), writtenName{v, errs.Accepted, detection})
+	// go-ads has asked for the symbol itself, so how many bytes it sent is not known here.
+	v := value{Name: s.Name, Type: s.Type, Value: address, text: text}
+	return a.accepted("write", "wrote "+v.line(), writtenName{value: v, Outcome: errs.Accepted, Detection: detection})
 }
 
 func (a *app) writeVariant(ctx context.Context, table *typeTable, w specialWrite, detection bool, sent *bool) error {
 	v := adscodec.Variant{}
 	v.Type, v.Array = strings.CutSuffix(w.variant, "[]")
-	types, err := table.toWrite(ctx, func(types *adscodec.Types) error { _, err := variantValue(types, v, w.text); return err })
+	convert := func(types *adscodec.Types) error { _, err := variantValue(types, v, w.text); return err }
+	types, err := table.toWrite(ctx, convert)
 	if err == nil {
 		v, err = variantValue(types, v, w.text)
 	}
@@ -210,20 +228,27 @@ func (a *app) writeVariant(ctx context.Context, table *typeTable, w specialWrite
 	if err != nil {
 		return err
 	}
+	// go-ads asks for itself how the device stores a STRING. So the bytes that it sends are
+	// only known when they do not depend on that.
+	known := !needsText(table.codec, convert)
 	*sent = true
 	if err := client.WriteVariant(ctx, table.types, w.name, v); err != nil {
 		return errs.Changed(unsupportedVariant(err))
 	}
 	// As it is in the PLC now: with the names and numbers of its type.
-	out := value{Name: s.Name, Type: s.Type, VariantType: w.variant, text: output.Safe(w.text)}
+	out := writtenName{value: value{Name: s.Name, Type: s.Type, VariantType: w.variant, text: output.Safe(w.text)}, Outcome: errs.Accepted, Detection: detection}
 	if b, err := types.EncodeVariant(v); err == nil {
 		if stored, err := types.DecodeVariant(b); err == nil {
-			if shown, ok := table.showVariant(ctx, s, stored); ok {
-				out = shown
+			if shown, ok := showVariant(types, s, stored, maxRendered); ok {
+				out.value = shown
 			}
 		}
+		if known {
+			digits := hex.EncodeToString(b[variantHeader:][:binary.LittleEndian.Uint32(b[16:])])
+			out.Hex = &digits
+		}
 	}
-	return a.accepted("write", "wrote "+out.line(), writtenName{out, errs.Accepted, detection})
+	return a.accepted("write", "wrote "+out.line(), out)
 }
 
 func unsupportedVariant(err error) error {

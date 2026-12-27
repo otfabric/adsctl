@@ -194,7 +194,7 @@ func TestLongTypeName(t *testing.T) {
 	config, err := json.Marshal(map[string]any{
 		"routes":  []serveRoute{{"127.0.0.1.1.1", "127.0.0.1"}},
 		"types":   []serveType{{Name: long, Base: "BYTE"}, {Name: "T_List", Base: "ARRAY [1..30000] OF " + long}},
-		"symbols": []serveSymbol{{Name: "Main.list", Type: "T_List"}},
+		"symbols": []map[string]string{{"name": "Main.list", "type": "T_List"}},
 	})
 	if err != nil {
 		t.Fatal(err)
