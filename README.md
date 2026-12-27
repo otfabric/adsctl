@@ -22,6 +22,7 @@ adsctl write Main.setpoint 21.5 --yes          # change a variable
 adsctl sum write Main.a=1 Main.b=2.5 --yes     # several, with one request
 adsctl call 'Main.pump#Start' speed=21.5 --yes  # a method of a function block (experimental)
 adsctl route list                              # the clients the device answers
+adsctl file read 'C:\Recipes\7.xml' 7.xml      # a file of the device (experimental)
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # a simulated device
 ```
 
@@ -86,6 +87,14 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl route add name netid address` | Adds a route to a device that already has one for you | **yes** |
 | `adsctl route remove name` | Removes a route | **yes** |
 | `adsctl route add-with-password device` | Adds the first route, with a password **in clear** | **yes** |
+| `adsctl file list pattern` | Lists files and directories of a device (experimental) | no |
+| `adsctl file read path [local-file]` | Reads a file to stdout or to a local file (experimental) | no |
+| `adsctl file write path local-file` | Writes a whole file and reads it back to compare (experimental) | **yes** |
+| `adsctl file append path local-file` | Adds to the end of a file (experimental) | **yes** |
+| `adsctl file rename path new-path` | Renames a file (experimental) | **yes** |
+| `adsctl file delete path` | Deletes one file (experimental) | **yes** |
+| `adsctl system state` | State and version of the TwinCAT system | no |
+| `adsctl system description` | What the device says about its hardware and system, as XML | no |
 | `adsctl serve` | Simulates a device, or several behind one address | its own symbols |
 | `adsctl version` | Prints the version | |
 | `adsctl completion` | Generates a shell completion script | |

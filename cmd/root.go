@@ -58,7 +58,7 @@ func newRoot(a *app) *cobra.Command {
 		Short: "Command-line tool for ADS, the protocol of Beckhoff TwinCAT devices",
 		Long: `adsctl talks ADS, the protocol of Beckhoff TwinCAT devices: it reads the state
 and the symbols of a device, reads, writes and watches variables, calls methods,
-finds devices and manages their routes, and can play a device itself.
+finds devices, manages their routes and files, and can play a device itself.
 
 A device is named by two addresses: --host, the TCP address of its AMS router,
 and --target, its AMS NetID and port. The router answers only clients it has a
@@ -93,7 +93,7 @@ ADS has no encryption and no authentication: use it on protected networks.`,
 	f.CountVarP(&a.verbose, "verbose", "v", "Log connections to stderr")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "Write no warnings or log to stderr")
 	_ = root.RegisterFlagCompletionFunc("format", cobra.FixedCompletions([]string{"text", "json"}, cobra.ShellCompDirectiveNoFileComp))
-	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newSumCmd(a), newMethodsCmd(a), newCallCmd(a), newDiscoverCmd(a), newRouteCmd(a), newServeCmd(a), newVersionCmd(a))
+	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newSumCmd(a), newMethodsCmd(a), newCallCmd(a), newDiscoverCmd(a), newRouteCmd(a), newFileCmd(a), newSystemCmd(a), newServeCmd(a), newVersionCmd(a))
 	return root
 }
 
@@ -222,6 +222,9 @@ func runWith(ctx context.Context, args []string, stdin io.Reader, t terminal, st
 	_, _ = fmt.Fprintln(stderr, "error:", output.Safe(e.Message))
 	if e.Outcome != "" {
 		_, _ = fmt.Fprintf(stderr, "outcome: %s\n", outcomes[e.Outcome])
+	}
+	if e.File != nil {
+		_, _ = fmt.Fprintln(stderr, "file:", output.Safe(e.File.String()))
 	}
 	if e.Hint != "" {
 		_, _ = fmt.Fprintln(stderr, "hint:", e.Hint)

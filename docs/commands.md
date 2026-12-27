@@ -8,6 +8,8 @@
 - [methods](#methods), [call](#call)
 - [discover](#discover)
 - [route list](#route-list), [route add](#route-add), [route remove](#route-remove), [route add-with-password](#route-add-with-password)
+- [file list](#file-list), [file read](#file-read), [file write](#file-write), [file append](#file-append), [file rename](#file-rename), [file delete](#file-delete)
+- [system state](#system-state), [system description](#system-description)
 - [serve](#serve)
 - [version](#version), [completion](#completion)
 - [Recipes](#recipes)
@@ -28,7 +30,7 @@ All except `discover`, `route add-with-password`, `serve`, `version` and `comple
 | Flag | Default | Meaning |
 |---|---|---|
 | `-H`, `--host` | `ADSCTL_HOST` | TCP address of the AMS router, port 48898 when it has none |
-| `-t`, `--target` | `ADSCTL_TARGET` | AMS address of the device, `NetID[:port]`, port 851 when it has none. The `route` commands always use port 10000, the system service |
+| `-t`, `--target` | `ADSCTL_TARGET` | AMS address of the device, `NetID[:port]`, port 851 when it has none. The `route`, `file` and `system` commands always use port 10000, the system service |
 | `--source` | `ADSCTL_SOURCE`, else the local IPv4 address with `.1.1` | AMS address of adsctl, port 33000 when it has none. Needed on an IPv6 connection |
 | `--compat` | none | `dotnet-notification-length`: accept the notifications of the .NET server of Beckhoff, whose length field is 4 too small. Only `watch` needs it |
 
@@ -303,6 +305,70 @@ Whoever has a route can read and change the device. `accepted` means that the de
 - TwinCAT 3 was seen to store the address the request came from, not `--route-address`.
 - Where a password in clear is not acceptable, add the route on the device itself.
 
+## file list
+
+**All `file` commands are experimental.** Beckhoff does not publish the bytes of these requests, and no TwinCAT device was tested.
+
+`adsctl file list 'C:\Recipes\*'` lists names, sizes and times (UTC). `*` stands for any characters and `?` for one, in the last part of the path only. The list is empty when nothing fits, and also when the directory does not exist: the device gives the same answer.
+
+For every `file` command:
+
+- A path is that of the device. Put it in quotes, because a shell changes backslashes. Only printable ASCII can be sent, 255 characters at most.
+- `--boot` makes paths relative to the boot directory of TwinCAT.
+- adsctl does not confine a path: the device resolves `..` and variables such as `%TC_INSTALLPATH%`.
+- `--target` names the device; its port is not used.
+
+## file read
+
+`adsctl file read path` writes the bytes to stdout as they are; after an error a part of them can be there. `adsctl file read path local-file` writes a local file, which gets its name only when all of the content has arrived. Only you can read it (mode 0600).
+
+| Flag | Meaning |
+|---|---|
+| `--overwrite` | Replace the local file when it exists |
+| `--allow-growing` | Do not compare the file before and after, for one that is written meanwhile, such as a log |
+
+- adsctl compares size and time on the device before and after, and fails with `file_changed` when they differ. This is no snapshot: a change that leaves both as they were is not noticed.
+- `--format json` needs a local file.
+- Without `--overwrite`, the local file system needs hard links: that is how adsctl makes sure to replace nothing.
+- With `--overwrite`, adsctl replaces a regular file only, and not a link, a directory or a device. It looks before the transfer and again right before it gives the file its name. A program that changes the local name between that look and the rename is not noticed: a link that it puts there is replaced itself, and what it points to stays as it is. Use a directory that others cannot write to.
+
+## file write
+
+`adsctl file write path local-file --yes` writes a whole file; with `-` the content comes from stdin. **A file in the boot directory can become the program that the device runs after its next start.**
+
+1. adsctl writes a temporary file, `ads-…`, next to it on the device.
+2. It reads that back and compares the SHA-256 with what it sent.
+3. It renames it. The old file is not touched before that.
+
+This is a verified upload in steps and no promise of an atomic replacement: what the device does in the rename is not published.
+
+| Flag | Meaning |
+|---|---|
+| `--overwrite` | Replace the file when it exists. Without it, it is left alone |
+| `--verify-size-only` | Compare the size and not the content: does not notice wrong bytes |
+
+After an error, look at [what is known about the file](exitcodes.md#what-happened-to-the-file). A temporary file can be left, and the error names it.
+
+## file append
+
+`adsctl file append path local-file --yes` adds to the end of a file, and creates it when it does not exist. It changes the file directly: after an error, a part of the content can be in it. Afterwards adsctl reads the file, and compares its length and what was added, but not what was there before. `--verify-size-only` is as for `file write`.
+
+## file rename
+
+`adsctl file rename path new-path --yes` renames or moves one file. A file that has the new name is replaced only with `--overwrite`. Directories are refused. When no answer came, do not repeat it: look with `file list` which of the names is there.
+
+## file delete
+
+`adsctl file delete path --yes` deletes one file. It cannot be undone. There are no patterns, and directories are refused.
+
+## system state
+
+`adsctl system state` reads the state of the system service of TwinCAT, with its version and the restart index, which changes when TwinCAT starts again. `platform`, `os` and `flags` are numbers as the device sends them: Beckhoff does not say what they mean. Not every device has this. [`state`](#state) asks the ADS device in `--target`, such as the PLC runtime.
+
+## system description
+
+`adsctl system description` prints what the device says about its hardware and system, an XML text. Beckhoff publishes neither the request nor the text.
+
 ## serve
 
 `adsctl serve` simulates a device, or several behind one address. See [serve.md](serve.md).
@@ -370,6 +436,20 @@ adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-p
 adsctl route add engineering 192.0.2.40.1.1 192.0.2.40 --yes
 adsctl route list
 adsctl route remove engineering --yes && adsctl route list
+```
+
+### Exchange a recipe, and keep the old one
+
+```sh
+adsctl file list 'C:\Recipes\*'
+adsctl file read 'C:\Recipes\7.xml' 7-old.xml
+adsctl file write 'C:\Recipes\7.xml' 7-new.xml --overwrite --yes
+```
+
+In a script, repeat an upload only when the file is known to be as it was:
+
+```sh
+adsctl file write 'C:\Recipes\7.xml' 7-new.xml --overwrite --yes --format json | jq -r 'if .error then .error.file.target // .error.outcome else "written" end'
 ```
 
 ### Find the items of a sum write that failed

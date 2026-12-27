@@ -2,6 +2,23 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.11.0
+
+**Date:** 2026-12-27
+**Previous release:** v0.10.1
+
+On go-ads v0.13.0. Files of a device, and what the TwinCAT system says about itself. The commands that existed stay as they are. Tested against the reference implementations of ads-interop v0.7.0; not verified with a TwinCAT device.
+
+### Added
+
+- **`file list`, `file read`, `file write`, `file append`, `file rename` and `file delete`**, experimental. What changes a device needs `--yes`, and nothing is replaced without `--overwrite`, on the device or here.
+  - `file write` uploads under a temporary name, reads it back, compares the SHA-256 and then renames it. It is no promise of an atomic replacement.
+  - The JSON keeps apart what was sent, acknowledged and verified. After an error, `file.target` says whether the file is unchanged, changed or unknown. New error codes: `file_not_found`, `file_exists`, `is_directory`, `file_content`, `file_changed`, `local_file` and `local_file_exists`.
+  - `file read` gives a local file its name only when all of the content has arrived.
+- **`system state` and `system description`**: state, version and restart index of the TwinCAT system, and its description as XML.
+
+---
+
 ## v0.10.1
 
 **Date:** 2026-12-26

@@ -6,6 +6,7 @@ package errs
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -75,13 +76,14 @@ var noAnswer = map[adscodec.ReturnCode]bool{
 
 // Error is a failure as adsctl reports it.
 type Error struct {
-	Kind     Kind    `json:"kind"`
-	Code     string  `json:"code"`
-	Message  string  `json:"message"`
-	Outcome  string  `json:"outcome,omitempty"`
-	Access   string  `json:"access,omitempty"`   // how sum write reached the variables, once that was decided
-	ADSError *uint32 `json:"adsError,omitempty"` // the return code of the device
-	Hint     string  `json:"hint,omitempty"`     // what to look at first
+	Kind     Kind        `json:"kind"`
+	Code     string      `json:"code"`
+	Message  string      `json:"message"`
+	Outcome  string      `json:"outcome,omitempty"`
+	Access   string      `json:"access,omitempty"`   // how sum write reached the variables, once that was decided
+	ADSError *uint32     `json:"adsError,omitempty"` // the return code of the device
+	Hint     string      `json:"hint,omitempty"`     // what to look at first
+	File     *FileReport `json:"file,omitempty"`     // of a command that writes a file
 	cause    error
 }
 
@@ -176,6 +178,92 @@ func Called(err error) *Error {
 	return e
 }
 
+// FileReport is what is known about a change of a file.
+type FileReport struct {
+	Sent         int64  `json:"sent"`         // bytes
+	Acknowledged int64  `json:"acknowledged"` // bytes, for which the device sent no error
+	Verified     int64  `json:"verified"`     // bytes, read back or by the size
+	Verification string `json:"verification"` // none, size or sha256
+	SHA256       string `json:"sha256,omitempty"`
+	Target       string `json:"target"` // unchanged, changed or unknown
+	Temporary    string `json:"temporary,omitempty"`
+}
+
+// NewFileReport returns the report of go-ads as adsctl shows it.
+func NewFileReport(r client.FileReport) *FileReport {
+	f := &FileReport{Sent: r.Sent, Acknowledged: r.Acknowledged, Verified: r.Verified, Verification: r.Verification.String(), Target: r.Target.String(), Temporary: r.Temporary}
+	if r.Verification != client.VerificationNone {
+		f.SHA256 = hex.EncodeToString(r.SHA256[:])
+	}
+	return f
+}
+
+// WithFile returns err, classified, with the report.
+func WithFile(err error, f *FileReport) *Error {
+	e := *Classify(err)
+	e.File = f
+	return &e
+}
+
+// String returns the report on one line. The path in it is not escaped.
+func (f *FileReport) String() string {
+	s := fmt.Sprintf("target %s, %d bytes sent, %d acknowledged, %d verified (%s)", f.Target, f.Sent, f.Acknowledged, f.Verified, f.Verification)
+	if f.SHA256 != "" {
+		s += ", SHA-256 " + f.SHA256
+	}
+	if f.Temporary != "" {
+		s += ", temporary file " + f.Temporary
+	}
+	return s
+}
+
+// fileCodes are the return codes that mean something else for files than for
+// variables.
+var fileCodes = map[adscodec.ReturnCode]struct {
+	kind       Kind
+	code, hint string
+}{
+	adscodec.CodeNotFound:            {Protocol, "file_not_found", "the device has no file with this path, or no such directory: adsctl file list shows what is there"},
+	adscodec.CodeExists:              {Protocol, "file_exists", "a file has this name: --overwrite replaces it"},
+	adscodec.CodeInvalidAccess:       {Protocol, "ads_error", "the device does not permit this for the path"},
+	adscodec.CodeBusy:                {Protocol, "ads_error", "something else uses the file"},
+	adscodec.CodeInvalidIndexOffset:  {Protocol, "ads_error", ""},
+	adscodec.CodeInvalidSize:         {Protocol, "ads_error", ""},
+	adscodec.CodeServiceNotSupported: {Unsupported, "unsupported", noFiles},
+	adscodec.CodeInvalidIndexGroup:   {Protocol, "ads_error", noFiles},
+	adscodec.CodeTargetPortNotFound:  {Protocol, "ads_error", noFiles},
+}
+
+const noFiles = "the device has no files at AMS port 10000, the system service of TwinCAT"
+
+// File is the error of a request about a file, as go-ads returned it. For a
+// change it has the outcome and the report.
+func File(err error) error {
+	if err == nil {
+		return nil
+	}
+	e := *Classify(err)
+	code, answered := errors.AsType[adscodec.ReturnCode](err)
+	if c, ok := fileCodes[code]; ok && answered {
+		e.Kind, e.Code, e.Hint = c.kind, c.code, c.hint
+	}
+	f, ok := errors.AsType[*client.FileError](err)
+	if !ok {
+		return &e
+	}
+	e.Message = err.Error() // also when the cause is an error of adsctl
+	e.File = NewFileReport(f.Report)
+	switch {
+	case f.Report.Target != client.FileUnchanged:
+		e.Outcome = Unknown
+	case answered:
+		e.Outcome = Refused
+	default:
+		e.Outcome = NotSent
+	}
+	return &e
+}
+
 // Classify turns any error into an [*Error].
 func Classify(err error) *Error {
 	if e, ok := errors.AsType[*Error](err); ok {
@@ -202,6 +290,17 @@ func Classify(err error) *Error {
 	switch {
 	case errors.Is(err, context.Canceled):
 		set(Interrupted, "interrupted")
+	case errors.Is(err, client.ErrFileContent):
+		set(Protocol, "file_content")
+		e.Hint = "the device reported a success and has something else, as with a full disk"
+	case errors.Is(err, client.ErrFileChanged):
+		set(Partial, "file_changed")
+		e.Hint = "something writes to the file: read it again, or use --allow-growing for a log"
+	case errors.Is(err, client.ErrFileExists):
+		set(Protocol, "file_exists")
+		e.Hint = "--overwrite replaces it"
+	case errors.Is(err, client.ErrDirectory):
+		set(Protocol, "is_directory")
 	case errors.Is(err, client.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
 		set(Timeout, "timeout")
 	case errors.Is(err, client.ErrInvalidated):

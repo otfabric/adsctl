@@ -40,6 +40,26 @@ A command that ends by itself writes one document:
 | `route list` | `routes`: a list of `name`, `netId`, `address`, `temporary`, `transport` (1 is TCP), `flags` and `timeout`, the last three as the device sends them |
 | `route add`, `route add-with-password` | `device`, `name`, `netId`, `address`, `temporary`, `outcome`: what was asked for |
 | `route remove` | `device`, `name`, `outcome` |
+| `file list` | `files`: a list of `name`, `directory`, `size`, `modified` (UTC, not present when the device gives none) and `attributes` (a number, as in Windows). A name that is not printable ASCII also has `nameHex`, its bytes |
+| `file read` | `path`, `localFile`, `bytes` |
+| `file write`, `file append` | `path`, `outcome`, and the [report](#files) |
+| `file rename`, `file delete` | `path`, `outcome`, and for a rename `to` |
+| `system state` | The keys of `state`, `version` (of TwinCAT), `restartIndex`, `platform`, `os`, `flags` |
+| `system description` | `description`: the XML text |
+
+### Files
+
+The report of an upload is in `result`, and for an error in `file`, also when the upload worked and only the output failed:
+
+| Key | |
+|---|---|
+| `sent` | Bytes that were sent, or may have been |
+| `acknowledged` | Bytes for which the device sent no error. That does not say that they are in the file |
+| `verified` | Bytes that were compared afterwards |
+| `verification` | `sha256`, `size` or `none` |
+| `sha256` | Of what was sent; present when it was verified |
+| `target` | `changed`, `unchanged` or `unknown`: [what is known about the file](exitcodes.md#what-happened-to-the-file) |
+| `temporary` | A file on the device that may be left |
 
 ## Values
 
@@ -122,7 +142,7 @@ A failure writes one document to stdout. When stdout itself fails, it goes to st
 }
 ```
 
-`kind`, `code` and `outcome` are in [exitcodes.md](exitcodes.md). `outcome` is there for the commands that change a device, `access` for `sum write`, `handle` or `address`, once that is decided, also with the outcome `unknown`, `adsError` when the device answered with an error, and `hint`, a text for people, when adsctl knows the usual cause. The texts of `message` and `hint` can change.
+`kind`, `code` and `outcome` are in [exitcodes.md](exitcodes.md). `outcome` is there for the commands that change a device, `file` for those that change a [file](#files), `access` for `sum write`, `handle` or `address`, once that is decided, also with the outcome `unknown`, `adsError` when the device answered with an error, and `hint`, a text for people, when adsctl knows the usual cause. The texts of `message` and `hint` can change.
 
 ## version
 
