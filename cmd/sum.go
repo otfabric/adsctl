@@ -267,6 +267,9 @@ not stop the others: every item is printed, and the exit code is 7 when any fail
 						r.Group, r.Offset = &i.symbol.Group, &i.symbol.Offset
 						i.data, i.err = results[0].Data, results[0].Err()
 						results = results[1:]
+						if n := len(i.data); i.err == nil && uint64(n) != uint64(i.symbol.Size) {
+							i.err = errs.New(errs.Protocol, "invalid_answer", "it has %d bytes, the device sent %d", i.symbol.Size, n)
+						}
 					}
 					if programChanged(i.err) {
 						return fmt.Errorf("symbol %q: %w", i.symbol.Name, i.err)

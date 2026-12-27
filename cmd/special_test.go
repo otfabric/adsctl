@@ -197,6 +197,24 @@ func TestPointer(t *testing.T) {
 	}
 }
 
+// The device tells the size of the pointer twice, and not the same the first time.
+func TestPointerOfTwoSizes(t *testing.T) {
+	for size, digits := range map[uint32]string{0: "4523010000000000", 1: "4523010000000000", 4: "45230100", 600000: "4523010000000000"} {
+		s, address := counting(t)
+		const other = 0x301
+		if err := errors.Join(
+			s.AddTypes(adscodec.DataType{Name: "POINTER TO INT", Type: "INT", DataType: 65, Size: 8, Flags: 1 << 27}),
+			s.AddSymbol(server.Symbol{Name: "Main.p", Type: "POINTER TO INT", Writable: true}),
+			s.HandleChange(other, func(context.Context, server.Request) ([]byte, error) {
+				return adscodec.Symbol{Group: adscodec.GroupMemory, Name: "Main.p", Type: "POINTER TO INT", DataType: 65, Size: size}.Append(nil)
+			})); err != nil {
+			t.Fatal(err)
+		}
+		conn := to(newTap(t, address, once(swap(adscodec.GroupInfoByNameEx, other), adscodec.GroupInfoByNameEx)).address)
+		tried{0, `"hex": "` + digits + `"`, []string{"write", "Main.p", "0x12345", "--pointer", "--yes", "--format=json"}}.run(t, conn)
+	}
+}
+
 // What a write needs before it can fail, and then nothing is written.
 func TestSpecialNotSent(t *testing.T) {
 	s, address := counting(t)
@@ -282,6 +300,8 @@ func TestSingleRequests(t *testing.T) {
 	tried{0, "Main.x = 1 (INT)\nMain.state = Old (E_State)\n", []string{"sum", "read", "Main.x", "Main.state"}}.run(t, tap(noSum, single))
 	tried{0, "2 accepted, 0 refused, 0 unknown\n", []string{"sum", "write", "Main.x=3", "Main.state=New", "--yes"}}.run(t, tap(noSum, single))
 
+	tried{8, "use --single-requests", []string{"write", "Main.x", "5", "--members", "--yes"}}.run(t, tap(noSum))
+
 	// It stops at the first item without an answer, and tells what became of each.
 	three := []string{"sum", "write", "Main.x=5", "Main.x=6", "Main.x=7", "--yes", "--timeout", "300ms"}
 	const value = adscodec.GroupValueByHandle
@@ -305,6 +325,40 @@ func TestSingleRequests(t *testing.T) {
 	}
 }
 
+// A router that answers for a silent device has no answer of the device.
+func TestSingleRequestsRouterTimeout(t *testing.T) {
+	s, address := refusing(t)
+	const silent = 0x300
+	if err := s.HandleChange(silent, func(context.Context, server.Request) ([]byte, error) { return nil, adscodec.CodeDeviceTimeout }); err != nil {
+		t.Fatal(err)
+	}
+	const value = adscodec.GroupValueByHandle
+	conn := to(newTap(t, address, once(swap(value, silent), value)).address)
+	tried{7, "0 accepted, 0 refused, 1 unknown, 2 not sent\n", []string{"sum", "write", "Main.x=5", "Main.x=6", "Main.x=7", "--yes", "--single-requests"}}.run(t, conn)
+	if b, err := s.Value("Main.x"); err != nil || !bytes.Equal(b, []byte{1, 0}) {
+		t.Errorf("%x, %v", b, err)
+	}
+}
+
+// A signal between the items: the outcome of each, and the exit code of a signal.
+func TestSingleRequestsInterrupted(t *testing.T) {
+	_, address := refusing(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	nth := dropNth(adscodec.GroupValueByHandle, 2)
+	conn := to(newTap(t, address, func(b []byte) []byte {
+		if b = nth(b); b == nil {
+			cancel()
+		}
+		return b
+	}).address)
+	var out, errOut bytes.Buffer
+	code := Run(ctx, append([]string{"sum", "write", "Main.x=5", "Main.x=6", "Main.x=7", "--yes", "--single-requests", "--timeout", "1m"}, conn...), &out, &errOut)
+	if code != errs.ExitInterrupted || !strings.Contains(out.String(), "1 accepted, 0 refused, 1 unknown, 1 not sent\n") {
+		t.Errorf("exit %d, %s%s", code, &out, &errOut)
+	}
+}
+
 // dropNth drops the nth request with an index group.
 func dropNth(group uint32, n int) func([]byte) []byte {
 	return func(b []byte) []byte {
@@ -317,6 +371,16 @@ func dropNth(group uint32, n int) func([]byte) []byte {
 	}
 }
 
+// Files from before the simulator had VARIANT: the bytes of the symbol, or an own type.
+func TestServeOldVariant(t *testing.T) {
+	for want, config := range map[string]string{
+		"Main.v = 0x0100000000002c42 (VARIANT)\n": `{"symbols": [{"name": "Main.v", "type": "VARIANT", "hex": "0100000000002c42"}]}`,
+		"Main.v = {\"a\": 5} (VARIANT)\n":         `{"types": [{"name": "VARIANT", "members": [{"name": "a", "type": "INT"}]}], "symbols": [{"name": "Main.v", "type": "VARIANT", "value": {"a": 5}}]}`,
+	} {
+		tried{0, want, []string{"read", "Main.v"}}.run(t, configured(t, config))
+	}
+}
+
 func TestServeSpecialConfig(t *testing.T) {
 	for want, config := range map[string]string{
 		"a union needs members":                `{"types": [{"name": "U", "union": true, "base": "INT"}]}`,
@@ -326,6 +390,7 @@ func TestServeSpecialConfig(t *testing.T) {
 		"2 bytes in hex, and a size of 1":      `{"areas": [{"area": "data", "size": 1, "hex": "0102"}]}`,
 		"want bytes in hex":                    `{"areas": [{"area": "data", "size": 1, "hex": "x"}]}`,
 		"an area of 0 bytes":                   `{"areas": [{"area": "data"}]}`,
+		"with its variantType":                 `{"symbols": [{"name": "a", "type": "VARIANT", "variantType": "INT", "hex": "05"}]}`,
 		`symbol "a": `:                         `{"symbols": [{"name": "a", "type": "VARIANT", "variantType": "INT", "value": 70000}]}`,
 		"devices, or one device next to":       `{"areas": [{"area": "data", "size": 1}], "devices": [{"address": "1.1.1.1.1.1"}]}`,
 		"adscodec: unsupported type: \"NOPE\"": `{"symbols": [{"name": "a", "type": "VARIANT", "variantType": "NOPE", "value": 1}]}`,
@@ -355,20 +420,32 @@ func TestSpecialUnknown(t *testing.T) {
 	tried{0, "the value of the VARIANT cannot be shown", []string{"read", "Main.vv"}}.run(t, through(func(b []byte) []byte {
 		return bytes.ReplaceAll(b, []byte("Main.vv$"), []byte("Main.raw"))
 	}))
-	tried{6, "symbol not found", []string{"read", "Main.vv"}}.run(t, through(func(b []byte) []byte {
-		return bytes.ReplaceAll(b, []byte("Main.vv$"), []byte("Main.no$"))
+	tried{5, "timeout", []string{"read", "Main.vv", "--timeout", "300ms"}}.run(t, through(func(b []byte) []byte {
+		if bytes.Contains(b, []byte("Main.vv$")) {
+			return nil
+		}
+		return b
 	}))
+	// The device has the symbol, and no value with a type for it: its bytes, and those before it.
+	for _, name := range []string{"Main.no$", "Main.x\x00\x00"} {
+		for _, want := range []string{"Main.x = 1 (INT)\n", "Main.vv = 0x0000", "the value of the VARIANT cannot be shown"} {
+			tried{0, want, []string{"read", "Main.x", "Main.vv"}}.run(t, through(func(b []byte) []byte {
+				return bytes.ReplaceAll(b, []byte("Main.vv$"), []byte(name))
+			}))
+		}
+	}
 	tried{8, "a type that the device describes with a GUID", []string{"write", "Main.vv", "Old", "--type", "E_State", "--yes"}}.run(t, to(address))
 
 	untyped := through(swap(adscodec.GroupInfoByNameEx, r701))
 	tried{8, "does not tell the type of Main.x", []string{"write", "Main.x", "5", "--yes"}}.run(t, untyped)
 
 	// An address of two bytes, of which the device sends one.
-	short := through(func(b []byte) []byte {
+	short := func(b []byte) []byte {
 		at := append(append(le(adscodec.GroupMemory), le(0)...), le(2)...)
 		return bytes.ReplaceAll(b, at, append(at[:8:8], le(1)...))
-	})
-	tried{6, "%MW0 has 2 bytes, the device sent 1", []string{"read", "%MW0"}}.run(t, short)
+	}
+	tried{6, "%MW0 has 2 bytes, the device sent 1", []string{"read", "%MW0"}}.run(t, through(short))
+	tried{7, "%MW0: it has 2 bytes, the device sent 1", []string{"sum", "read", "%MW0", "--single-requests"}}.run(t, through(short))
 }
 
 // A value of 4 bytes for each element, which takes more than 16 MiB as JSON.

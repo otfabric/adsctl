@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -50,11 +51,13 @@ func (t *typeTable) inUse(ctx context.Context, names []string) ([]string, error)
 	return out, nil
 }
 
-// readVariant reads the value of a VARIANT. ok is false when its type is not one that can be
-// shown: then the bytes of the symbol are all there is, as for any type that is not known.
+// readVariant reads the value of a VARIANT. ok is false when the device does not give one, or
+// one that can be shown: then the bytes of the symbol are all there is, as for any type that
+// is not known.
 func (t *typeTable) readVariant(ctx context.Context, s adscodec.Symbol, name string) (v value, ok bool, err error) {
 	got, err := client.ReadVariant(ctx, t.types, name)
-	if errors.Is(err, adscodec.ErrUnsupportedType) || errors.Is(err, client.ErrLimit) {
+	_, refused := errors.AsType[adscodec.ReturnCode](err)
+	if refused && !programChanged(err) || errors.Is(err, adscodec.ErrMalformed) || errors.Is(err, adscodec.ErrUnsupportedType) || errors.Is(err, client.ErrLimit) {
 		t.a.warn("%s: the value of the VARIANT cannot be shown: %s", output.Safe(name), output.Safe(errs.Classify(err).Message))
 		return value{}, false, nil
 	}
@@ -185,18 +188,12 @@ func (a *app) writePointer(ctx context.Context, table *typeTable, w specialWrite
 		return errs.Changed(err)
 	}
 	text := fmt.Sprintf("%#x", address)
-	v := value{Name: s.Name, Type: s.Type, Value: address, Hex: fmt.Sprintf("%0*x", 2*int(s.Size), address), text: text}
-	v.Hex = reversed(v.Hex)
-	return a.accepted("write", "wrote "+v.line(), writtenName{v, errs.Accepted, detection})
-}
-
-// reversed returns the hex digits of a number as the PLC stores it, the lowest byte first.
-func reversed(digits string) string {
-	var out strings.Builder
-	for i := len(digits); i > 0; i -= 2 {
-		out.WriteString(digits[i-2 : i])
+	b := binary.LittleEndian.AppendUint64(nil, address)
+	if s.Size == 4 {
+		b = b[:4]
 	}
-	return out.String()
+	v := value{Name: s.Name, Type: s.Type, Value: address, Hex: hex.EncodeToString(b), text: text}
+	return a.accepted("write", "wrote "+v.line(), writtenName{v, errs.Accepted, detection})
 }
 
 func (a *app) writeVariant(ctx context.Context, table *typeTable, w specialWrite, detection bool, sent *bool) error {
@@ -310,7 +307,11 @@ func (a *app) writeMembers(ctx context.Context, table *typeTable, w specialWrite
 	if err != nil {
 		items, ok := errors.AsType[*client.ItemsError](err)
 		if !ok {
-			return errs.Changed(invalidValue(err))
+			e := errs.Changed(invalidValue(err))
+			if errors.Is(err, adscodec.CodeServiceNotSupported) {
+				e.Hint = "the device has no sum commands: use --single-requests"
+			}
+			return e
 		}
 		each = items.Errors
 	}
@@ -340,6 +341,8 @@ type counts struct {
 	Refused  int `json:"refused"`
 	Unknown  int `json:"unknown"`
 	NotSent  int `json:"notSent,omitempty"` // only when they were sent one by one
+
+	stopped bool // by a signal
 }
 
 // count returns the outcome of an item with that error, or nil, and counts it.
@@ -347,6 +350,7 @@ func (c *counts) count(err error) (outcome string, e *errs.Error) {
 	outcome = errs.Accepted
 	if err != nil {
 		e, outcome = errs.Classify(err), errs.Changed(err).Outcome
+		c.stopped = c.stopped || errors.Is(err, context.Canceled)
 	}
 	switch outcome {
 	case errs.Accepted:
@@ -382,7 +386,10 @@ func (c *counts) print(a *app, command string, n int, lines []string, doc any) e
 		}
 		return errs.WithOutcome(err, outcome)
 	}
-	if c.Accepted != n {
+	switch {
+	case c.stopped:
+		return errs.ErrStopped
+	case c.Accepted != n:
 		return errs.ErrPartial
 	}
 	return nil

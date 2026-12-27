@@ -83,7 +83,7 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5 \
 - Every key is optional; an unknown key is an error.
 - `value` is JSON, or the text that `adsctl write` takes. `hex` is the bytes of a symbol of any type, also one that is not declared, and sets its size. A symbol has one of them, or none.
 - A type has `members` (a structure), `values` (an enumeration, of `INT` unless it has a `base`), or only a `base` (an alias). The order of the types has no meaning.
-- Each member is aligned to its size, up to 8 bytes, and a structure to its largest member, as TwinCAT 3 does by default. With `union`, all members begin at the same byte, and `value` names one of them. There is no way to declare another alignment, a pointer or a function block.
+- Each member is aligned to its size, up to 8 bytes, and a structure to its largest member, as TwinCAT 3 does by default. With `union`, all members begin at the same byte, and `value` names one that is as long as the union. For another one, give the bytes in `hex`. There is no way to declare another alignment, a pointer or a function block.
 - `variantType` is the type of the value of a `VARIANT`, with `[]` for a list. Without it, the `VARIANT` is empty. The GUIDs that tell clients the type are of this simulator: each comes from the name of the type.
 - `areas` are parts of the memory next to the symbols, which clients reach by [address](commands.md#addresses): `input`, `output`, `retain` and `data`, each with a `size` in bytes, and with the first bytes in `hex`. The symbols themselves are in the area of `%M`. Nothing links the outputs to the inputs.
 - `listen` is the TCP address, as `--listen`.

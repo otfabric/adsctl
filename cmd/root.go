@@ -209,6 +209,8 @@ func runWith(ctx context.Context, args []string, stdin io.Reader, t terminal, st
 	switch {
 	case err == nil:
 		return errs.ExitOK
+	case errors.Is(err, errs.ErrStopped):
+		return errs.ExitInterrupted
 	case errors.Is(err, errs.ErrPartial):
 		return errs.ExitPartial
 	}

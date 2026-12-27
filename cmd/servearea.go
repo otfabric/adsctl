@@ -5,6 +5,7 @@ package cmd
 import (
 	"crypto/sha256"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/otfabric/go-ads/adscodec"
@@ -50,8 +51,24 @@ func (a serveArea) add(s *server.Server) error {
 	return errs.Invalid("want %s", strings.Join(names, ", "))
 }
 
-func (s serveSymbol) isVariant() bool {
-	return strings.EqualFold(s.Type, "VARIANT") || strings.EqualFold(s.Type, adscodec.VariantType)
+// findVariants marks the symbols whose value the simulator keeps with its type, and tells
+// whether there are any. Those with their bytes in the file are not among them, and there are
+// none when the file declares a type with that name itself.
+func (d *serveDevice) findVariants() bool {
+	if slices.ContainsFunc(d.Types, func(t serveType) bool { return isVariantType(t.Name) }) {
+		return false
+	}
+	found := false
+	for i := range d.Symbols {
+		s := &d.Symbols[i]
+		s.variant = (s.Hex == "" || s.VariantType != "") && isVariantType(s.Type)
+		found = found || s.variant
+	}
+	return found
+}
+
+func isVariantType(name string) bool {
+	return strings.EqualFold(name, "VARIANT") || strings.EqualFold(name, adscodec.VariantType)
 }
 
 func (s serveSymbol) setVariant(to *server.Server, types *adscodec.Types) error {

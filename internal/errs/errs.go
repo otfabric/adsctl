@@ -60,6 +60,9 @@ var exitCodes = map[Kind]int{
 // ErrPartial ends a command that wrote a result in which some items failed.
 var ErrPartial = errors.New("some items failed")
 
+// ErrStopped is ErrPartial when a signal ended the command before all items were sent.
+var ErrStopped = fmt.Errorf("%w: interrupted", ErrPartial)
+
 // Outcomes of a request that changes the device.
 const (
 	NotSent  = "not_sent" // it was not transmitted

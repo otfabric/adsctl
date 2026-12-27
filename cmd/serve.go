@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -81,6 +80,7 @@ type serveSymbol struct {
 	Comment  string    `json:"comment"`
 
 	VariantType string `json:"variantType"` // of the value of a VARIANT, with [] for an array
+	variant     bool   // see findVariants
 }
 
 // serveText is the text of a value. In the file it can also be the JSON itself:
@@ -110,7 +110,7 @@ func (s serveSymbol) symbol(types *adscodec.Types) (server.Symbol, error) {
 	out := server.Symbol{Name: s.Name, Type: s.Type, Comment: s.Comment, Writable: s.Writable}
 	var err error
 	switch {
-	case s.isVariant():
+	case s.variant:
 		if out.Type = adscodec.VariantType; s.Hex != "" || (s.VariantType == "") != (s.Value == "") {
 			err = errs.Invalid("a VARIANT has a value with its variantType, or neither")
 		}
@@ -296,7 +296,7 @@ func (d serveDevice) device(opts []server.Option, control bool) (*server.Server,
 	if err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(d.Symbols, serveSymbol.isVariant) {
+	if d.findVariants() {
 		entries = withVariants(entries)
 	}
 	types, err := adscodec.NewTypes(entries, adscodec.TypeLimits{})
