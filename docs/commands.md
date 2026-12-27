@@ -64,6 +64,7 @@ Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `0
 - An enumeration is printed as the name of its value, or as the number when it has no name. An alias or a subrange is printed as what it stands for, and a pointer as its address.
 - A part has a name of its own: `Main.motor.speed`, `Main.list[3]`.
 - Of a type that the device does not describe you get the bytes in hex.
+- TwinCAT 2.11 calls an `INT` `INT16` in its symbol table. adsctl takes it for `INT` and shows that name, when the type table of the device has no type `INT16`: a program can have one of its own. Without a usable table you get the bytes, and `write` and `sum write` write nothing. `symbols` shows the name that the device gives.
 - A value that takes more than 16 MiB as JSON is shown as bytes in hex, with a warning. That takes long member names in a large array.
 - For the first symbol that is not elementary, and for a `STRING` in a structure, adsctl reads the type table of the device: a few more requests, and on a large PLC program megabytes. Without a usable table, a warning says so and you get bytes. When the symbol version of the device changes meanwhile, the command ends with an error and prints no values. An online change does not change that version ([LIMITATIONS.md](../LIMITATIONS.md)).
 - When the device refuses some of the symbols, the others are still printed and the exit code is 7. When it refuses all, the exit code is that of the first.
