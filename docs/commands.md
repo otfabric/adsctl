@@ -337,7 +337,20 @@ With `--reconnect`, a lost connection does not end the command. adsctl connects 
 
 ## doctor
 
-`adsctl doctor 192.0.2.10` needs only the network address of a device. It asks for the AMS NetID on UDP port 48899, connects to the AMS router, and reads the state of the system service and of the PLC runtimes at the ports 851 and 801. When a step fails, it ends there, with what to look at. It changes nothing.
+`adsctl doctor 192.0.2.10` needs only the network address of a device. It asks for the AMS NetID on UDP port 48899, connects to the AMS router, and reads the state of the system service (port 10000) and of the PLC runtimes at the ports 851 and 801. It changes nothing.
+
+It asks each port on its own, and one answer is enough for exit code 0. So a PLC is found on a device whose system service is missing, refuses the request or does not answer. For each port without a state it says which of these it is:
+
+| `status` | Meaning |
+|---|---|
+| `answered` | The state of the port follows |
+| `no_port` | The router says that nothing is there: ADS error 0x6, 0xD or 0x748 |
+| `refused` | Not permitted: ADS error 0x704, 0x723 or 0x1E |
+| `ads_error` | Any other ADS error |
+| `no_answer` | The time ran out, or the router ended the connection, also a second one for this port only |
+| `failed` | An answer that cannot be read |
+
+When no port gives its state, the error has what each of them did, and the exit code is that of the one that says most.
 
 | Flag | Meaning |
 |---|---|

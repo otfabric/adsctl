@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -207,7 +208,7 @@ func TestDoctor(t *testing.T) {
 	const us = "192.0.2.40.1.1"
 	m := newMachine(t, loopback(us))
 	code, out, stderr := run(t, "doctor", m.udp, "-H", m.tcp, "--source", us)
-	for _, want := range []string{machineID.String(), "LINE-4 (line-4.example), Filler", "the device answers " + us, "PLC, TwinCAT 3 (851)    Run", "PLC, TwinCAT 2 (801)    nothing there"} {
+	for _, want := range []string{machineID.String(), "LINE-4 (line-4.example), Filler", "the device answers " + us, "PLC, TwinCAT 3 (851)    Run", "PLC, TwinCAT 2 (801)    nothing there: "} {
 		if code != 0 || !strings.Contains(out, want) {
 			t.Errorf("no %q: exit %d, %s%s", want, code, out, stderr)
 		}
@@ -261,6 +262,152 @@ func TestDoctor(t *testing.T) {
 			}
 			if code != c.code || !strings.Contains(stderr, c.want) {
 				t.Errorf("exit %d, %s%s; want %d with %q", code, out, stderr, c.code, c.want)
+			}
+		})
+	}
+}
+
+// A device with a PLC and no system service: the PLC is found all the same.
+func TestDoctorWithoutSystemService(t *testing.T) {
+	const us = "192.0.2.40.1.1"
+	plc, err := server.New(ams.Addr{NetID: machineID, Port: plcPort}, loopback(us))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = plc.Serve(ln) }()
+	t.Cleanup(func() { _ = plc.Close(); <-plc.Done() })
+	args := []string{"doctor", "127.0.0.1:1", "-H", ln.Addr().String(), "--source", us, "-t", machineID.String(), "--timeout", "1s"}
+	code, out, stderr := run(t, args...)
+	for _, want := range []string{"System service (10000)  nothing there: ", "PLC, TwinCAT 3 (851)    Run", "PLC, TwinCAT 2 (801)    nothing there: "} {
+		if code != 0 || !strings.Contains(out, want) {
+			t.Errorf("no %q: exit %d, %s%s", want, code, out, stderr)
+		}
+	}
+}
+
+// What a scripted router does with a request for the state of a port. A positive number
+// is the error of the router.
+const (
+	answers = -iota
+	mute
+	hangsUp
+	stops // and takes no connection any more
+	garbage
+	badFrame
+	badAnswer
+)
+
+// scripted is a router that does one thing for each port, and nothing for others.
+func scripted(t *testing.T, does map[uint16]int) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conns sync.WaitGroup
+	t.Cleanup(func() { _ = ln.Close(); conns.Wait() })
+	serve := func(conn net.Conn) {
+		defer func() { _ = conn.Close() }()
+		for b := make([]byte, 38); ; { // a request for the state has no data
+			if _, err := io.ReadFull(conn, b); err != nil {
+				return
+			}
+			what, ok := does[binary.LittleEndian.Uint16(b[12:])]
+			if !ok {
+				what = mute
+			}
+			data := []byte{0, 0, 0, 0, 5, 0, 0, 0}
+			switch what {
+			case mute:
+				continue
+			case stops:
+				_ = ln.Close()
+				return
+			case hangsUp:
+				return
+			case garbage:
+				_, _ = conn.Write([]byte("HTTP/1.1 400 Bad Request\r\n\r\n"))
+				return
+			case badFrame:
+				_, _ = conn.Write(bytes.Repeat([]byte{0xFF}, 100))
+				return
+			case badAnswer:
+				data = data[:5]
+			}
+			if what > 0 {
+				data = nil
+			}
+			a := append([]byte{0, 0}, binary.LittleEndian.AppendUint32(nil, uint32(32+len(data)))...)
+			a = append(append(append(a, b[14:22]...), b[6:14]...), b[22:24]...)
+			a = append(a, 5, 0) // an answer
+			a = binary.LittleEndian.AppendUint32(a, uint32(len(data)))
+			a = binary.LittleEndian.AppendUint32(a, uint32(max(what, 0)))
+			_, _ = conn.Write(append(append(a, b[34:38]...), data...))
+		}
+	}
+	conns.Go(func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			conns.Go(func() { serve(conn) })
+		}
+	})
+	return ln.Addr().String()
+}
+
+func TestDoctorPorts(t *testing.T) {
+	const system, tc3, tc2 = adscodec.PortSystemService, plcPort, 801
+	for name, c := range map[string]struct {
+		does     map[uint16]int
+		code     int
+		statuses string // of the system service and both runtimes
+		want     string // on stderr
+	}{
+		"access denied":       {map[uint16]int{system: 0x723, tc3: answers, tc2: 6}, 0, "refused answered no_port", ""},
+		"not permitted":       {map[uint16]int{system: 0x704, tc3: answers, tc2: 0x748}, 0, "refused answered no_port", ""},
+		"another error":       {map[uint16]int{system: 0x707, tc3: 0xD, tc2: answers}, 0, "ads_error no_port answered", ""},
+		"silent":              {map[uint16]int{system: mute, tc3: answers, tc2: 6}, 0, "no_answer answered no_port", ""},
+		"hangs up":            {map[uint16]int{system: hangsUp, tc3: answers, tc2: 6}, 0, "no_answer answered no_port", ""},
+		"a wrong answer":      {map[uint16]int{system: badAnswer, tc3: answers, tc2: 6}, 0, "failed answered no_port", ""},
+		"PLC refuses":         {map[uint16]int{system: answers, tc3: 0x723, tc2: 6}, 0, "answered refused no_port", ""},
+		"nothing there":       {map[uint16]int{system: 6, tc3: 6, tc2: 6}, errs.ExitProtocol, "", "no port gave its state: System service (10000): nothing there: "},
+		"refused and missing": {map[uint16]int{system: 6, tc3: 0x723, tc2: 6}, errs.ExitPermission, "", "PLC, TwinCAT 3 (851): there, and refuses the request: "},
+		"silent and missing":  {map[uint16]int{system: 6, tc3: mute, tc2: 6}, errs.ExitTimeout, "", "PLC, TwinCAT 3 (851): no answer: "},
+		"another device":      {map[uint16]int{system: 7, tc3: 7, tc2: 7}, errs.ExitProtocol, "", "the router does not know " + machineID.String()},
+		"all silent":          {nil, errs.ExitTransport, "", "most likely it has no route"},
+		"all hang up":         {map[uint16]int{system: hangsUp, tc3: hangsUp, tc2: hangsUp}, errs.ExitTransport, "", "most likely it has no route"},
+		"stops":               {map[uint16]int{system: stops, tc3: stops, tc2: stops}, errs.ExitTransport, "", "and no new one"},
+		"not a router":        {map[uint16]int{system: garbage, tc3: garbage, tc2: garbage}, errs.ExitTransport, "", "no port gave its state"},
+		"another protocol":    {map[uint16]int{system: badFrame, tc3: badFrame, tc2: badFrame}, errs.ExitTransport, "", "no port gave its state"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			code, out, stderr := run(t, "doctor", "127.0.0.1:1", "-H", scripted(t, c.does), "-t", machineID.String(), "--source", "192.0.2.40.1.1", "--timeout", "500ms", "--format", "json")
+			var doc struct {
+				Result struct {
+					Runtimes []struct {
+						Status       string
+						ADSStateName string
+						Error        *struct{ Code string }
+					}
+				}
+			}
+			var got []string
+			decode(t, out, &doc)
+			for _, r := range doc.Result.Runtimes {
+				got = append(got, r.Status)
+				if there := r.Status == "answered"; there != (r.ADSStateName == "Run") || there != (r.Error == nil) {
+					t.Errorf("%+v", r)
+				}
+			}
+			if code != c.code || strings.Join(got, " ") != c.statuses || !strings.Contains(out+stderr, c.want) {
+				t.Errorf("exit %d, %q, %s%s", code, got, out, stderr)
 			}
 		})
 	}

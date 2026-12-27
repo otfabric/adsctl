@@ -11,7 +11,7 @@ On go-ads v0.18.0. Finding out why a device does not answer, working on the cont
 
 ### Added
 
-- **`adsctl doctor 192.0.2.10`** goes the way to a device step by step, with its address only, and says which step fails and what to look at.
+- **`adsctl doctor 192.0.2.10`** goes the way to a device step by step, with its address only, and says which step fails and what to look at. It asks the system service and the PLC runtimes each on their own, so it finds a PLC on a device without a system service.
 - **`--local-router`** for every command that connects: adsctl becomes a program at the AMS router of the same machine, over TCP or a Unix socket, and needs no route. Experimental.
 - **`adsctl route add-secure`** adds the first route with Secure ADS: the user name and the password go through TLS, to a router whose certificate has the fingerprint you gave. Experimental, and tested with devices made with go-ads only.
 - **`adsctl system restart`** starts TwinCAT again, once, and waits until the device runs. Experimental.

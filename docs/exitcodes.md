@@ -28,7 +28,7 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `invalid_value` | `invalid_input` | |
 | `network` | `transport` | The connection could not be made |
 | `connection_lost` | `transport` | Often a missing route. `watch --reconnect` goes on after it |
-| `route_missing` | `transport` | `doctor`: the router took the connection and did not answer |
+| `route_missing` | `transport` | `doctor`: the router took the connection and nothing came back for any port |
 | `port_refused` | `transport` | [`--local-router`](commands.md#on-the-machine-of-the-router): the router gives no AMS port |
 | `other_device` | `protocol` | The device has another AMS NetID than the one in `--target` |
 | `no_restart_counter` | `unsupported` | `system restart`: the device does not count its starts. Nothing was sent |

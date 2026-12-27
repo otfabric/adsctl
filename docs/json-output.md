@@ -37,7 +37,7 @@ A command that ends by itself writes one document:
 | `methods` | `instance`, `type`, and `methods`: a list of `name`, `inputs`, `returnType` (not present without a return value), `outputs`, `callable`, `reason` (when it is not callable, or [was not checked](commands.md#methods)) and `comment`. `inputs` and `outputs` are lists of `name`, `type`, `size` and `comment` |
 | `call` | `instance`, `method`, `return` (not present for a method without a return value), `outputs`, `outcome` and `onlineChangeDetection`, as for `write`. `return` has `type`, `value` and `enumName`; `outputs` is a list of the same with `name`. They are [values](#values) without `hex` |
 | `discover` | `devices`: a list of `address`, `netId`, `name` and, when the device gives them, `fqdn`, `description`, `version`, `osVersion` and `fingerprint`. `error` when a part of the search failed |
-| `doctor` | `device`, as in `discover`; `target`, `router`, `source`, and `runtimes`: a list of `port`, `name` and either the keys of `state` or `error` |
+| `doctor` | `device`, as in `discover`; `target`, `router`, `source`, and `runtimes`: a list of `port`, `name`, [`status`](commands.md#doctor) and either the keys of `state` or `error` |
 | `route list` | `routes`: a list of `name`, `netId`, `address`, `temporary`, `transport` (1 is TCP), `flags` and `timeout`, these three as the device sends them, and `flagNames`, of the flags that are known |
 | `route add`, `route add-with-password` | `device`, `name`, `netId`, `address`, `temporary`, `outcome`: what was asked for |
 | `route add-secure` | `device`, `tls` as in `info`, `outcome` |
