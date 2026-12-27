@@ -31,6 +31,7 @@ type target struct {
 	host, target, source string
 	compat               []string
 	utf8                 bool
+	single               bool // a request for each item in place of a sum command
 	system               bool // the system service, whatever port target has
 	tls                  clientTLS
 	local                string // the router of this machine, in place of host and source
@@ -54,6 +55,7 @@ func (t *target) flags(cmd *cobra.Command) {
 	f.StringVar(&t.source, "source", env("ADSCTL_SOURCE", ""), "AMS `address` of adsctl, NetID[:port], to which the device needs a route; the local IPv4 address with .1.1 by default (env ADSCTL_SOURCE)")
 	f.StringSliceVar(&t.compat, "compat", nil, "Accept a known `deviation`: dotnet-notification-length")
 	f.BoolVar(&t.utf8, "utf8-strings", false, "Take every STRING for UTF-8, for a PLC project with that setting on a device that does not say so")
+	f.BoolVar(&t.single, "single-requests", false, "Send a request for each item in place of an ADS sum command, for a device that has none")
 	t.tls.flags(cmd)
 	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-notification-length"}, cobra.ShellCompDirectiveNoFileComp))
 	for _, name := range []string{"host", "target", "source", "local-router"} {
@@ -95,6 +97,9 @@ func (t *target) options(a *app) (ams.Addr, []client.Option, error) {
 	}
 	if a.utf8 = t.utf8; t.utf8 {
 		opts = append(opts, client.WithUTF8Strings())
+	}
+	if t.single {
+		opts = append(opts, client.WithSingleRequests())
 	}
 	s, err := t.tls.settings()
 	if err != nil {
@@ -439,11 +444,11 @@ type readItem struct {
 // location is an index group and offset, in place of a name.
 type location struct{ group, offset, typ string }
 
-func (l *location) flags(cmd *cobra.Command) {
+func (l *location) flags(cmd *cobra.Command, usage string) {
 	f := cmd.Flags()
 	f.StringVarP(&l.group, "group", "g", "", "Index group, decimal or 0x, instead of a name")
 	f.StringVarP(&l.offset, "offset", "o", "", "Index offset, decimal or 0x")
-	f.StringVar(&l.typ, "type", "", "Type of the value at the offset, such as INT or STRING(80)")
+	f.StringVar(&l.typ, "type", "", usage)
 	for _, name := range []string{"group", "offset"} {
 		_ = cmd.RegisterFlagCompletionFunc(name, cobra.NoFileCompletions)
 	}
@@ -515,17 +520,26 @@ func newReadCmd(a *app) *cobra.Command {
 	var length string
 	cmd := &cobra.Command{
 		Use:   "read [name...]",
-		Short: "Read symbols by name, or a value by index group and offset",
+		Short: "Read symbols by name, or a value by address or by index group and offset",
 		Long: `Read the values of symbols. A structure or an array is printed as JSON, with the
-names of enumerations. Main.list[1..4] stands for four elements of an array. For them adsctl first reads the type table of the device;
-a type that is not in it is printed as bytes in hex.
+names of enumerations. For them adsctl first reads the type table of the device; a
+type that is not in it is printed as bytes in hex. A VARIANT is printed with the type
+that its value has.
+
+'Main.list[1..4]' stands for four elements of an array. 'Main.list[]' stands for those
+that are in use, when the PLC program says with the attribute TcArrayLengthIs which
+variable has their number.
+
+A name can also be an address of the PLC: %MW10, %IX2.7 or %QD0, with the number of a
+byte. %MD4:REAL says what the bytes are. Without that, a bit is a BOOL, and anything
+else a BYTE, WORD, DWORD or LWORD. Nothing tells which variable is at an address.
 
 With several names, a symbol that the device refuses does not stop the others:
 the exit code is then 7.
 
 Without a name, --group and --offset say where to read, and --type or --length
 how much.`,
-		Example: "  adsctl read Main.counter Main.speed -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl read --group 0x4020 --offset 0 --type INT -H 192.0.2.10 -t 192.0.2.10.1.1",
+		Example: "  adsctl read Main.counter Main.speed -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl read %MW10 %IX2.7 %MD4:REAL -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl read --group 0x4020 --offset 0 --type INT -H 192.0.2.10 -t 192.0.2.10.1.1",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			byLocation := l.used() || length != ""
 			if byLocation == (len(args) > 0) {
@@ -538,12 +552,20 @@ how much.`,
 			if err != nil {
 				return err
 			}
+			if err := checkAddresses(args); err != nil {
+				return err
+			}
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 				var lines []string
 				var items []readItem
 				var first error
 				failed := 0
 				table := &typeTable{a: a, d: d}
+				args, err := table.inUse(ctx, args)
+				if err != nil {
+					return err
+				}
+				items = make([]readItem, 0, len(args))
 				for _, name := range args {
 					v, err := a.read(ctx, table, name)
 					if err != nil {
@@ -561,7 +583,7 @@ how much.`,
 					items = append(items, readItem{Name: v.Name, value: &v})
 					lines = append(lines, v.line())
 				}
-				if failed == len(args) {
+				if failed > 0 && failed == len(args) {
 					return first
 				}
 				if err := table.check(ctx, 0); err != nil {
@@ -580,18 +602,29 @@ how much.`,
 		},
 	}
 	t.flags(cmd)
-	l.flags(cmd)
+	l.flags(cmd, "Type of the value at the offset, such as INT or STRING(80)")
 	cmd.Flags().StringVarP(&length, "length", "l", "", "Bytes to read at most at the offset, decimal or 0x")
 	_ = cmd.RegisterFlagCompletionFunc("length", cobra.NoFileCompletions)
 	return cmd
 }
 
 func (a *app) read(ctx context.Context, table *typeTable, name string) (value, error) {
+	if isAddress(name) {
+		return a.readAddress(ctx, table, name)
+	}
 	h, s, err := table.open(ctx, name)
 	if err != nil {
 		return value{}, err
 	}
-	b, err := h.Read(ctx)
+	var inside value // of a VARIANT
+	var known bool
+	var b []byte
+	if table.types != nil && table.codec.IsVariant(s.Type) {
+		inside, known, err = table.readVariant(ctx, s, name)
+	}
+	if err == nil && !known {
+		b, err = h.Read(ctx)
+	}
 	// Nothing was shown yet, so this release can still tell that the value, and
 	// those before it, may not go with their types.
 	if changed := a.release(context.WithoutCancel(ctx), h); changed != nil {
@@ -599,6 +632,9 @@ func (a *app) read(ctx context.Context, table *typeTable, name string) (value, e
 	}
 	if err != nil {
 		return value{}, fmt.Errorf("symbol %q: %w", name, err)
+	}
+	if known {
+		return inside, nil
 	}
 	return table.value(ctx, s, b)
 }
@@ -624,10 +660,10 @@ func programChanged(err error) bool { return errors.Is(err, adscodec.CodeSymbolV
 func newWriteCmd(a *app) *cobra.Command {
 	var t target
 	var l location
-	var yes, asHex, require bool
+	var yes, asHex, require, members, pointer bool
 	cmd := &cobra.Command{
 		Use:   "write [name] value",
-		Short: "Write a symbol by name, or a value by index group and offset",
+		Short: "Write a symbol by name, or a value by address or by index group and offset",
 		Long: `Write the value of a symbol. adsctl reads the type of the symbol and converts
 the value: true or false for BOOL, a decimal or 0x number for integers, a decimal
 number for REAL and LREAL, the text itself for STRING, a name or a number for an
@@ -636,10 +672,23 @@ bytes of the symbol, of any type.
 
 A structure needs a value for every member, because all of it is written, also
 members that the PLC changed since you read them. To change one member, write
-that: adsctl write Main.motor.speed 5 --yes.
+that: adsctl write Main.motor.speed 5 --yes. With --members the JSON has only the
+members to write, and adsctl writes each by its own name with one sum command. That
+also works for a function block. It is NOT atomic: every member is printed with its
+outcome, and the exit code is 7 when any was not accepted. Of a union, the JSON names
+one member.
+
+A VARIANT needs the type of the value: --type INT, or --type INT[] for a JSON array.
+
+adsctl does not write an address in a pointer, a PVOID or an interface: a wrong one
+stops the PLC, or makes it change memory of anything else. --pointer does it.
+
+The name can be an address of the PLC, as for adsctl read: %MW10, %QX2.7 or
+%MD4:REAL.
 
 Without a name, --group and --offset say where to write, and --type what the value
-is. Nothing checks that such a value fits the variable that is there.
+is. Nothing checks that a value for such a place or for an address fits the variable
+that is there.
 
 A timeout does not prove that nothing was written: the error says whether the
 request was sent. Read the symbol before you repeat it.
@@ -650,57 +699,52 @@ is best effort: a change after that is not noticed, and a device without a count
 online changes does not tell about them. adsctl then warns; with
 --require-online-change-detection it writes nothing. When the revision cannot be
 read, it writes nothing either way.`,
-		Example: "  adsctl write Main.setpoint 21.5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write Main.motor '{\"speed\": 21.5, \"state\": \"Running\"}' --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write --yes -H 192.0.2.10 -t 192.0.2.10.1.1 -- Main.offset -5\n  adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
+		Example: "  adsctl write Main.setpoint 21.5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write Main.motor '{\"speed\": 21.5, \"state\": \"Running\"}' --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write Main.motor '{\"speed\": 21.5}' --members --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write Main.any 5 --type INT --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write %MW10 5 --yes -H 192.0.2.10 -t 192.0.2.10.1.1\n  adsctl write --yes -H 192.0.2.10 -t 192.0.2.10.1.1 -- Main.offset -5\n  adsctl write 21.5 --group 0x4020 --offset 4 --type REAL --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return change(func(sent *bool) error {
 				text := args[len(args)-1]
-				if l.used() != (len(args) == 1) {
+				special := specialWrite{text: text, members: members, pointer: pointer}
+				if len(args) == 2 {
+					special.name, special.variant = args[0], l.typ
+				}
+				byName, byAddress := len(args) == 2 && l.group == "" && l.offset == "", len(args) == 2 && isAddress(args[0])
+				if !byName && (len(args) == 2 || !l.used()) {
 					return errs.New(errs.Usage, "usage", "want a name and a value, or a value with --group and --offset")
 				}
-				if l.used() && (l.typ != "") == asHex {
+				if !byName && (l.typ != "") == asHex {
 					return errs.New(errs.Usage, "usage", "--group and --offset need --type or --hex, not both")
 				}
-				if l.used() {
+				if (!byName || byAddress) && special.used() {
+					return errs.New(errs.Usage, "usage", "--members, --pointer and --type for a VARIANT need the name of a symbol; an address has its type after a colon, as %%MD4:REAL")
+				}
+				if !byName || byAddress {
 					if err := needsNames(require); err != nil {
 						return err
 					}
 				}
+				if err := special.check(asHex); err != nil {
+					return err
+				}
 				if err := confirmed(yes, "write"); err != nil {
 					return err
+				}
+				if special.used() {
+					return a.writeSpecial(cmd, &t, special, require, sent)
+				}
+				if !byName || byAddress {
+					place, err := l.place(byAddress, args[0])
+					if err != nil {
+						return err
+					}
+					return a.writePlace(cmd, &t, place, text, asHex, sent)
 				}
 				var data []byte
 				var err error
 				if asHex {
-					data, err = parseHex("value", text)
-				} else if l.used() {
-					err = checkPlace(l.typ, text)
-				}
-				if err != nil {
-					return err
-				}
-				if l.used() {
-					group, offset, err := l.parse()
-					if err != nil {
+					if data, err = parseHex("value", text); err != nil {
 						return err
 					}
-					return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
-						table := &typeTable{a: a, d: d}
-						if !asHex {
-							if data, err = table.encodePlace(ctx, l.typ, text); err != nil {
-								return err
-							}
-						}
-						*sent = true
-						if err := d.Write(ctx, group, offset, data); err != nil {
-							return errs.Changed(err)
-						}
-						v := located{group, offset, table.written(ctx, atPlace(group, offset, l.typ), data)}
-						return a.accepted("write", "wrote "+v.line(), struct {
-							located
-							Outcome string `json:"outcome"`
-						}{v, errs.Accepted})
-					})
 				}
 				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 					g := &guard{a: a, d: d, require: require}
@@ -716,6 +760,9 @@ read, it writes nothing either way.`,
 					var bound *client.Variable[any] // for a type that needs the table
 					if !asHex {
 						typ := h.Symbol().Type
+						if typ == "" {
+							return noType(args[0])
+						}
 						if !ascii(text) {
 							s, err := table.declared(ctx, h.Symbol(), args[0])
 							if err != nil {
@@ -781,9 +828,54 @@ read, it writes nothing either way.`,
 		},
 	}
 	t.flags(cmd)
-	l.flags(cmd)
+	l.flags(cmd, "Type of the value at the offset, such as INT or STRING(80); with a name, the type of the value for a VARIANT")
 	yesFlag(cmd, &yes)
+	cmd.Flags().BoolVar(&members, "members", false, "Write only the members that the JSON names, each by its own name")
+	cmd.Flags().BoolVar(&pointer, "pointer", false, "Write an address, decimal or 0x, in a variable that is a pointer")
 	requireFlag(cmd, &require)
 	cmd.Flags().BoolVar(&asHex, "hex", false, "The value is the bytes of the symbol in hex")
 	return cmd
+}
+
+// place is where to write without a name, or at the address of the PLC in text.
+func (l *location) place(byAddress bool, text string) (adscodec.Symbol, error) {
+	if byAddress {
+		return parseAddress(text)
+	}
+	group, offset, err := l.parse()
+	return atPlace(group, offset, l.typ), err
+}
+
+// writePlace writes a value where nothing tells which variable is there.
+func (a *app) writePlace(cmd *cobra.Command, t *target, s adscodec.Symbol, text string, asHex bool, sent *bool) error {
+	var data []byte
+	var err error
+	if asHex {
+		data, err = parseHex("value", text)
+		if err == nil && s.Size > 0 && len(data) != int(s.Size) {
+			err = errs.Invalid("%s has %d bytes, the value has %d", s.Name, s.Size, len(data))
+		}
+	} else {
+		err = checkPlace(s.Type, text)
+	}
+	if err != nil {
+		return err
+	}
+	return a.connect(cmd.Context(), t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+		table := &typeTable{a: a, d: d}
+		if !asHex {
+			if data, err = table.encodePlace(ctx, s.Type, text); err != nil {
+				return err
+			}
+		}
+		*sent = true
+		if err := d.Write(ctx, s.Group, s.Offset, data); err != nil {
+			return errs.Changed(err)
+		}
+		v := located{s.Group, s.Offset, table.written(ctx, s, data)}
+		return a.accepted("write", "wrote "+v.line(), struct {
+			located
+			Outcome string `json:"outcome"`
+		}{v, errs.Accepted})
+	})
 }

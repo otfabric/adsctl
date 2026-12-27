@@ -19,10 +19,11 @@ import (
 
 func newSumCmd(a *app) *cobra.Command {
 	cmd := group("sum", "Read or write several values with one request", `An ADS sum command is one request with several items, each with a result of its own.
-Not every device has sum commands.
+Not every device has sum commands. With --single-requests adsctl sends a request for
+each item instead, one after the other.
 
-An item is the name of a symbol, or an index group, an offset and a type:
-0x4020:0:INT.`, "  adsctl sum read Main.counter Main.speed -H 192.0.2.10 -t 192.0.2.10.1.1")
+An item is the name of a symbol, an address of the PLC, such as %MW10 or %MD4:REAL, or
+an index group, an offset and a type: 0x4020:0:INT.`, "  adsctl sum read Main.counter Main.speed -H 192.0.2.10 -t 192.0.2.10.1.1")
 	cmd.AddCommand(newSumReadCmd(a), newSumWriteCmd(a))
 	return cmd
 }
@@ -61,6 +62,12 @@ func (i *sumItem) place() (last string, err error) {
 
 func parseSumRead(arg string) (sumItem, error) {
 	i := sumItem{text: arg}
+	if isAddress(arg) {
+		var err error
+		i.placed = true
+		i.symbol, err = parseAddress(arg)
+		return i, err
+	}
 	if !strings.Contains(arg, ":") {
 		return i, nil
 	}
@@ -98,6 +105,16 @@ func parseSumWrite(arg string, asHex bool) (sumItem, error) {
 		if i.data, err = parseHex(i.text, i.value); err != nil {
 			return i, err
 		}
+	}
+	if isAddress(i.text) {
+		i.placed = true
+		if i.symbol, err = parseAddress(i.text); err == nil && asHex {
+			i.symbol.Type = ""
+			if len(i.data) != int(i.symbol.Size) {
+				err = errs.Invalid("%s has %d bytes, the value has %d", i.text, i.symbol.Size, len(i.data))
+			}
+		}
+		return i, err
 	}
 	if !strings.Contains(i.text, ":") {
 		return i, nil
@@ -177,7 +194,7 @@ func sumError(err error, n int, instead string) error {
 	if code, ok := errors.AsType[adscodec.ReturnCode](err); ok {
 		switch code {
 		case adscodec.CodeServiceNotSupported:
-			e.Hint = "the device has no sum commands: use adsctl " + instead
+			e.Hint = "the device has no sum commands: use adsctl " + instead + ", or --single-requests"
 		case adscodec.CodeInvalidIndexGroup:
 			e.Hint = "the device has no sum commands, or it answers for all items with the error of one: adsctl " + instead + " shows which"
 		default:
@@ -212,15 +229,21 @@ not stop the others: every item is printed, and the exit code is 7 when any fail
 			if err != nil {
 				return err
 			}
-			items := make([]sumItem, len(args))
-			for i, arg := range args {
-				var err error
-				if items[i], err = parseSumRead(arg); err != nil {
+			for _, arg := range args { // a mistake is found before there is a connection
+				if _, err := parseSumRead(arg); err != nil {
 					return err
 				}
 			}
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
 				table := &typeTable{a: a, d: d}
+				args, err := table.inUse(ctx, args)
+				if err != nil {
+					return err
+				}
+				items := make([]sumItem, len(args))
+				for i, arg := range args {
+					items[i], _ = parseSumRead(arg)
+				}
 				if err := resolve(ctx, table, items, table.loadToShow); err != nil {
 					return err
 				}
@@ -289,9 +312,7 @@ type sumWritten struct {
 	Access    string     `json:"access"`
 	Detection *bool      `json:"onlineChangeDetection,omitempty"` // of names
 	Items     []sumWrite `json:"items"`
-	Accepted  int        `json:"accepted"`
-	Refused   int        `json:"refused"`
-	Unknown   int        `json:"unknown"`
+	counts
 }
 
 func newSumWriteCmd(a *app) *cobra.Command {
@@ -309,6 +330,10 @@ It is NOT atomic: the device writes what it can, and an item that fails does not
 the others. Every item is printed with its outcome: accepted, refused or unknown. The
 exit code is 7 when any was not accepted. An error of the whole request, such as a
 timeout, is about every item.
+
+With --single-requests, adsctl stops at the first item without an answer, or at the
+answer that the PLC program changed. That item keeps its outcome, and those after it are
+not_sent. Nothing is sent twice.
 
 adsctl opens the symbols and converts the values first; when one of them is wrong,
 nothing is written. The request then has a handle for each symbol, which the device
@@ -501,10 +526,17 @@ func (w *sumWriter) places(ctx context.Context) error {
 }
 
 func (w *sumWriter) done(ctx context.Context, results []adscodec.SumResult, err error) error {
-	if err != nil {
+	each := make([]error, len(w.items))
+	if items, ok := errors.AsType[*client.ItemsError](err); ok { // of --single-requests
+		each = items.Errors
+	} else if err != nil {
 		return errs.Changed(sumError(err, len(w.items), "write"))
+	} else {
+		for n, r := range results {
+			each[n] = r.Err()
+		}
 	}
-	return w.sumWritten(ctx, results)
+	return w.sumWritten(ctx, each)
 }
 
 // fit converts the value to the type of the symbol and checks its size.
@@ -523,7 +555,7 @@ func (i *sumItem) fit(ctx context.Context, table *typeTable, asHex bool) error {
 	return nil
 }
 
-func (w *sumWriter) sumWritten(ctx context.Context, results []adscodec.SumResult) error {
+func (w *sumWriter) sumWritten(ctx context.Context, each []error) error {
 	a, table, items := w.table.a, w.table, w.items
 	out := sumWritten{Access: w.access}
 	if w.guard != nil {
@@ -532,39 +564,14 @@ func (w *sumWriter) sumWritten(ctx context.Context, results []adscodec.SumResult
 	var lines []string
 	for n, i := range items {
 		s := i.symbol
-		w := sumWrite{located: located{s.Group, s.Offset, table.written(ctx, s, i.data)}, Outcome: errs.Accepted}
-		line := w.line() + ": "
-		if err := results[n].Err(); err != nil {
-			w.Error = errs.Classify(err)
-			w.Outcome = errs.Changed(err).Outcome
-			line += w.Outcome + ": " + output.Safe(w.Error.Message)
-		} else {
-			line += w.Outcome
-		}
-		switch w.Outcome {
-		case errs.Accepted:
-			out.Accepted++
-		case errs.Refused:
-			out.Refused++
-		default:
-			out.Unknown++
+		w := sumWrite{located: located{s.Group, s.Offset, table.written(ctx, s, i.data)}}
+		w.Outcome, w.Error = out.count(each[n])
+		line := w.line() + ": " + w.Outcome
+		if w.Error != nil {
+			line += ": " + output.Safe(w.Error.Message)
 		}
 		out.Items = append(out.Items, w)
 		lines = append(lines, line)
 	}
-	lines = append(lines, fmt.Sprintf("%d accepted, %d refused, %d unknown", out.Accepted, out.Refused, out.Unknown))
-	if err := a.result("sum write", strings.Join(lines, "\n"), out); err != nil {
-		outcome := errs.Unknown // it differs between the items
-		switch len(items) {
-		case out.Accepted:
-			outcome = errs.Accepted
-		case out.Refused:
-			outcome = errs.Refused
-		}
-		return errs.WithOutcome(err, outcome)
-	}
-	if out.Accepted != len(items) {
-		return errs.ErrPartial
-	}
-	return nil
+	return out.print(a, "sum write", len(items), append(lines, out.String()), out)
 }

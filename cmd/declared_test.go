@@ -112,9 +112,9 @@ func TestDeclarationRefused(t *testing.T) {
 		edit func([]byte) []byte
 		want string
 	}{
-		{[]string{"read", "Main.s.text"}, outer, "what it is part of"},
+		{[]string{"read", "Main.s.text"}, outer, "whether something in it is an address"},
 		{[]string{"read", "Main.s.text"}, all(outer, swap(adscodec.GroupReleaseHandle, r711)), "release the handle"},
-		{[]string{"sum", "read", "Main.s.text"}, outer, "what it is part of"},
+		{[]string{"sum", "read", "Main.s.text"}, outer, "whether something in it is an address"},
 		{[]string{"write", "Main.s.text", "é", "--yes"}, outer, "outcome: not_sent"},
 		{[]string{"write", "Main.s.text", "b", "--yes"}, outer, "outcome: not_sent"},
 		{[]string{"sum", "write", "Main.s.text=b", "--yes"}, outer, "outcome: not_sent"},

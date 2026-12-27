@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,11 +47,12 @@ type serveDevice struct {
 	Name    string        `json:"name"`
 	Types   []serveType   `json:"types"`
 	Symbols []serveSymbol `json:"symbols"`
+	Areas   []serveArea   `json:"areas"`
 	Version *serveVersion `json:"version"`
 }
 
 func (d serveDevice) empty() bool {
-	return d.Address == "" && d.Name == "" && d.Types == nil && d.Symbols == nil && d.Version == nil
+	return d.Address == "" && d.Name == "" && d.Types == nil && d.Symbols == nil && d.Areas == nil && d.Version == nil
 }
 
 // defaultName is that of a device without another one.
@@ -77,6 +79,8 @@ type serveSymbol struct {
 	Hex      string    `json:"hex"` // for types that are not declared
 	Writable bool      `json:"writable"`
 	Comment  string    `json:"comment"`
+
+	VariantType string `json:"variantType"` // of the value of a VARIANT, with [] for an array
 }
 
 // serveText is the text of a value. In the file it can also be the JSON itself:
@@ -106,6 +110,12 @@ func (s serveSymbol) symbol(types *adscodec.Types) (server.Symbol, error) {
 	out := server.Symbol{Name: s.Name, Type: s.Type, Comment: s.Comment, Writable: s.Writable}
 	var err error
 	switch {
+	case s.isVariant():
+		if out.Type = adscodec.VariantType; s.Hex != "" || (s.VariantType == "") != (s.Value == "") {
+			err = errs.Invalid("a VARIANT has a value with its variantType, or neither")
+		}
+	case s.VariantType != "":
+		err = errs.Invalid("variantType is for a VARIANT")
 	case s.Hex != "" && s.Value != "":
 		err = errs.Invalid("value and hex exclude each other")
 	case s.Hex != "":
@@ -286,6 +296,9 @@ func (d serveDevice) device(opts []server.Option, control bool) (*server.Server,
 	if err != nil {
 		return nil, err
 	}
+	if slices.ContainsFunc(d.Symbols, serveSymbol.isVariant) {
+		entries = withVariants(entries)
+	}
 	types, err := adscodec.NewTypes(entries, adscodec.TypeLimits{})
 	if err = errors.Join(err, s.AddTypes(entries...)); err != nil {
 		return nil, errs.Invalid("types: %w", err)
@@ -295,8 +308,16 @@ func (d serveDevice) device(opts []server.Option, control bool) (*server.Server,
 		if err != nil {
 			return nil, err
 		}
-		if err := s.AddSymbol(v); err != nil {
+		if err = s.AddSymbol(v); err == nil && sym.VariantType != "" {
+			err = sym.setVariant(s, types)
+		}
+		if err != nil {
 			return nil, errs.Invalid("%w", err)
+		}
+	}
+	for _, area := range d.Areas {
+		if err := area.add(s); err != nil {
+			return nil, errs.Invalid("area %q: %w", area.Area, err)
 		}
 	}
 	if control {

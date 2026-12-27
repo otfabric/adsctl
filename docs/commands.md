@@ -5,7 +5,7 @@
 - [On the machine of the router](#on-the-machine-of-the-router)
 - [Secure ADS](#secure-ads)
 - [info](#info), [state](#state), [control](#control)
-- [symbols](#symbols), [read](#read), [write](#write), [watch](#watch)
+- [symbols](#symbols), [memory](#memory), [read](#read), [write](#write), [watch](#watch)
 - [sum read](#sum-read), [sum write](#sum-write)
 - [methods](#methods), [call](#call)
 - [discover](#discover), [doctor](#doctor)
@@ -37,6 +37,8 @@ All except `discover`, `doctor`, `route add-with-password`, `route add-secure`, 
 | `--local-router` | off | The [router of this machine](#on-the-machine-of-the-router) in place of `--host` and `--source` |
 | `--compat` | none | `dotnet-notification-length`: accept the notifications of the .NET server of Beckhoff, whose length field is 4 too small. Only `watch` needs it |
 | `--utf8-strings` | off | Take every `STRING` for UTF-8. For a PLC project with that setting on a device that does not say so: `adsctl info` shows what it says |
+
+| `--single-requests` | off | Send a request for each item in place of an ADS sum command: for `sum read`, `sum write` and `write --members` on a device without sum commands. Never done without the flag |
 
 Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `010` is ten.
 
@@ -122,6 +124,13 @@ With `*` or `?`, it is a pattern for the whole name, and finds members of struct
 
 `*` is any text and `?` one character, both without a dot; `**` is any number of names. For a pattern adsctl reads the type table of the device, and without one the command fails.
 
+## memory
+
+`adsctl memory` asks a PLC runtime how many bytes its memory areas have: the memory of `%M`, the inputs `%I` and outputs `%Q` of the process image, the retain data and the data of the program.
+
+- Not every device tells each of them. The error is in its row then, and the exit code is 7. When the device tells none, the command ends with that error.
+- The size is the end of what an [address](#addresses) can reach, not what the program uses.
+
 ## read
 
 `adsctl read name...` reads symbols by name. `adsctl read --group 0x4020 --offset 0 --type INT` reads a value by its address.
@@ -131,6 +140,8 @@ With `*` or `?`, it is a pattern for the whole name, and finds members of struct
 - A date or a time is printed as the literal of a PLC program: `T#1h30m`, `TOD#15:36:55`, `D#2026-12-31`, `DT#2026-12-31-15:36:55`, and the same with `LTIME#`, `LTOD#`, `LDATE#` and `LDT#`. ADS sends no time zone: it is what the clock of the device shows. What does not fit is printed as the number the device keeps, such as a `DATE` that is not at midnight ([LIMITATIONS.md](../LIMITATIONS.md)).
 - An enumeration is printed as the name of its value, or as the number when it has no name. An alias or a subrange is printed as what it stands for, and a pointer as its address.
 - A part has a name of its own: `Main.motor.speed`, `Main.list[3]`. `'Main.list[1..4]'` stands for four elements, here and in `sum read` and `watch`: at most 1000, and with one dimension only.
+- A `VARIANT` is printed as the value it has now, with its type: `Main.v = 5 (VARIANT of INT)`, `[1, 2] (VARIANT of INT[])` for several, or `empty`. Its bytes are only an address. When the device does not describe the type of the value, a warning says so and you get those bytes. `watch` and `sum read` always show the bytes.
+- `'Main.list.items[]'` stands for the elements in use of an array whose length another variable has, as the attribute `TcArrayLengthIs` in its declaration says. Another array is an error. Also for `sum read`.
 - Of a type that the device does not describe you get the bytes in hex.
 - TwinCAT 2.11 calls an `INT` `INT16` in its symbol table. adsctl takes it for `INT` and shows that name, when the type table of the device has no type `INT16`: a program can have one of its own. Without a usable table you get the bytes, and `write` and `sum write` write nothing. `symbols` shows the name that the device gives.
 - A value that takes more than 16 MiB as JSON is shown as bytes in hex, with a warning. That takes long member names in a large array.
@@ -145,6 +156,21 @@ With `*` or `?`, it is a pattern for the whole name, and finds members of struct
 | `-l`, `--length` | Bytes to read at most, instead of `--type`; shown in hex |
 
 A read by index group and offset is not always without effect: a device can define index groups where reading does something, such as clearing a buffer. The maker of the device documents them. Reading a symbol by name has no such effect.
+
+### Addresses
+
+`read`, `write`, `watch`, `sum read` and `sum write` take an address of the PLC in place of a name:
+
+| Address | Is |
+|---|---|
+| `%MB10`, `%IB10`, `%QB10` | Byte 10 of the memory, the inputs or the outputs, as `BYTE` |
+| `%MW10`, `%MD10`, `%ML10` | 2, 4 or 8 bytes from byte 10, as `WORD`, `DWORD` or `LWORD` |
+| `%MX10.7`, `%IX10.7`, `%QX10.7` | Bit 7 of byte 10, as `BOOL` |
+| `%MD4:REAL` | The same bytes as another elementary type of that size |
+
+- The number is always that of a byte, as in TwinCAT 3: `%MW10` and `%MB10` begin at the same byte.
+- **Nothing checks which variable is there.** After a change of the program it can be another one, and adsctl does not notice. So `--require-online-change-detection`, `--reconnect` and `--fail-on-gap` need names.
+- An output that you write is written again by the PLC program in its next cycle, when the program sets it.
 
 ## write
 
@@ -178,10 +204,31 @@ For a structure or an array:
 
 - **All of it is written.** If you read a structure, change a member and write it back, you also write the other members, which the PLC may have changed in between. To change one member, write that: `adsctl write Main.motor.speed 21.5 --yes`.
 - A missing, unknown or repeated member is an error, and so is a missing element.
-- adsctl refuses pointers, references, unions, function blocks, and structures with bytes that no member explains: writing those could damage the running program. Write the members one by one.
+- **A union is JSON with one of its members**, and the bytes that this member does not have become 0.
+- adsctl refuses pointers, references, function blocks, and structures with bytes that no member explains: writing those could damage the running program. Write the members, with `--members`.
 - **A symbol that the device flags as an address is refused as well**, by `write` and `sum write`, also when its type is only `ULINT`: `unsupported_type`, exit code 8, and nothing is sent. `--hex` still writes its bytes.
 - **For a name, adsctl looks for a change of the PLC program**: see [below](#online-changes).
-- `--type` takes elementary types and strings only. By index group and offset, give a structure as bytes with `--hex`.
+- By index group and offset, `--type` takes elementary types and strings only: give a structure as bytes with `--hex`.
+
+### Some members of a structure
+
+`adsctl write Main.motor '{"speed": 21.5, "after": "T#5s"}' --members --yes` writes the members that the JSON names, and leaves the others alone. Members of members are written one by one too, and so are the elements of an array of structures. An array of plain values is written as a whole.
+
+- Every value is converted first. When one is wrong, nothing is written.
+- It is one [sum write](#sum-write) with a name for each member, so **it is not atomic**, and each member has an outcome of its own. The exit code is 7 when any was not accepted. It writes by handle, and not to a device without handles.
+- A union takes one member.
+
+### The value of a VARIANT
+
+`adsctl write Main.v 21.5 --type LREAL --yes` gives a `VARIANT` a value and the type that it then has. For several values, the type ends with brackets and the value is a JSON list: `adsctl write Main.v '[1, 2, 3]' --type 'INT[]' --yes`.
+
+- The device has to describe the type with a GUID.
+- adsctl does not empty a `VARIANT`.
+- adsctl was tested with devices made with go-ads only.
+
+### An address in a pointer
+
+`adsctl write Main.p 0x1F40 --pointer --yes` writes a number into a variable that is a pointer. **A wrong address can crash the PLC program or damage its data**, and nothing can check one. Without the flag, adsctl refuses such a variable.
 
 ### Online changes
 
@@ -212,7 +259,7 @@ The two looks cost up to 17 small requests. `sum write` looks twice more when it
 
 ## watch
 
-`adsctl watch name...` subscribes to symbols and prints a line for each sample, until Ctrl-C.
+`adsctl watch name...` subscribes to symbols, or to [addresses](#addresses), and prints a line for each sample, until Ctrl-C.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -263,18 +310,19 @@ With `--reconnect`, a lost connection does not end the command. adsctl connects 
 | Item | Reads |
 |---|---|
 | `Main.counter` | A symbol, with its type |
+| `%MW10`, `%MD4:REAL` | An [address](#addresses) |
 | `0x4020:8:REAL` | `<group>:<offset>:<type>` |
 | `0x4020:8:4` | `<group>:<offset>:<length>`: bytes, in hex |
 
 - adsctl looks up each name first, with a request of its own, and twice when one of them needs the type table. When one of them needs the type table and the [revision of the program](#online-changes) changed meanwhile, the command ends with an error.
 - Every item is printed, also when it failed. The exit code is 7 when any failed, and when all did.
-- A device can have no sum commands: exit code 8. Some devices answer for all items with the error of one: `adsctl read` shows which.
+- A device can have no sum commands: exit code 8. With `--single-requests` adsctl sends a request for each item, so the values are further apart in time. Some devices answer for all items with the error of one: `adsctl read` shows which.
 - A sum command has at most 500 items.
 - ADS does not say how many bytes the device had for an item. Ask for the size of the variable.
 
 ## sum write
 
-`adsctl sum write item=value... --yes` writes several values with one request (0xF081). An item is a name or `<group>:<offset>:<type>`, and the values are those of [`write`](#write), also structures and enumerations for a name. With `--hex` all values are bytes, and a place is `<group>:<offset>`. One command takes names or places, not both.
+`adsctl sum write item=value... --yes` writes several values with one request (0xF081). An item is a name, an [address](#addresses) or `<group>:<offset>:<type>`, and the values are those of [`write`](#write), also structures and enumerations for a name. With `--hex` all values are bytes, and a place is `<group>:<offset>`. One command takes names or places, and an address is a place.
 
 | Flag | Meaning |
 |---|---|
@@ -288,7 +336,8 @@ With `--reconnect`, a lost connection does not end the command. adsctl connects 
 - **Names are written by handle**, with the values of elementary types, structures and `--hex` alike. A device can refuse a handle that became invalid when the PLC program changed (ADS error 0x711): that item is `refused`, and the others are written all the same. Run the command again for that item; adsctl does not repeat it.
 - **A handle does not protect the layout of a structure.** An online change can move its members. So adsctl looks for a change of the program before it opens the symbols and right before it writes, for every name, and writes nothing when it finds one. That is [best effort](#online-changes): do not write structures while someone changes the program.
 - **A device without handles is an error**, `no_handles` with exit code 8, and nothing is written. It counts as such only when it refuses the handle of every symbol with ADS error 0x701 or 0x702, and gave none before. With `--allow-unverified-addresses` adsctl then warns and writes to the addresses it looks up. An address can belong to another variable after a change of the program, so use the flag only while nobody changes it. adsctl compares the symbol version before the lookup and before the write, and writes nothing when it changed, or when the device gave one only once. A device without handles has no counter that adsctl can read, so it does not tell about online changes, and with `--require-online-change-detection` nothing is written.
-- The flag changes nothing else. adsctl does not go over to addresses when access is not permitted (0x704), when a handle became invalid, after a timeout, or once it has sent the write.
+- **With `--single-requests`** there is no sum command. adsctl stops at the first item without an answer, or whose handle became invalid, and sends no more: those items are `not_sent`, code `skipped`, and are safe to write.
+- `--allow-unverified-addresses` changes nothing else. adsctl does not go over to addresses when access is not permitted (0x704), when a handle became invalid, after a timeout, or once it has sent the write.
 - `access` in the JSON output is `handle` or `address`: how the values were written, or were to be written when an error came after that was decided.
 - Nothing checks that a value written to `<group>:<offset>` fits the variable that is there.
 
@@ -298,7 +347,7 @@ With `--reconnect`, a lost connection does not end the command. adsctl connects 
 
 - TwinCAT describes methods that have the attribute [`TcRpcEnable`](https://infosys.beckhoff.com/content/1033/tc3_plc_intro/7145472907.html) in the PLC program. Whether that includes those that a function block inherits was not tested.
 - `yes` means that adsctl can convert the inputs and the result. It does not mean that a call is safe for the machine.
-- Not callable are methods with pointers, references, interfaces, `VAR_IN_OUT`, or an array that is not inside a structure, and everything that the device does not describe completely.
+- Not callable are methods with references, interfaces or pointers, except a pointer whose length another input has, and everything that the device does not describe completely.
 - When a function block has many methods with very large values, adsctl does not check them all. The rest is `no: not checked`, with a warning; `call` checks the one that it calls.
 - A long name or signature is complete, and moves the rest of its row. The table ends after about 4 MiB with the number of methods that are left; `--format=json` lists them all.
 
@@ -313,7 +362,7 @@ With `--reconnect`, a lost connection does not end the command. adsctl connects 
 | `--yes` | Do it. Without it nothing is sent |
 | `--allow-undetected-online-change` | Call also when the device has no counter of [online changes](#online-changes). Without it, nothing is called then: `no_online_change_detection`, exit code 8 |
 
-- **Every input needs a value**, in the form that [`write`](#write) takes: a structure is JSON, an enumeration a name or a number. Nothing has a default. Upper and lower case are the same in names. A missing, unknown or repeated input is an error, and nothing is called.
+- **Every input needs a value**, in the form that [`write`](#write) takes: a structure is JSON, an enumeration a name or a number, an array a JSON list. A `VAR_IN_OUT` is an input, and comes back as an output. A pointer whose length another input has, by the attribute `TcRpcLengthIs`, takes the bytes themselves in hex: `n=2 data=6162`. Nothing has a default. Upper and lower case are the same in names. A missing, unknown or repeated input is an error, and nothing is called.
 - **A result is not an error.** When a method returns `FALSE` or an error number, the exit code is 0: look at the return value. The outcome `accepted` means that the device acknowledged the call, not that the machine did what the method is for.
 - **A call is never repeated.** After an error, `outcome` says what is known ([exitcodes.md](exitcodes.md#did-the-method-run)). Unless it is `not_sent`, look at the state of the machine before you call again.
 - A method that starts something should take an identifier from the caller, so that the PLC program can recognise a repetition.
@@ -744,6 +793,34 @@ adsctl read -g 0x4020 -o 0x0 --type INT        # 0x4020:0x0 = 6 (INT)
 ```
 
 The address of a symbol can change when the PLC program does.
+
+### Look at the process image
+
+```sh
+adsctl memory                                  # how large it is
+adsctl read %IB0 %IX2.7 %QW4                   # inputs and outputs
+adsctl watch %IX2.7                            # a line when the input changes
+adsctl write %MD4:REAL 21.5 --yes              # nothing checks which variable is there
+```
+
+### Change some members, and leave the rest to the PLC
+
+```sh
+adsctl write Main.motor '{"speed": 30, "after": "T#5s"}' --members --yes
+```
+
+### Use a VARIANT
+
+```sh
+adsctl read Main.v                             # Main.v = 5 (VARIANT of INT)
+adsctl write Main.v 2.5 --type LREAL --yes     # wrote Main.v = 2.5 (VARIANT of LREAL)
+```
+
+### Read several values from a device without sum commands
+
+```sh
+adsctl sum read Main.a Main.b --single-requests
+```
 
 ### Read and change a structure
 

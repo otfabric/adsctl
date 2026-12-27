@@ -72,6 +72,11 @@ func unclear(s adscodec.Symbol) bool {
 	return s.Flags&adscodec.SymbolFlagAttributes != 0 && s.Attributes == nil && strings.HasPrefix(strings.ToUpper(s.Type), "STRING")
 }
 
+// noType is the error of a value for a symbol of which the device tells only the place.
+func noType(name string) error {
+	return errs.New(errs.Unsupported, "unsupported_type", "the device does not tell the type of %s: give the bytes with --hex", name)
+}
+
 func ascii(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
 }

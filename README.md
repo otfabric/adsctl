@@ -17,6 +17,7 @@ adsctl symbols motor                           # the symbols with "motor" in the
 adsctl symbols 'Main.*.speed'                  # by a pattern, members and elements too
 adsctl read Main.counter Main.speed            # values, by name
 adsctl read 'Main.list[1..4]'                  # a part of an array
+adsctl read %MW10 %IX2.7                       # what is at an address of the PLC
 adsctl read Main.motor                         # a structure, as {"on": true, "speed": 21.5, "state": "Running"}
 adsctl state --watch                           # each change between Run, Stop and Config
 adsctl watch Main.counter                      # a line for every change
@@ -79,8 +80,9 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl state` | ADS state of a device, and each change of it with `--watch` | no |
 | `adsctl control run\|stop\|reset\|config\|reconfig` | Asks the device to change its state | **yes** |
 | `adsctl symbols [text or pattern]` | Lists the symbols with type, size, address and flags; with a pattern also members and elements | no |
-| `adsctl read [name...]` | Reads symbols by name, also structures, arrays and enumerations, or a value by index group and offset | no, but [vendor-specific index groups can have side effects](docs/commands.md#read) |
-| `adsctl write [name] value` | Writes a typed value, a structure or an array as JSON, or bytes, by name or by index group and offset | **yes** |
+| `adsctl memory` | How large the memory areas of a PLC are: `%M`, inputs, outputs, retain and data | no |
+| `adsctl read [name...]` | Reads symbols by name, also structures, arrays, enumerations and a `VARIANT`, addresses such as `%MW10`, or a value by index group and offset | no, but [vendor-specific index groups can have side effects](docs/commands.md#read) |
+| `adsctl write [name] value` | Writes a typed value, a structure, some of its members or an array as JSON, or bytes, by name, by an address such as `%MW10`, or by index group and offset | **yes** |
 | `adsctl watch name...` | Prints values as they change, counts lost samples, and goes on after a lost connection with `--reconnect` | no |
 | `adsctl sum read item...` | Reads several values with one request | as `read` |
 | `adsctl sum write item=value...` | Writes several values with one request, names by handle; an item can fail alone | **yes** |

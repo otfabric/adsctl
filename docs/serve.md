@@ -62,13 +62,20 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5 \
       {"name": "on", "type": "BOOL"},
       {"name": "speed", "type": "T_Speed", "comment": "m/s"},
       {"name": "state", "type": "E_State"}
-    ]}
+    ]},
+    {"name": "U_Raw", "union": true, "members": [{"name": "whole", "type": "DWORD"}, {"name": "real", "type": "REAL"}]}
   ],
   "symbols": [
     {"name": "Main.speed", "type": "REAL", "value": 21.5, "writable": true, "comment": "m/s"},
     {"name": "Main.motor", "type": "ST_Motor", "value": {"on": true, "speed": 21.5, "state": "Running"}, "writable": true},
     {"name": "Main.motors", "type": "ARRAY [1..2] OF ST_Motor"},
+    {"name": "Main.raw", "type": "U_Raw", "value": {"real": 1.5}},
+    {"name": "Main.v", "type": "VARIANT", "variantType": "INT", "value": 5, "writable": true},
     {"name": "Main.other", "type": "FB_Unknown", "hex": "0100000000002c42"}
+  ],
+  "areas": [
+    {"area": "input", "size": 16, "hex": "0102"},
+    {"area": "output", "size": 16, "writable": true}
   ]
 }
 ```
@@ -76,7 +83,9 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5 \
 - Every key is optional; an unknown key is an error.
 - `value` is JSON, or the text that `adsctl write` takes. `hex` is the bytes of a symbol of any type, also one that is not declared, and sets its size. A symbol has one of them, or none.
 - A type has `members` (a structure), `values` (an enumeration, of `INT` unless it has a `base`), or only a `base` (an alias). The order of the types has no meaning.
-- Each member is aligned to its size, up to 8 bytes, and a structure to its largest member, as TwinCAT 3 does by default. There is no way to declare another alignment, a union, a pointer or a function block.
+- Each member is aligned to its size, up to 8 bytes, and a structure to its largest member, as TwinCAT 3 does by default. With `union`, all members begin at the same byte, and `value` names one of them. There is no way to declare another alignment, a pointer or a function block.
+- `variantType` is the type of the value of a `VARIANT`, with `[]` for a list. Without it, the `VARIANT` is empty. The GUIDs that tell clients the type are of this simulator: each comes from the name of the type.
+- `areas` are parts of the memory next to the symbols, which clients reach by [address](commands.md#addresses): `input`, `output`, `retain` and `data`, each with a `size` in bytes, and with the first bytes in `hex`. The symbols themselves are in the area of `%M`. Nothing links the outputs to the inputs.
 - `listen` is the TCP address, as `--listen`.
 - `--address` and `--name` replace what the file says; `--symbol` and `--route` add to it.
 - The file has at most 16 MiB.
@@ -96,7 +105,7 @@ A list of `devices` puts more than one behind the same TCP address, as the runti
 }
 ```
 
-- Each device has the keys `address`, `name`, `version`, `types` and `symbols` of a single one. `address` is needed, and can be there once. At most 1000 devices.
+- Each device has the keys `address`, `name`, `version`, `types`, `symbols` and `areas` of a single one. `address` is needed, and can be there once. At most 1000 devices.
 - `listen` and `routes` stay outside the list: they are for all devices. So are `--route`, `--allow-control` and `--compat`. The other keys of a device next to `devices`, and `--address`, `--name` and `--symbol`, are errors.
 - The devices share nothing else: a symbol, a type or the ADS state of one says nothing about another.
 - A request for a port without a device is refused with ADS error 0x6, and for an unknown NetID with 0x7. `serve` passes nothing on to other machines.

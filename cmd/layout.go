@@ -23,6 +23,7 @@ type serveType struct {
 	Comment string                 `json:"comment"`
 	Base    string                 `json:"base"`
 	Members []serveMember          `json:"members"`
+	Union   bool                   `json:"union"` // the members share their bytes
 	Values  map[string]json.Number `json:"values"`
 }
 
@@ -127,8 +128,10 @@ func (l *layout) declare(t serveType) (e adscodec.DataType, p placed, err error)
 	switch {
 	case len(t.Members) > 0 && (t.Base != "" || len(t.Values) > 0):
 		return e, p, errs.Invalid("a structure has members only, no base and no values")
+	case t.Union && len(t.Members) == 0:
+		return e, p, errs.Invalid("a union needs members")
 	case len(t.Members) > 0:
-		return l.structure(e, t.Members)
+		return l.structure(e, t.Members, t.Union)
 	case t.Base == "" && len(t.Values) == 0:
 		return e, p, errs.Invalid("want members, values or a base")
 	case t.Base == "":
@@ -155,7 +158,7 @@ func (l *layout) declare(t serveType) (e adscodec.DataType, p placed, err error)
 	return e, p, nil
 }
 
-func (l *layout) structure(e adscodec.DataType, members []serveMember) (adscodec.DataType, placed, error) {
+func (l *layout) structure(e adscodec.DataType, members []serveMember, union bool) (adscodec.DataType, placed, error) {
 	end, align := uint64(0), uint64(1)
 	up := func(n, to uint64) uint64 { return (n + to - 1) / to * to }
 	names := map[string]bool{}
@@ -169,9 +172,12 @@ func (l *layout) structure(e adscodec.DataType, members []serveMember) (adscodec
 		if err != nil {
 			return e, p, errs.Invalid("member %q: %w", m.Name, err)
 		}
-		end = up(end, uint64(p.align))
-		e.Members = append(e.Members, adscodec.DataType{Name: m.Name, Type: m.Type, Comment: m.Comment, Offset: uint32(end), Size: p.size, DataType: p.id})
-		end, align = end+uint64(p.size), max(align, uint64(p.align))
+		at := up(end, uint64(p.align))
+		if union {
+			at = 0
+		}
+		e.Members = append(e.Members, adscodec.DataType{Name: m.Name, Type: m.Type, Comment: m.Comment, Offset: uint32(at), Size: p.size, DataType: p.id})
+		end, align = max(end, at+uint64(p.size)), max(align, uint64(p.align))
 		if end > maxTypeSize {
 			return e, p, errs.Invalid("more than %d bytes", maxTypeSize)
 		}

@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -392,8 +393,12 @@ func TestLayout(t *testing.T) {
 	for _, m := range append(types["ST_Sample"].Members, types["ST_Outer"].Members...) {
 		offsets = append(offsets, m.Offset)
 	}
-	got, _ := json.Marshal([]any{len(entries), offsets, types["ST_Sample"].Size, types["ST_Outer"].Size, types["array[1..3] of e_x"].Size, types["E_X"].Enum})
-	if want := `[4,[0,4,8,16,20,24,0,8,40],32,48,3,[{"Name":"z","Value":0},{"Name":"a","Value":1},{"Name":"b","Value":1}]]`; string(got) != want {
+	names := []string{}
+	for _, v := range types["E_X"].Enum {
+		names = append(names, fmt.Sprint(v.Name, "=", v.Value))
+	}
+	got, _ := json.Marshal([]any{len(entries), offsets, types["ST_Sample"].Size, types["ST_Outer"].Size, types["array[1..3] of e_x"].Size, names})
+	if want := `[4,[0,4,8,16,20,24,0,8,40],32,48,3,["z=0","a=1","b=1"]]`; string(got) != want {
 		t.Errorf("%s, want %s", got, want)
 	}
 }

@@ -46,6 +46,9 @@ type connection struct {
 }
 
 func (s *connection) subscribe(ctx context.Context, index int, name string, r client.SubscribeRequest, put func(sampled)) (*subscription, error) {
+	if isAddress(name) {
+		return s.subscribeAddress(ctx, index, name, r, put)
+	}
 	h, symbol, err := s.table.open(ctx, name)
 	if err != nil {
 		return nil, err
@@ -58,11 +61,26 @@ func (s *connection) subscribe(ctx context.Context, index int, name string, r cl
 	return &subscription{Name: symbol.Name, sub: sub, losses: sub.Lost}, nil
 }
 
+// subscribeAddress is subscribe for a place, which has no handle.
+func (s *connection) subscribeAddress(ctx context.Context, index int, text string, r client.SubscribeRequest, put func(sampled)) (*subscription, error) {
+	var sub *client.Subscription
+	symbol, err := parseAddress(text)
+	if err == nil {
+		r.Group, r.Offset, r.Length = symbol.Group, symbol.Offset, int(symbol.Size)
+		s.handles, s.symbols = append(s.handles, nil), append(s.symbols, symbol)
+		sub, err = s.d.Subscribe(ctx, r, func(got client.Sample) { put(sampled{index: index, Sample: got}) })
+	}
+	if err != nil {
+		return nil, fmt.Errorf("address %s: %w", text, err)
+	}
+	return &subscription{Name: symbol.Name, sub: sub, losses: sub.Lost}, nil
+}
+
 func (s *connection) show(ctx context.Context, got sampled) (value, bool, error) {
 	symbol := s.symbols[got.index]
 	// The type that the device declares, and not the one that the table made of it: for
 	// INT16 of TwinCAT 2 that is INT, which holds as long as the table does.
-	if !elementary(s.handles[got.index].Symbol().Type) {
+	if h := s.handles[got.index]; h != nil && !elementary(h.Symbol().Type) {
 		if err := s.table.check(ctx, typesAge); err != nil {
 			return value{}, false, err
 		}
@@ -78,7 +96,9 @@ func (s *connection) err() error            { return s.c.Err() }
 
 func (s *connection) release(ctx context.Context) {
 	for _, h := range s.handles {
-		_ = s.a.release(ctx, h) // its samples were shown
+		if h != nil {
+			_ = s.a.release(ctx, h) // its samples were shown
+		}
 	}
 }
 
