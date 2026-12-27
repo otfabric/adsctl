@@ -1,6 +1,6 @@
 # Limitations
 
-- **The first route needs a password in clear.** The other form that TwinCAT has uses a key that is the same everywhere, so it protects nothing, and adsctl does not offer it. Add the route on the device where that matters.
+- **Without Secure ADS, the first route needs a password in clear.** The other form that TwinCAT has uses a key that is the same everywhere, so it protects nothing, and adsctl does not offer it. Add the route on the device where that matters.
 - **Discovery is IPv4 only**, and a search stays in the networks of this machine.
 - **Structures are written as a whole**, and only when that is safe: not pointers, references, unions, function blocks, or structures with bytes that no member explains. Write their members one by one ([docs/commands.md](docs/commands.md#write)).
 - **An address is only noticed when the device says so for the symbol or its type.** When a device flags a member of a structure as an address and not the entry of that member as a symbol, a write to that member alone is refused only when adsctl has the type table, which it does not read for a number. Whether a TwinCAT device does that was not tested.
@@ -23,8 +23,11 @@
 - **A connection that breaks without a word** is noticed after some minutes. `watch` sends nothing that could time out earlier.
 - **Losses right before a gap** are counted, but with several symbols adsctl does not know of which one they were.
 - **Without `--reconnect` or `--fail-on-gap`, `watch` does not tell that the device ended a subscription** while the connection stays. The sample without data, with which Beckhoff says that is told, is printed as a value of no bytes.
-- **Secure ADS is experimental.** It was tested with Beckhoff's .NET router and AdsLib, and not with a TwinCAT router, which has to be set to TLS 1.3. There are no pre-shared keys, no login, no keys with a password, and no check for revocation. Discovery and `route add-with-password` use UDP and have no TLS ([docs/commands.md](docs/commands.md#secure-ads)).
-- **No ADS over MQTT**, no TwinCAT router API.
+- **Secure ADS is experimental.** It was tested with Beckhoff's .NET router and AdsLib, and not with a TwinCAT router, which has to be set to TLS 1.3. There are no pre-shared keys, no keys with a password, and no check for revocation. Discovery and `route add-with-password` use UDP and have no TLS ([docs/commands.md](docs/commands.md#secure-ads)).
+- **`route add-secure` was tested with devices made with go-ads only**, because no other server that takes a login is known.
+- **`--local-router` and `system restart` are experimental.** The first was tested with the router of Beckhoff's .NET packages, the second with simulated devices. `watch --reconnect` does not look for a restart behind a router that keeps the connection.
+- **`doctor` guesses at a missing route**: a router without one takes the connection and says nothing, and so does one that is starting.
+- **No ADS over MQTT.** `serve` is not a program at the router of a machine.
 - **IPv6** needs `--source`, because a NetID cannot be made from an IPv6 address.
 - `serve` runs no PLC program, and has no route table, no methods and no files. With several devices, `--discovery` tells only about the first. Its structures have the default alignment of TwinCAT 3, and no unions, pointers or function blocks.
 - **Not verified against a real TwinCAT device**, which is not available to the project, and so not during an online change. `sum write` by name ran only against devices made with go-ads: none of the other servers in the tests has all it needs. For structures, the evidence is one structure, one array, one enumeration and one alias of Beckhoff's .NET server, and adsctl's own simulator for the rest, such as nested structures. The evidence is the containers in [TESTING.md](TESTING.md), among them Beckhoff's own .NET and C++ libraries. For routes, those containers show that the messages are right, not that a device installs the route; `route list`, `route add` and `route remove` ran only against a device made with go-ads. Try them on a device that is not in production first.

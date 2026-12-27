@@ -23,11 +23,12 @@ import (
 func newRouteCmd(a *app) *cobra.Command {
 	cmd := group("route", "List, add and remove the routes of a device", `The routes of a TwinCAT device say which clients its AMS router answers.
 
-A device that has no route to this machine yet gets one with add-with-password. The
+A device that has no route to this machine yet gets one with add-with-password, or with
+add-secure when it has Secure ADS. The
 other commands use ADS, so they need a route themselves, and send no password. They
 go to the system service of the device, AMS port 10000: a port in --target is not
 used.`, "  adsctl route list -H 192.0.2.10 -t 192.0.2.10.1.1")
-	cmd.AddCommand(newRouteListCmd(a), newRouteAddCmd(a), newRouteRemoveCmd(a), newRouteAddWithPasswordCmd(a))
+	cmd.AddCommand(newRouteListCmd(a), newRouteAddCmd(a), newRouteRemoveCmd(a), newRouteAddWithPasswordCmd(a), newRouteAddSecureCmd(a))
 	return cmd
 }
 
@@ -79,9 +80,10 @@ type routeInfo struct {
 
 type tableRoute struct {
 	routeInfo
-	Transport uint16 `json:"transport"`
-	Flags     uint32 `json:"flags"`
-	Timeout   uint32 `json:"timeout"`
+	Transport uint16   `json:"transport"`
+	Flags     uint32   `json:"flags"`
+	FlagNames []string `json:"flagNames"`
+	Timeout   uint32   `json:"timeout"`
 }
 
 func newRouteListCmd(a *app) *cobra.Command {
@@ -101,14 +103,14 @@ func newRouteListCmd(a *app) *cobra.Command {
 				rows := [][]string{{"NAME", "NETID", "ADDRESS", "TRANSPORT", "FLAGS"}}
 				for _, r := range all {
 					temporary := r.Flags&adscodec.RouteFlagTemporary != 0
-					transport, flags := fmt.Sprint(r.Transport), fmt.Sprintf("%#x", r.Flags)
+					transport, flags := fmt.Sprint(r.Transport), fmt.Sprintf("%#x", uint32(r.Flags))
 					if r.Transport == adscodec.RouteTransportTCP {
 						transport = "tcp"
 					}
-					if temporary {
-						flags += " temporary"
+					if names := r.Flags.Names(); len(names) > 0 {
+						flags += " " + strings.Join(names, ", ")
 					}
-					routes = append(routes, tableRoute{routeInfo{r.Name, r.NetID.String(), r.Address, temporary}, r.Transport, r.Flags, r.Timeout})
+					routes = append(routes, tableRoute{routeInfo{r.Name, r.NetID.String(), r.Address, temporary}, r.Transport, uint32(r.Flags), append([]string{}, r.Flags.Names()...), r.Timeout})
 					rows = append(rows, []string{output.Safe(r.Name), r.NetID.String(), output.Safe(r.Address), transport, flags})
 				}
 				return a.result("route list", output.Table(rows), struct {

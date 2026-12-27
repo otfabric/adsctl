@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `adsctl info -v`. The first line of this table that fits is the place to look. Every command gives the same hints.
+Start with `adsctl doctor` and the address of the device, or with `adsctl info -v`. The first line of this table that fits is the place to look. Every command gives the same hints.
 
 | What you see | What it means | What to do |
 |---|---|---|
@@ -21,6 +21,14 @@ Start with `adsctl info -v`. The first line of this table that fits is the place
 | `tls_no_common_version`, exit 4 | The router has only old cipher suites | [Set it to TLS 1.3](commands.md#secure-ads) |
 | `tls_refused`, exit 9 | The router does not trust the certificate of adsctl, or has no route for `--source` | Add both on the device |
 | `no Secure ADS connection`, exit 4 or 5 | Nothing answers on port 8016 | Check the address, the firewall, and that Secure ADS is on in the router |
+
+## `--local-router` does not work
+
+| What you see | What to do |
+|---|---|
+| `no AMS router at`, exit 4 or 5 | TwinCAT does not run on this machine, or its router is at another place: `--local-router=address` |
+| `port_refused`, exit 4 | The router gives no AMS port: too many programs may be connected |
+| Exit 6, `target machine not found (0x7)` | That router has no route to `--target` |
 
 ## discover finds nothing
 

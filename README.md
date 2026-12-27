@@ -87,10 +87,12 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl methods instance` | Lists the methods of a function block instance, and which of them can be called (experimental) | no |
 | `adsctl call instance#method [input=value...]` | Calls a method once and prints what it returned (experimental) | **yes**, it runs code in the PLC |
 | `adsctl discover [address]` | Finds devices, or asks one who it is | no |
+| `adsctl doctor device` | Goes the way to a device step by step, and says what is wrong | no |
 | `adsctl route list` | Lists the routes of a device | no |
 | `adsctl route add name netid address` | Adds a route to a device that already has one for you | **yes** |
 | `adsctl route remove name` | Removes a route | **yes** |
 | `adsctl route add-with-password device` | Adds the first route, with a password **in clear** | **yes** |
+| `adsctl route add-secure device` | Adds the first route with Secure ADS, with a password in TLS (experimental) | **yes** |
 | `adsctl file list pattern` | Lists files and directories of a device (experimental) | no |
 | `adsctl file read path [local-file]` | Reads a file to stdout or to a local file (experimental) | no |
 | `adsctl file write path local-file` | Writes a whole file and reads it back to compare (experimental) | **yes** |
@@ -99,15 +101,16 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl file delete path` | Deletes one file (experimental) | **yes** |
 | `adsctl system state` | State and version of the TwinCAT system | no |
 | `adsctl system description` | What the device says about its hardware and system, as XML | no |
+| `adsctl system restart` | Starts TwinCAT again and waits until it runs (experimental) | **yes**, it stops every PLC program |
 | `adsctl serve` | Simulates a device, or several behind one address | its own symbols |
 | `adsctl version` | Prints the version | |
 | `adsctl completion` | Generates a shell completion script | |
 
-A command that can change a device sends nothing without `--yes`, and no password without `--insecure-send-password-in-clear`. adsctl never repeats a request: after a failed write, the error says whether the change was not sent, refused, accepted or possibly made. After a failed call it never says refused, because no answer proves that a method did not run ([docs/exitcodes.md](docs/exitcodes.md#did-the-write-happen)).
+A command that can change a device sends nothing without `--yes`, and no password in clear without `--insecure-send-password-in-clear`. adsctl never repeats a request: after a failed write, the error says whether the change was not sent, refused, accepted or possibly made. After a failed call it never says refused, because no answer proves that a method did not run ([docs/exitcodes.md](docs/exitcodes.md#did-the-write-happen)).
 
 ## When it does not work
 
-Many errors come with a `hint:` line, which tells apart a router that cannot be reached, a missing route, a wrong NetID, a wrong port and a wrong symbol. [Troubleshooting](docs/troubleshooting.md) goes through them step by step.
+`adsctl doctor` with the address of the device goes through the steps of a connection. Many errors come with a `hint:` line, which tells apart a router that cannot be reached, a missing route, a wrong NetID, a wrong port and a wrong symbol. [Troubleshooting](docs/troubleshooting.md) goes through them step by step.
 
 ## Documentation
 
