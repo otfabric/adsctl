@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/server"
@@ -448,7 +449,9 @@ func TestSpecialUnknown(t *testing.T) {
 	tried{7, "%MW0: it has 2 bytes, the device sent 1", []string{"sum", "read", "%MW0", "--single-requests"}}.run(t, through(short))
 }
 
-// A value of 4 bytes for each element, which takes more than 16 MiB as JSON.
+// A value of 4 bytes for each element, which takes more than 16 MiB as JSON. The limits
+// of the time are long, since the size is what is tested: with the race detector and coverage
+// the command takes half a minute on a slow computer.
 func TestVariantTooLarge(t *testing.T) {
 	const elements = 50000
 	a, b := strings.Repeat("a", 200), strings.Repeat("b", 200)
@@ -464,5 +467,8 @@ func TestVariantTooLarge(t *testing.T) {
 		s.SetVariant("Main.v", adscodec.Variant{Type: "ST_Name", Array: true, Value: list})); err != nil {
 		t.Fatal(err)
 	}
-	tried{0, "warning: Main.v: the value of the VARIANT takes more than 16 MiB as JSON", []string{"read", "Main.v"}}.run(t, to(address))
+	code, out, errOut := runFor(t, 5*time.Minute, append(to(address), "read", "Main.v", "--timeout=2m")...)
+	if code != 0 || !strings.Contains(errOut, "warning: Main.v: the value of the VARIANT takes more than 16 MiB as JSON") {
+		t.Errorf("exit %d, %.300s\n%s", code, out, errOut)
+	}
 }
