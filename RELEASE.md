@@ -2,6 +2,27 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.12.0
+
+**Date:** 2026-12-27
+**Previous release:** v0.11.1
+
+On go-ads v0.15.0: Secure ADS, which is ADS in TLS with certificates on both sides. It is **experimental**. It was tested with Beckhoff's .NET router and AdsLib, and with no TwinCAT router, and is not ready for production. Without the new flags, commands, exit codes and JSON keys stay as they are.
+
+**A TwinCAT 3.1.4026 router with its default settings cannot be reached.** Set it to TLS 1.3 first ([docs/commands.md](docs/commands.md#secure-ads)).
+
+### Added
+
+- **`--tls-cert`, `--tls-key`, `--tls-fingerprint`, `--tls-ca`, `--tls-name`, `--tls-allow-legacy-common-name` and `--tls13-only`** for every command that connects over TCP, with the variables `ADSCTL_TLS_CERT`, `ADSCTL_TLS_KEY`, `ADSCTL_TLS_FINGERPRINT` and `ADSCTL_TLS_CA`. The router is known by its fingerprint or by a CA. Nothing turns the check off, and nothing falls back to ADS without TLS: the other flags without `--tls-cert`, and flags or variables that are empty, are an error.
+- **`adsctl serve --tls-cert` with `--tls-peer`**: the simulator with Secure ADS. It ties each AMS NetID to a certificate.
+- `info` shows how the connection is protected, as `tls` in JSON. New error codes: `tls_untrusted`, `tls_no_common_version` and `tls_refused`.
+
+### Fixed
+
+- `--host` takes an IPv6 address in brackets without a port, such as `[2001:db8::1]`.
+
+---
+
 ## v0.11.1
 
 **Date:** 2026-12-27

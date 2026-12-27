@@ -407,7 +407,7 @@ func TestMethodsUnreadable(t *testing.T) {
 	s, address := counting(t)
 	block(t, s)
 	a := &app{out: io.Discard, errOut: io.Discard, timeout: 5 * time.Second, logger: slog.New(slog.DiscardHandler)}
-	if err := a.connect(t.Context(), &target{host: address, target: "127.0.0.1.1.1"}, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+	if err := a.connect(t.Context(), targetOf(address), func(ctx context.Context, _ *client.Client, d *client.Device) error {
 		table, err := d.Read(ctx, adscodec.GroupTypeUpload, 0, 1<<20)
 		if err != nil {
 			return err

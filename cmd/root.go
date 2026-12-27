@@ -65,7 +65,8 @@ and --target, its AMS NetID and port. The router answers only clients it has a
 route to: --source is the AMS address adsctl uses for itself.
 
 Commands that change a device need --yes. No request is ever repeated.
-ADS has no encryption and no authentication: use it on protected networks.`,
+ADS has no encryption and no authentication: use it on protected networks.
+Secure ADS has both, and is experimental: see --tls-cert of each command.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(*cobra.Command, []string) error {

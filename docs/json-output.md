@@ -26,7 +26,7 @@ A command that ends by itself writes one document:
 
 | Command | `result` |
 |---|---|
-| `info` | `target`, `name`, `version`, the keys of `state`, `router`, `source` (the AMS address of adsctl) and `responseTimeMs` |
+| `info` | `target`, `name`, `version`, the keys of `state`, `router`, `source` (the AMS address of adsctl) and `responseTimeMs`. With [Secure ADS](commands.md#secure-ads) also `tls`: `version`, `cipherSuite`, `fingerprint` (of the certificate of the router), `routerNetId` and `hostname`, which nothing verifies |
 | `state` | `adsState`, `adsStateName`, `deviceState` |
 | `control` | `requestedAdsState`, `requestedAdsStateName`, `requestedDeviceState`, `outcome`: what was asked for, not what `state` would read |
 | `symbols` | `symbols`: a list of `name`, `type`, `size`, `indexGroup`, `indexOffset`, `readOnly`, `persistent`, `flags` (all of them, as a number), `comment` |
@@ -120,7 +120,7 @@ With `--reconnect` or `--fail-on-gap`, all of these are sums over every connecti
 
 | `type` | `record` |
 |---|---|
-| `listening` | The first line: `address`; `target`, the AMS address of the first device; `symbols`, their number in all devices; `devices`, each with `target`, `name` and `symbols`; and `discovery`, the UDP address, with `--discovery` |
+| `listening` | The first line: `address`; `target`, the AMS address of the first device; `symbols`, their number in all devices; `devices`, each with `target`, `name` and `symbols`; and `discovery`, the UDP address, with `--discovery`; and `fingerprint`, that of the certificate, with `--tls-cert` |
 | `event` | `time`, `event`, `connection`, `remote`, and `reason` when there is one |
 
 An `event` is `ConnectionAccepted`, `ConnectionRefused`, `ConnectionClosed`, `ChangeDone` or `ChangeRefused`. The last two are about a request that writes, and also have `source` (the AMS address of the client), `target` (that of the device), `command` (the ADS command), `indexGroup`, `indexOffset` and, when refused, `adsError`.

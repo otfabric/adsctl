@@ -12,6 +12,7 @@ import (
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/client"
+	"github.com/otfabric/go-ads/secure"
 )
 
 func TestClassify(t *testing.T) {
@@ -32,6 +33,11 @@ func TestClassify(t *testing.T) {
 		{both(client.ErrOutcomeUnknown, client.ErrInvalidAnswer), 6, "invalid_answer", Unknown},
 		{both(client.ErrNotSent, client.ErrLimit), 8, "limit", NotSent},
 		{client.ErrOverflow, 7, "overflow", Unknown},
+		{secure.ErrConfig, 3, "invalid_value", Unknown},
+		{secure.ErrUntrusted, 4, "tls_untrusted", Unknown},
+		{secure.ErrNoCommonTLS, 4, "tls_no_common_version", Unknown},
+		{both(secure.ErrRefused, secure.RefusedCertificate), 9, "tls_refused", Unknown},
+		{secure.ErrMalformed, 6, "invalid_answer", Unknown},
 		{adscodec.ErrUnsupportedType, 8, "unsupported_type", Unknown},
 		{adscodec.ErrValue, 3, "invalid_value", Unknown},
 		{adscodec.CodeSymbolNotFound, 6, "symbol_not_found", Refused},

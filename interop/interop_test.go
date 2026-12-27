@@ -27,15 +27,15 @@ const subnet = "10.215.0."
 // The adapters of ads-interop.
 var adapters = []string{"beckhoff-dotnet", "adslib", "ads-rs", "ads-client", "ads-async", "plc4x", "pyads"}
 
-// The images of ads-interop v0.7.0, from the manifest.json of its release.
+// The images of ads-interop v0.8.0, from the manifest.json of its release.
 var images = map[string]string{
-	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:6bb554e18135a19fcaf3d8981d65e90c84c45fbaa81a36dac0e7de039458e269",
-	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:6889fa782b275aa2b844cd7ccb1f05473808c9a68aae7a59c7b887e5555f2a36",
-	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:85b431485dc6bfefafdf341372cfdac4fbf0936896ef72a57575fcc244309a3f",
-	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:c2ed1b41bb912770a47b321a90878c6b449bcfb7fd8319aea2ec11479aa02b51",
-	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:4d164cf8ee2b81e8cb88dda2d3b43c65e503652620138f8d1e52831d9b783911",
-	"plc4x":           "ghcr.io/otfabric/ads-interop-plc4x@sha256:891989ff0af1e6b2b537073b3a77561be04cb53872d350cb49eb291b6f4483a8",
-	"pyads":           "ghcr.io/otfabric/ads-interop-pyads@sha256:8573a59d8f02247b2de46762b7a0e93f7f797d4adbf911019d3d01f88aeec970",
+	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:0563077bef7f2ea502448a3e0cf26b7795abe50c6683bc1aadb13853a819569f",
+	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:763e3a653a8b304b6320da25e841608fde9880c07177b3252ae7732d246d1adb",
+	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:ce1f782cac5b2cb0d2ade669d7fac7be42b248cd0a7eee0befaf8592be9b20ab",
+	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:6b13db8578288714d81f5667408ee0888e6e37cd907724327d1ab688fa54678e",
+	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:08f13682d00b6130944762ce3533cbb386a80d58f039720d8ab5e1ae5d859ccd",
+	"plc4x":           "ghcr.io/otfabric/ads-interop-plc4x@sha256:1970ca4cda7e125a03cbf6561bbb51d6cee035291134c60795a6a39d7cc5f2ef",
+	"pyads":           "ghcr.io/otfabric/ads-interop-pyads@sha256:c450656541d10a080d4863475ed38ee6c85eac4cc7924556a1300270e7bb8d1f",
 }
 
 // image returns the image of an adapter: the pinned one, unless
@@ -121,6 +121,8 @@ func TestInterop(t *testing.T) {
 	t.Run("types", func(t *testing.T) { t.Parallel(); testTypes(t, net) })
 	t.Run("pyads", func(t *testing.T) { t.Parallel(); testPyads(t, net) })
 	t.Run("files", func(t *testing.T) { t.Parallel(); testFiles(t, net) })
+	t.Run("secure client", func(t *testing.T) { t.Parallel(); testSecureClient(t, net) })
+	t.Run("secure server", func(t *testing.T) { t.Parallel(); testSecureServer(t, net) })
 }
 
 // testFiles changes files of the .NET server, and AdsLib reads what is there.

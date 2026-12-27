@@ -22,6 +22,7 @@ adsctl write Main.setpoint 21.5 --yes          # change a variable
 adsctl sum write Main.a=1 Main.b=2.5 --yes     # several, with one request
 adsctl call 'Main.pump#Start' speed=21.5 --yes  # a method of a function block (experimental)
 adsctl route list                              # the clients the device answers
+adsctl info --tls-cert me.pem --tls-fingerprint "$FP"  # with Secure ADS (experimental)
 adsctl file read 'C:\Recipes\7.xml' 7.xml      # a file of the device (experimental)
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # a simulated device
 ```
@@ -65,7 +66,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 - **Two addresses.** `--host` is the TCP address of the AMS router (port 48898 by default). `--target` is the AMS address of the device behind it: a NetID and a port, 851 for the first PLC runtime of TwinCAT 3. Without a port, adsctl uses 851.
 - **A route.** A TwinCAT router answers only clients it has a route to. Add one on the device, for the AMS NetID and the IP address of your machine, or let [`adsctl route add-with-password`](docs/commands.md#route-add-with-password) do it: that sends a password in clear. adsctl uses the local IPv4 address followed by `.1.1` as its NetID; `--source` sets another one. Without a route you get a timeout or a closed connection.
 - **One connection for each IP address.** A TwinCAT router keeps one connection for an IP address. Running adsctl on a machine that has a TwinCAT router of its own, or twice at the same time, can break the other connection.
-- **No protection.** ADS has no encryption and no authentication. Use it on protected networks only ([SECURITY.md](SECURITY.md)).
+- **No protection.** ADS has no encryption and no authentication. Use it on protected networks only ([SECURITY.md](SECURITY.md)). [Secure ADS](docs/commands.md#secure-ads) has both, with `--tls-cert`; it is experimental, and was not tested with a TwinCAT router.
 
 ## Commands
 

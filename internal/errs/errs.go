@@ -15,6 +15,7 @@ import (
 	"github.com/otfabric/go-ads/ams"
 	"github.com/otfabric/go-ads/client"
 	"github.com/otfabric/go-ads/discovery"
+	"github.com/otfabric/go-ads/secure"
 	"github.com/otfabric/go-ads/server"
 )
 
@@ -290,6 +291,17 @@ func Classify(err error) *Error {
 	switch {
 	case errors.Is(err, context.Canceled):
 		set(Interrupted, "interrupted")
+	case errors.Is(err, secure.ErrConfig):
+		set(InvalidInput, "invalid_value")
+	case errors.Is(err, secure.ErrUntrusted):
+		set(Transport, "tls_untrusted")
+		e.Hint = "compare --tls-fingerprint with the one that the device shows, or --tls-ca and --tls-name with its certificate. A certificate that was not expected can also mean that somebody is in between"
+	case errors.Is(err, secure.ErrNoCommonTLS):
+		set(Transport, "tls_no_common_version")
+		e.Hint = "a TwinCAT router needs TLS 1.3 in StaticRoutes.xml"
+	case errors.Is(err, secure.ErrRefused):
+		set(Permission, "tls_refused")
+		e.Hint = "the router has to trust the certificate in --tls-cert, and have a Secure ADS route to the AMS NetID in --source"
 	case errors.Is(err, client.ErrFileContent):
 		set(Protocol, "file_content")
 		e.Hint = "the device reported a success and has something else, as with a full disk"
@@ -309,7 +321,7 @@ func Classify(err error) *Error {
 		set(Transport, "connection_lost")
 	case errors.Is(err, client.ErrOverflow):
 		set(Partial, "overflow")
-	case errors.Is(err, client.ErrInvalidAnswer), errors.Is(err, discovery.ErrInvalidAnswer), errors.Is(err, adscodec.ErrMalformed):
+	case errors.Is(err, client.ErrInvalidAnswer), errors.Is(err, discovery.ErrInvalidAnswer), errors.Is(err, adscodec.ErrMalformed), errors.Is(err, secure.ErrMalformed):
 		set(Protocol, "invalid_answer")
 	case errors.Is(err, client.ErrStaleTypes), errors.Is(err, client.ErrProgramChanged):
 		set(Protocol, "stale_types")

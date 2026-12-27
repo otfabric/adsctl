@@ -10,7 +10,7 @@
 | 6 | `protocol` | The device answered with an error, or with something that is not valid ADS (`ExitProtocol`) |
 | 7 | `partial` | The output is incomplete (`ExitPartial`): `read` got some of the symbols, not all; an item of `sum read` or `sum write` failed; the device acknowledged a `call`, but its result cannot be shown; a part of the search of `discover` failed; the file changed during `file read`; `watch --fail-on-overflow` lost a sample; or `watch --fail-on-gap` found that samples may be missing |
 | 8 | `unsupported` | The device does not have the service, or adsctl does not support the type or size (`ExitUnsupported`) |
-| 9 | `permission` | The device denied access (`ExitPermission`) |
+| 9 | `permission` | The device denied access, or its router refused the certificate (`ExitPermission`) |
 | 10 | `internal` | The output could not be written, or a bug (`ExitInternal`). For a change, look at its [outcome](#did-the-write-happen) |
 | 130 | `interrupted` | Ctrl-C or SIGTERM ended the command before it was done (`ExitInterrupted`). For `watch` without `--count`, and `serve`, that is the normal end: 0 |
 
@@ -28,6 +28,9 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `invalid_value` | `invalid_input` | |
 | `network` | `transport` | The connection could not be made |
 | `connection_lost` | `transport` | Often a missing route. `watch --reconnect` goes on after it |
+| `tls_untrusted` | `transport` | [Secure ADS](commands.md#secure-ads): the certificate of the router is not the one that was named. Nothing was sent |
+| `tls_no_common_version` | `transport` | Secure ADS: the router refused every version and cipher suite of TLS that adsctl has |
+| `tls_refused` | `permission` | Secure ADS: the router does not trust the certificate of adsctl, or has no route for it |
 | `timeout` | `timeout` | |
 | `symbol_not_found` | `protocol` | ADS error 0x710 |
 | `method_not_found` | `protocol` | The device does not list this method for the type of the instance. Nothing was called |

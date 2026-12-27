@@ -20,6 +20,7 @@ import (
 	"github.com/otfabric/go-ads/ams"
 	"github.com/otfabric/go-ads/client"
 	"github.com/otfabric/go-ads/server"
+	"github.com/spf13/cobra"
 
 	"github.com/otfabric/adsctl/internal/errs"
 )
@@ -425,7 +426,7 @@ func TestSessionShows(t *testing.T) {
 	_, address := program(t, 1)
 	var errOut bytes.Buffer
 	a := &app{out: io.Discard, errOut: &errOut, timeout: 5 * time.Second, logger: slog.New(slog.DiscardHandler)}
-	err := a.connectAgain(t.Context(), &target{host: address, target: "127.0.0.1.1.1"}, client.Reconnect{}, func(ctx context.Context, s *session) error {
+	err := a.connectAgain(t.Context(), targetOf(address), client.Reconnect{}, func(ctx context.Context, s *session) error {
 		v, err := s.look(ctx, "Main.state")
 		if err != nil {
 			return err
@@ -602,4 +603,12 @@ func TestWatchGapOutput(t *testing.T) {
 	if code, errOut := watching(t, t.Context(), r.address, out, append([]string{"Main.x"}, again...)...); code == errs.ExitOK || strings.Contains(out.String(), "summary") {
 		t.Errorf("exit %d, %s%s", code, &out.script, errOut)
 	}
+}
+
+// targetOf returns the target of a command that was given only an address.
+func targetOf(address string) *target {
+	t := &target{}
+	t.flags(&cobra.Command{})
+	t.host, t.target = address, "127.0.0.1.1.1"
+	return t
 }

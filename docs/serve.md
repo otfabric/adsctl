@@ -4,7 +4,7 @@
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--listen` | `127.0.0.1:48898` | TCP address. Port 0 takes a free one, which the first line names. It replaces `listen` in the file |
+| `--listen` | `127.0.0.1:48898`, or `127.0.0.1:8016` with `--tls-cert` | TCP address. Port 0 takes a free one, which the first line names. It replaces `listen` in the file |
 | `--discovery` | off | UDP address at which it answers `adsctl discover`, such as `127.0.0.1:48899`. To be found by a broadcast, `:48899` |
 | `--address` | `127.0.0.1.1.1:851` | AMS address of the device |
 | `--name` | `adsctl` | Name of the device, at most 16 bytes |
@@ -13,6 +13,11 @@
 | `--config` | | JSON file |
 | `--allow-control` | off | Clients can change the ADS state |
 | `--insecure-allow-any-client` | off | Lets in every client that can reach the server |
+| `--tls-cert`, `--tls-key` | off | [Secure ADS](#secure-ads): PEM files with the certificate and its key |
+| `--tls-peer` | | `netid=fingerprint` of the certificate of a client, or `netid=name` with `--tls-ca`, repeatable |
+| `--tls-ca` | | PEM file with the CA that signed the certificates of the clients |
+| `--tls-allow-legacy-common-name` | off | With `--tls-ca`: take the common name of a certificate without alternative names |
+| `--tls13-only` | off | Refuse TLS 1.2 |
 | `--compat` | none | `dotnet-add-notification`: accept the subscriptions of the .NET client of Beckhoff, which leaves out the reserved bytes |
 
 - **Clients.** Only clients with a route get in: the NetID they use and the IP address they connect from. ADS can prove neither, so this keeps out mistakes, not attackers. Without `--route`, routes in the file or `--insecure-allow-any-client`, `serve` does not start.
@@ -24,6 +29,21 @@
 adsctl serve --route 192.0.2.30.1.1=192.0.2.30 --listen 192.0.2.10:48898 --address 192.0.2.10.1.1:851 \
   --symbol Main.speed:REAL:rw=21.5 --symbol Main.running:BOOL=true --symbol 'Main.list:ARRAY [1..3] OF INT:rw=[1, 2, 3]'
 ```
+
+## Secure ADS
+
+With `--tls-cert`, `serve` takes only ADS in TLS ([experimental](commands.md#secure-ads)), and answers nothing without it:
+
+```sh
+adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5 \
+  --tls-cert device-cert.pem --tls-key device-key.pem --tls-peer "127.0.0.1.1.1=$CLIENT_FINGERPRINT"
+```
+
+- `--tls-peer` ties an AMS NetID to a certificate. A client that says it has another NetID gets nothing. It still needs a route, which says from which IP address it may come.
+- The first line has the fingerprint of the certificate of `serve`, for `--tls-fingerprint` of the client.
+- To the clients, the NetID of the router is that of the first device.
+- Each of these flags asks for TLS: with an empty value, or without `--tls-cert`, `serve` does not start.
+- These are flags only: the configuration file has no keys for them, and neither has the environment.
 
 ## Configuration file
 

@@ -155,7 +155,7 @@ func online(t *testing.T, s *server.Server, name string) {
 func TestStaleTypes(t *testing.T) {
 	s, address := plc(t)
 	a := &app{out: io.Discard, errOut: io.Discard, timeout: 5 * time.Second, logger: slog.New(slog.DiscardHandler)}
-	err := a.connect(t.Context(), &target{host: address, target: "127.0.0.1.1.1"}, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+	err := a.connect(t.Context(), targetOf(address), func(ctx context.Context, _ *client.Client, d *client.Device) error {
 		table := &typeTable{a: a, d: d}
 		if err := table.check(ctx, 0); err != nil {
 			t.Error("without a table:", err)

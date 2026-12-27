@@ -16,7 +16,7 @@ The tests of `cmd` run whole commands in the process, against `adsctl serve` on 
 
 ## Interoperability
 
-`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.7.0, pinned by digest in `interop/interop_test.go`. `ADS_INTEROP_<ADAPTER>_IMAGE` names another image. The pull request gate runs it on amd64 and arm64.
+`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.8.0, pinned by digest in `interop/interop_test.go`. `ADS_INTEROP_<ADAPTER>_IMAGE` names another image. The pull request gate runs it on amd64 and arm64.
 
 | Implementation | adsctl as client | `adsctl serve` |
 |---|---|---|
@@ -27,6 +27,8 @@ The tests of `cmd` run whole commands in the process, against `adsctl serve` on 
 | ads-async (Python) | `sum read`, by name | discovery |
 
 Every client except ads-async reads the state, reads and writes symbols, is refused a write to a read-only symbol, and gets a notification. Each also reads a structure of `adsctl serve`, and one member of it by name. All seven, ads-async included, read a symbol of the same name from a second device behind the same address, and get nothing from a port without a device.
+
+Secure ADS: `info`, `state`, `read`, `write` and `watch` run against Beckhoff's .NET router, which has a CA, while adsctl uses the CA or the fingerprint; a wrong fingerprint and a wrong name send nothing. The .NET client and AdsLib read and write a symbol of `adsctl serve`, with a CA and with fingerprints, and are refused with the certificate of another client. No TwinCAT router was tested. The other references have no Secure ADS.
 
 The server of ads keeps no route: the test of `route add-with-password` shows that the messages are right and that a wrong password is refused, not that a TwinCAT device installs a route.
 
