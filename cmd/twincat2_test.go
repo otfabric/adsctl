@@ -156,3 +156,41 @@ func TestWatchIntOfTwinCAT2(t *testing.T) {
 		t.Errorf("exit %d, %s%s", code, out, errOut)
 	}
 }
+
+// That INT16 is INT is known from the type table, so it holds for one revision of
+// the program, also when the layout stays the same.
+func TestWatchIntOfTwinCAT2Revision(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		args  []string
+		later bool // the program changes after the connection was made again
+	}{
+		"watch":           {[]string{"--format=json"}, false},
+		"reconnect":       {again, false},
+		"after reconnect": {again, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := twinCAT2(t)
+			address, _ := station(t, s)
+			r := newRelay(t, integers(t, address))
+			change := func() {
+				online(t, s, "Main.new")
+				time.AfterFunc(typesAge+500*time.Millisecond, func() {
+					if err := s.SetValue("Main.n", []byte{9, 0}); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			out, samples := &script{steps: []step{{`"type":"sample"`, change}}}, 1
+			if c.later {
+				out.steps = []step{{`"type":"sample"`, func() { r.cut(false) }}, {`"type":"sample"`, change}}
+				samples = 2
+			}
+			code, errOut := watching(t, t.Context(), r.address, out, append([]string{"Main.n", "--count", "3", "--timeout", "2s", "--duration", "15s"}, c.args...)...)
+			if got := out.String(); code != errs.ExitProtocol || strings.Count(got, `"value":-5`) != samples || strings.Contains(got, `"value":9`) || !strings.Contains(got, `"code":"stale_types"`) {
+				t.Errorf("exit %d, %s%s", code, got, errOut)
+			}
+		})
+	}
+}

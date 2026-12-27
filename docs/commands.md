@@ -162,7 +162,7 @@ The two looks cost up to 17 small requests. `sum write` looks twice more when it
 - The time is that of the device. A change that comes and goes within a cycle is not seen.
 - When adsctl cannot keep up, the oldest samples of a symbol are dropped and its next line ends with `[n lost]`.
 - With `--count`, ending before that many samples is an error: 5 after `--duration`, 130 after Ctrl-C. Without it, both are a normal end.
-- Structures, arrays and enumerations are printed as [`read`](#read) does. Such a sample makes adsctl ask the device, once a second at most, for the [revision of the program](#online-changes). When it changed, the command ends with exit code 6 (`stale_types`). In the second before that, a value can be under the name of another member, and for as long as you watch when the device does not count online changes.
+- Structures, arrays and enumerations are printed as [`read`](#read) does. Such a sample, and one of an `INT16` of TwinCAT 2, makes adsctl ask the device, once a second at most, for the [revision of the program](#online-changes). When it changed, the command ends with exit code 6 (`stale_types`). In the second before that, a value can be under the name of another member, and for as long as you watch when the device does not count online changes.
 - A lost connection ends the command with exit code 4, unless you give `--reconnect` or `--fail-on-gap`.
 - At the end, a line on stderr counts the samples printed, the samples lost by adsctl, the malformed frames, and the frames accepted because of `--compat`; a warning names each symbol with losses, also when no sample followed them. With `--format json` it is a `summary` record on stdout. A device can also leave out samples of its own; ADS does not report those.
 

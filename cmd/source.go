@@ -60,7 +60,9 @@ func (s *connection) subscribe(ctx context.Context, index int, name string, r cl
 
 func (s *connection) show(ctx context.Context, got sampled) (value, bool, error) {
 	symbol := s.symbols[got.index]
-	if !elementary(symbol.Type) {
+	// The type that the device declares, and not the one that the table made of it: for
+	// INT16 of TwinCAT 2 that is INT, which holds as long as the table does.
+	if !elementary(s.handles[got.index].Symbol().Type) {
 		if err := s.table.check(ctx, typesAge); err != nil {
 			return value{}, false, err
 		}
@@ -92,6 +94,7 @@ type session struct {
 // view is what is needed to show the samples of a symbol.
 type view struct {
 	symbol     adscodec.Symbol
+	declared   string     // the type as the device declares it: symbol has what the table made of it
 	table      *typeTable // nil after a gap: it is from another connection or program
 	failing    time.Time  // since when samples cannot be shown; zero when they can
 	last       sampled    // the last one of those
@@ -114,7 +117,7 @@ func (s *session) look(ctx context.Context, name string) (*view, error) {
 	if err := s.a.release(ctx, h); err != nil { // the session has its own
 		return nil, fmt.Errorf("symbol %q: %w", name, err)
 	}
-	return &view{symbol: symbol, table: s.table}, nil
+	return &view{symbol: symbol, declared: h.Symbol().Type, table: s.table}, nil
 }
 
 func (s *session) subscribe(ctx context.Context, index int, name string, r client.SubscribeRequest, put func(sampled)) (*subscription, error) {
@@ -141,9 +144,10 @@ func (s *session) show(ctx context.Context, got sampled) (value, bool, error) {
 		v.table, v.failing = nil, time.Time{}
 		return value{}, false, nil
 	}
-	// The session has compared the type. For another one, the table is needed, and for
-	// a text what is around it can say how it is encoded.
-	if elementary(v.symbol.Type) && !strings.Contains(strings.ToUpper(v.symbol.Type), "STRING") {
+	// The session has compared the type. For another one, the table is needed, also when
+	// it said that the type is INT, and for a text what is around it can say how it is
+	// encoded.
+	if elementary(v.declared) && !strings.Contains(strings.ToUpper(v.symbol.Type), "STRING") {
 		return (&typeTable{a: s.a}).value(v.symbol, got.Data), true, nil
 	}
 	if err := s.verify(ctx, v); err != nil {
@@ -183,7 +187,7 @@ func (s *session) verify(ctx context.Context, v *view) error {
 	if was := v.symbol; was.Type != now.symbol.Type || was.Size != now.symbol.Size || !reflect.DeepEqual(was.Attributes, now.symbol.Attributes) {
 		return errs.New(errs.Protocol, "stale_types", "symbol %q: %w: its declaration changed", was.Name, client.ErrStaleTypes)
 	}
-	v.table = now.table
+	v.table, v.declared = now.table, now.declared
 	return nil
 }
 

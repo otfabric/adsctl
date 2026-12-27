@@ -11,7 +11,7 @@ On go-ads v0.14.0. Commands, exit codes and JSON keys stay as they are. The name
 
 ### Fixed
 
-- `INT` variables of TwinCAT 2.11 have a value in `read`, `watch` and `sum read`, and can be written with `write` and `sum write`. That version names their type `INT16`, so they were shown as bytes and refused. The output has the type `INT` now. adsctl reads the type table of the device for them, since a program can have a type `INT16` of its own: then that one counts. Without a usable table nothing changes: they are shown as bytes, and nothing is written without `--hex`.
+- `INT` variables of TwinCAT 2.11 have a value in `read`, `watch` and `sum read`, and can be written with `write` and `sum write`. That version names their type `INT16`, so they were shown as bytes and refused. The output has the type `INT` now. adsctl reads the type table of the device for them, since a program can have a type `INT16` of its own: then that one counts. `watch` ends with `stale_types` when the program changes, as for every type that needs the table. Without a usable table nothing changes: they are shown as bytes, and nothing is written without `--hex`.
 
 ---
 
