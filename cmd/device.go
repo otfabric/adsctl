@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/ams"
@@ -32,10 +33,18 @@ type target struct {
 	utf8                 bool
 	system               bool // the system service, whatever port target has
 	tls                  clientTLS
+	local                string // the router of this machine, in place of host and source
+	set                  *pflag.FlagSet
 }
+
+// anyRouter is --local-router without an address.
+const anyRouter = "default"
 
 func (t *target) flags(cmd *cobra.Command) {
 	f := cmd.PersistentFlags()
+	t.set = f
+	f.StringVar(&t.local, "local-router", "", "Use the AMS router of this machine (experimental), which needs no route, in place of --host and --source; an `address` other than the usual one goes after =, as IP:PORT or unix:PATH")
+	f.Lookup("local-router").NoOptDefVal = anyRouter
 	f.StringVarP(&t.host, "host", "H", env("ADSCTL_HOST", ""), "TCP `address` of the AMS router, with an optional port (env ADSCTL_HOST)")
 	usage := "AMS `address` of the device, NetID[:port]; port 851 by default (env ADSCTL_TARGET)"
 	if t.system {
@@ -47,13 +56,17 @@ func (t *target) flags(cmd *cobra.Command) {
 	f.BoolVar(&t.utf8, "utf8-strings", false, "Take every STRING for UTF-8, for a PLC project with that setting on a device that does not say so")
 	t.tls.flags(cmd)
 	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-notification-length"}, cobra.ShellCompDirectiveNoFileComp))
-	for _, name := range []string{"host", "target", "source"} {
+	for _, name := range []string{"host", "target", "source", "local-router"} {
 		_ = cmd.RegisterFlagCompletionFunc(name, cobra.NoFileCompletions)
 	}
 }
 
 // options returns the address of the device and the options of a connection to it.
 func (t *target) options(a *app) (ams.Addr, []client.Option, error) {
+	local := t.set.Changed("local-router")
+	if err := t.atLocalRouter(local); err != nil {
+		return ams.Addr{}, nil, err
+	}
 	if t.host == "" || t.target == "" {
 		return ams.Addr{}, nil, errs.New(errs.Usage, "usage", "--host and --target are needed: the TCP address of the AMS router and the AMS address of the device")
 	}
@@ -65,7 +78,9 @@ func (t *target) options(a *app) (ams.Addr, []client.Option, error) {
 		addr.Port = adscodec.PortSystemService
 	}
 	opts := []client.Option{client.WithRequestTimeout(a.timeout), client.WithLogger(a.logger)}
-	if t.source != "" {
+	if local {
+		opts = append(opts, client.WithRegistration(0))
+	} else if t.source != "" {
 		source, err := parseAddr("--source", t.source, sourcePort)
 		if err != nil {
 			return addr, nil, err
@@ -91,11 +106,35 @@ func (t *target) options(a *app) (ams.Addr, []client.Option, error) {
 	return addr, opts, nil
 }
 
+// atLocalRouter puts the router of this machine in the place of host. The variables
+// ADSCTL_HOST and ADSCTL_SOURCE do not count then, and the flags are an error. So is
+// everything that asks for TLS: a local router has none.
+func (t *target) atLocalRouter(local bool) error {
+	if !local {
+		return nil
+	}
+	wanted, err := t.tls.wanted()
+	switch {
+	case t.local == "":
+		return errs.New(errs.Usage, "usage", "--local-router= has no address")
+	case t.set.Changed("host") || t.set.Changed("source"):
+		return errs.New(errs.Usage, "usage", "--local-router goes with neither --host nor --source: the router gives adsctl its address")
+	case wanted || err != nil:
+		return errs.New(errs.Usage, "usage", "--local-router has no Secure ADS: leave out the flags and variables for TLS")
+	}
+	if t.host = t.local; t.local == anyRouter {
+		t.host = client.LocalRouterAddress()
+	}
+	return nil
+}
+
 // notConnected adds a hint to the error of a first connection.
 func (t *target) notConnected(err error) error {
 	e := *errs.Classify(err)
 	switch {
 	case e.Hint != "" || e.Kind != errs.Timeout && e.Kind != errs.Transport:
+	case t.set.Changed("local-router"):
+		e.Hint = "no AMS router at " + t.host + " of this machine: is TwinCAT started? For a router somewhere else, use --host, or --local-router=ADDRESS for another place on this machine"
 	case t.tls.cert != "":
 		e.Hint = "no Secure ADS connection to the AMS router: check --host, the network, a firewall on port 8016, and that Secure ADS is on in the router"
 	default:
@@ -105,10 +144,14 @@ func (t *target) notConnected(err error) error {
 }
 
 // notAnswered adds a hint to an error when the first connection had no answer.
-func notAnswered(err error, c *client.Client) error {
+func (t *target) notAnswered(err error, c *client.Client) error {
 	if err != nil && c != nil && c.Stats().Answers == 0 {
 		if e := errs.Classify(err); e.Kind == errs.Timeout || e.Kind == errs.Transport {
 			hinted := *e
+			if t.set.Changed("local-router") {
+				hinted.Hint = "the router of this machine gave adsctl an address, and there was no answer at all: does --target exist, and is there a route to it?"
+				return &hinted
+			}
 			hinted.Hint = fmt.Sprintf("connected, but there was no answer at all: does the device have a route to %s at the IP address of this machine? --source sets another AMS address", c.LocalAddr())
 			return &hinted
 		}
@@ -134,7 +177,7 @@ func (a *app) connect(ctx context.Context, t *target, do func(context.Context, *
 		defer cancel()
 		_ = c.Wait(flushed) // for the last log records
 	}()
-	return notAnswered(do(ctx, c, c.Device(addr)), c)
+	return t.notAnswered(do(ctx, c, c.Device(addr)), c)
 }
 
 // connectAgain is connect with a session, which connects again.
@@ -156,7 +199,7 @@ func (a *app) connectAgain(ctx context.Context, t *target, wait client.Reconnect
 		_ = s.Wait(flushed)
 	}()
 	first, _ := s.Client() // nil when it is lost already, which do finds out
-	return notAnswered(do(ctx, &session{a: a, s: s, addr: addr}), first)
+	return t.notAnswered(do(ctx, &session{a: a, s: s, addr: addr}), first)
 }
 
 func newInfoCmd(a *app) *cobra.Command {

@@ -2,6 +2,23 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.14.0
+
+**Date:** 2026-12-27
+**Previous release:** v0.13.0
+
+On go-ads v0.18.0. Finding out why a device does not answer, working on the controller itself, the first route without a password in clear, and restarting TwinCAT. Commands, exit codes and JSON keys stay as they are, and there are new ones. The new commands were tested with simulators and the reference implementations of ads-interop, and with no TwinCAT device.
+
+### Added
+
+- **`adsctl doctor 192.0.2.10`** goes the way to a device step by step, with its address only, and says which step fails and what to look at.
+- **`--local-router`** for every command that connects: adsctl becomes a program at the AMS router of the same machine, over TCP or a Unix socket, and needs no route. Experimental.
+- **`adsctl route add-secure`** adds the first route with Secure ADS: the user name and the password go through TLS, to a router whose certificate has the fingerprint you gave. Experimental, and tested with devices made with go-ads only.
+- **`adsctl system restart`** starts TwinCAT again, once, and waits until the device runs. Experimental.
+- `discover` shows the full host name and the description of a device, and `route list` and `system state` name the flags that are known, as `flagNames` in JSON.
+
+---
+
 ## v0.13.0
 
 **Date:** 2026-12-27

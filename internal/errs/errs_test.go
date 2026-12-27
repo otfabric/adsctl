@@ -12,6 +12,7 @@ import (
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/client"
+	"github.com/otfabric/go-ads/connect"
 	"github.com/otfabric/go-ads/secure"
 )
 
@@ -32,6 +33,10 @@ func TestClassify(t *testing.T) {
 		{both(client.ErrConnectionLost, os.ErrDeadlineExceeded), 4, "connection_lost", Unknown},
 		{both(client.ErrOutcomeUnknown, client.ErrInvalidAnswer), 6, "invalid_answer", Unknown},
 		{both(client.ErrNotSent, client.ErrLimit), 8, "limit", NotSent},
+		{both(client.ErrConnectionLost, connect.ErrRouteMissing), 4, "route_missing", Unknown},
+		{client.ErrOtherDevice, 6, "other_device", Unknown},
+		{both(client.ErrNotSent, client.ErrNoRestartCounter), 8, "no_restart_counter", NotSent},
+		{client.ErrPortRefused, 4, "port_refused", Unknown},
 		{client.ErrOverflow, 7, "overflow", Unknown},
 		{secure.ErrConfig, 3, "invalid_value", Unknown},
 		{secure.ErrUntrusted, 4, "tls_untrusted", Unknown},

@@ -14,6 +14,7 @@ import (
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/ams"
 	"github.com/otfabric/go-ads/client"
+	"github.com/otfabric/go-ads/connect"
 	"github.com/otfabric/go-ads/discovery"
 	"github.com/otfabric/go-ads/secure"
 	"github.com/otfabric/go-ads/server"
@@ -296,6 +297,17 @@ func Classify(err error) *Error {
 	case errors.Is(err, secure.ErrUntrusted):
 		set(Transport, "tls_untrusted")
 		e.Hint = "compare --tls-fingerprint with the one that the device shows, or --tls-ca and --tls-name with its certificate. A certificate that was not expected can also mean that somebody is in between"
+	case errors.Is(err, connect.ErrRouteMissing):
+		set(Transport, "route_missing")
+	case errors.Is(err, client.ErrOtherDevice):
+		set(Protocol, "other_device")
+		e.Hint = "the address belongs to another device than the AMS NetID: adsctl discover with the address says which"
+	case errors.Is(err, client.ErrNoRestartCounter):
+		set(Unsupported, "no_restart_counter")
+		e.Hint = "restart it on the device itself"
+	case errors.Is(err, client.ErrPortRefused):
+		set(Transport, "port_refused")
+		e.Hint = "the router of this machine gives adsctl no AMS port: too many programs may be connected to it"
 	case errors.Is(err, secure.ErrNoCommonTLS):
 		set(Transport, "tls_no_common_version")
 		e.Hint = "a TwinCAT router needs TLS 1.3 in StaticRoutes.xml"

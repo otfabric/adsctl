@@ -28,6 +28,10 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `invalid_value` | `invalid_input` | |
 | `network` | `transport` | The connection could not be made |
 | `connection_lost` | `transport` | Often a missing route. `watch --reconnect` goes on after it |
+| `route_missing` | `transport` | `doctor`: the router took the connection and did not answer |
+| `port_refused` | `transport` | [`--local-router`](commands.md#on-the-machine-of-the-router): the router gives no AMS port |
+| `other_device` | `protocol` | The device has another AMS NetID than the one in `--target` |
+| `no_restart_counter` | `unsupported` | `system restart`: the device does not count its starts. Nothing was sent |
 | `tls_untrusted` | `transport` | [Secure ADS](commands.md#secure-ads): the certificate of the router is not the one that was named. Nothing was sent |
 | `tls_no_common_version` | `transport` | Secure ADS: the router refused every version and cipher suite of TLS that adsctl has |
 | `tls_refused` | `permission` | Secure ADS: the router does not trust the certificate of adsctl, or has no route for it |

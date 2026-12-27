@@ -2,15 +2,16 @@
 
 - [Flags of every command](#flags-of-every-command)
 - [Flags of the commands that connect](#flags-of-the-commands-that-connect)
+- [On the machine of the router](#on-the-machine-of-the-router)
 - [Secure ADS](#secure-ads)
 - [info](#info), [state](#state), [control](#control)
 - [symbols](#symbols), [read](#read), [write](#write), [watch](#watch)
 - [sum read](#sum-read), [sum write](#sum-write)
 - [methods](#methods), [call](#call)
-- [discover](#discover)
-- [route list](#route-list), [route add](#route-add), [route remove](#route-remove), [route add-with-password](#route-add-with-password)
+- [discover](#discover), [doctor](#doctor)
+- [route list](#route-list), [route add](#route-add), [route remove](#route-remove), [route add-with-password](#route-add-with-password), [route add-secure](#route-add-secure)
 - [file list](#file-list), [file read](#file-read), [file write](#file-write), [file append](#file-append), [file rename](#file-rename), [file delete](#file-delete)
-- [system state](#system-state), [system description](#system-description)
+- [system state](#system-state), [system description](#system-description), [system restart](#system-restart)
 - [serve](#serve)
 - [version](#version), [completion](#completion)
 - [Recipes](#recipes)
@@ -26,17 +27,31 @@
 
 ## Flags of the commands that connect
 
-All except `discover`, `route add-with-password`, `serve`, `version` and `completion`:
+All except `discover`, `doctor`, `route add-with-password`, `route add-secure`, `serve`, `version` and `completion`:
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `-H`, `--host` | `ADSCTL_HOST` | TCP address of the AMS router, port 48898 when it has none, or 8016 with [Secure ADS](#secure-ads) |
 | `-t`, `--target` | `ADSCTL_TARGET` | AMS address of the device, `NetID[:port]`, port 851 when it has none. The `route`, `file` and `system` commands always use port 10000, the system service |
 | `--source` | `ADSCTL_SOURCE`, else the local IPv4 address with `.1.1` | AMS address of adsctl, port 33000 when it has none. Needed on an IPv6 connection |
+| `--local-router` | off | The [router of this machine](#on-the-machine-of-the-router) in place of `--host` and `--source` |
 | `--compat` | none | `dotnet-notification-length`: accept the notifications of the .NET server of Beckhoff, whose length field is 4 too small. Only `watch` needs it |
 | `--utf8-strings` | off | Take every `STRING` for UTF-8. For a PLC project with that setting on a device that does not say so: `adsctl info` shows what it says |
 
 Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `010` is ten.
+
+## On the machine of the router
+
+Where TwinCAT runs on the same machine, adsctl can be one of its programs: it asks the router for an AMS port and needs no route.
+
+```sh
+adsctl info --local-router -t 192.0.2.10.1.1
+```
+
+- The router is the Unix socket of TwinCAT/BSD or Beckhoff RT Linux when there is one, and otherwise 127.0.0.1:48898. For another place, write the address after an equals sign: `--local-router=127.0.0.1:48900`, or `--local-router=unix:/path`.
+- `--target` can also be another device to which that router has a route.
+- `ADSCTL_HOST` and `ADSCTL_SOURCE` are not used then. The flags `--host` and `--source` are an error, and so is everything for TLS.
+- It is experimental: it was tested with the router of Beckhoff's .NET packages, and with no TwinCAT router.
 
 ## Secure ADS
 
@@ -57,6 +72,7 @@ With `--tls-cert`, the same commands use ADS in TLS on port 8016. **This is expe
 - The router also has to trust the certificate of adsctl, and to have a route for the AMS NetID in `--source`.
 - **A TwinCAT 3.1.4026 router with its default settings refuses the connection**: `tls_no_common_version`. Set it to TLS 1.3 in `StaticRoutes.xml`, as [go-ads](https://github.com/otfabric/go-ads/blob/main/LIMITATIONS.md#secure-ads) shows, and use `--tls13-only`.
 - `adsctl info` shows the version of TLS, and the NetID and the fingerprint of the router.
+- [`route add-secure`](#route-add-secure) adds the route for your certificate.
 - `discover` and `route add-with-password` use UDP, which has no TLS.
 
 ## info
@@ -308,7 +324,7 @@ With `--reconnect`, a lost connection does not end the command. adsctl connects 
 
 ## discover
 
-`adsctl discover` searches the networks this machine is connected to for TwinCAT devices, with a broadcast on UDP port 48899. `adsctl discover 192.0.2.10` asks one device. The answer has the NetID that `--target` needs, the TwinCAT version, the version of the operating system and the name. A device answers without a route.
+`adsctl discover` searches the networks this machine is connected to for TwinCAT devices, with a broadcast on UDP port 48899. `adsctl discover 192.0.2.10` asks one device. The answer has the NetID that `--target` needs, the TwinCAT version, the version of the operating system and the name, with the full host name and the description when the device sends them. A device answers without a route.
 
 | Flag | Meaning |
 |---|---|
@@ -319,9 +335,21 @@ With `--reconnect`, a lost connection does not end the command. adsctl connects 
 - When a part of the search failed, what was found is printed and the exit code is 7.
 - Nothing proves who sent an answer. Compare the NetID with the device before you change it.
 
+## doctor
+
+`adsctl doctor 192.0.2.10` needs only the network address of a device. It asks for the AMS NetID on UDP port 48899, connects to the AMS router, and reads the state of the system service and of the PLC runtimes at the ports 851 and 801. When a step fails, it ends there, with what to look at. It changes nothing.
+
+| Flag | Meaning |
+|---|---|
+| `-H`, `--host` | TCP address of the AMS router, when it is not that of the device |
+| `-t`, `--target` | NetID that the device has to have. With it, a device that does not answer on UDP is tried too |
+| `--source` | AMS address of adsctl, or `ADSCTL_SOURCE`; the local IPv4 address with `.1.1` by default |
+
+The flags for [Secure ADS](#secure-ads) work too. `ADSCTL_HOST` and `ADSCTL_TARGET` are not used. A missing route cannot be told apart from a router that is starting: both take the connection and do not answer.
+
 ## route list
 
-`adsctl route list` lists the routes of a device: the clients its AMS router answers. `--target` names the device; its port is not used.
+`adsctl route list` lists the routes of a device: the clients its AMS router answers. `--target` names the device; its port is not used. The names of the flags come from the source of another implementation: Beckhoff publishes none.
 
 ## route add
 
@@ -356,7 +384,24 @@ Whoever has a route can read and change the device. `accepted` means that the de
 - The password is sent once, to one device. adsctl refuses broadcast addresses.
 - When no valid answer comes, the outcome is `unknown`. Devices were seen to answer a wrong password that way. `adsctl info` shows whether the route works.
 - TwinCAT 3 was seen to store the address the request came from, not `--route-address`.
-- Where a password in clear is not acceptable, add the route on the device itself.
+- Where a password in clear is not acceptable, use `route add-secure`, or add the route on the device itself.
+
+## route add-secure
+
+`adsctl route add-secure device -t netid --user name --tls-cert file --tls-fingerprint print --yes` logs in once at a device with [Secure ADS](#secure-ads), so that it adds a route for that certificate. After that, the other commands connect with the certificate and no password.
+
+| Flag | Meaning |
+|---|---|
+| `--yes` | Agrees to the change |
+| `-u`, `--user` | A user of the device who may add routes; required |
+| `-t`, `--target` | NetID of the device, or `ADSCTL_TARGET`; required |
+| `--password-stdin` | Reads the password from the first line of stdin. Without it, adsctl asks for it on the terminal |
+| `--source` | NetID the route is for, or `ADSCTL_SOURCE`; the local IPv4 address with `.1.1` by default |
+
+- adsctl compares the fingerprint before it sends the user name and the password. Read it on the device itself: a wrong one sends them to somebody else. A CA is not enough here.
+- The login is sent once. Without a valid answer the outcome is `unknown`, and `adsctl info` with the same certificate shows whether there is a route.
+- When the router has another NetID than `--target`, the error is `other_device` and the outcome `accepted`: the route is there.
+- **It is experimental**, and was tested with devices made with go-ads only: no other server that takes a login is known.
 
 ## file list
 
@@ -416,11 +461,26 @@ After an error, look at [what is known about the file](exitcodes.md#what-happene
 
 ## system state
 
-`adsctl system state` reads the state of the system service of TwinCAT, with its version and the restart index, which changes when TwinCAT starts again. `platform`, `os` and `flags` are numbers as the device sends them: Beckhoff does not say what they mean. Not every device has this. [`state`](#state) asks the ADS device in `--target`, such as the PLC runtime.
+`adsctl system state` reads the state of the system service of TwinCAT, with its version and the restart index, which changes when TwinCAT starts again. `platform`, `os` and `flags` are numbers as the device sends them: Beckhoff does not say what they mean. The names of the flags come from the source of other implementations. Not every device has this. [`state`](#state) asks the ADS device in `--target`, such as the PLC runtime.
 
 ## system description
 
 `adsctl system description` prints what the device says about its hardware and system, an XML text. Beckhoff publishes neither the request nor the text.
+
+## system restart
+
+`adsctl system restart --yes` asks the system service to start TwinCAT again, in run mode, or in config mode with `--config`. **That stops every PLC program and every axis of the device.** Then adsctl waits, over a lost connection too, until the device counted another start and is in that mode.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--yes` | off | Agrees to the change |
+| `--config` | off | Config mode, in which no PLC program runs |
+| `--wait` | `3m` | Time limit of the whole restart |
+
+- The request is sent once. When `--wait` ends first, the outcome is `unknown`: read `adsctl system state`.
+- A device that does not count its starts is not asked: `no_restart_counter`.
+- [`control`](#control) with `reset` asks the ADS device in `--target`, such as one PLC runtime, and does not wait.
+- It is experimental, and was tested with simulated devices only.
 
 ## serve
 
@@ -483,6 +543,34 @@ adsctl discover 127.0.0.1
 adsctl sum read Main.a Main.b Main.ro
 adsctl sum write Main.a=5 Main.b=7.5 --yes
 adsctl sum write Main.a=6 Main.ro=4 --yes      # Main.ro is refused, Main.a is written: exit code 7
+```
+
+### Find out why a device does not answer
+
+```sh
+adsctl doctor 192.0.2.10
+```
+
+### Use the router of this machine
+
+```sh
+adsctl symbols motor --local-router -t 192.0.2.10.1.1
+```
+
+### Add the first route with Secure ADS
+
+With the certificate of [the recipe above](#use-secure-ads), and the fingerprint that the device shows:
+
+```sh
+export ADSCTL_TLS_CERT=adsctl-cert.pem ADSCTL_TLS_KEY=adsctl-key.pem ADSCTL_TLS_FINGERPRINT="$ROUTER_FINGERPRINT"
+adsctl route add-secure 192.0.2.10 -t 192.0.2.10.1.1 --user Administrator --yes
+adsctl info -H 192.0.2.10 -t 192.0.2.10.1.1
+```
+
+### Restart TwinCAT and go on when it runs
+
+```sh
+adsctl system restart --yes --wait 5m && adsctl state
 ```
 
 ### Reach a device for the first time

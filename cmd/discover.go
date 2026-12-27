@@ -23,13 +23,15 @@ type found struct {
 	Address     string `json:"address"`
 	NetID       string `json:"netId"`
 	Name        string `json:"name"`
+	FQDN        string `json:"fqdn,omitempty"`
+	Description string `json:"description,omitempty"`
 	Version     string `json:"version,omitempty"`
 	OSVersion   string `json:"osVersion,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 func newFound(d discovery.Device) found {
-	f := found{Address: d.Remote.String(), NetID: d.Addr.NetID.String(), Name: d.Name, Fingerprint: d.Fingerprint}
+	f := found{Address: d.Remote.String(), NetID: d.Addr.NetID.String(), Name: d.Name, FQDN: d.FQDN, Description: d.Description, Fingerprint: d.Fingerprint}
 	if d.Version != (discovery.Version{}) {
 		f.Version = d.Version.String()
 	}
@@ -37,6 +39,18 @@ func newFound(d discovery.Device) found {
 		f.OSVersion = fmt.Sprintf("%d.%d.%d", d.OS.Major, d.OS.Minor, d.OS.Build)
 	}
 	return f
+}
+
+// label is the name of a device with what else the device says about itself.
+func label(f found) string {
+	name := f.Name
+	if f.FQDN != "" && f.FQDN != f.Name {
+		name += " (" + f.FQDN + ")"
+	}
+	if f.Description != "" {
+		name += ", " + f.Description
+	}
+	return name
 }
 
 func newDiscoverCmd(a *app) *cobra.Command {
@@ -58,13 +72,9 @@ answer.`,
 				if len(broadcasts) > 0 {
 					return errs.New(errs.Usage, "usage", "want an address or --broadcast, not both")
 				}
-				d, err := discovery.Identify(cmd.Context(), args[0], discovery.WithTimeout(a.timeout))
+				d, err := a.identify(cmd.Context(), args[0])
 				if err != nil {
-					e := *errs.Classify(err)
-					if e.Kind == errs.Timeout || e.Kind == errs.Transport {
-						e.Hint = "no answer on UDP: check the address, and a firewall on UDP port 48899"
-					}
-					return &e
+					return err
 				}
 				return a.devices([]discovery.Device{d}, nil)
 			}
@@ -92,6 +102,19 @@ answer.`,
 	return cmd
 }
 
+// identify asks one device who it is.
+func (a *app) identify(ctx context.Context, device string) (discovery.Device, error) {
+	d, err := discovery.Identify(ctx, device, discovery.WithTimeout(a.timeout))
+	if err != nil {
+		e := *errs.Classify(err)
+		if e.Kind == errs.Timeout || e.Kind == errs.Transport {
+			e.Hint = "no answer on UDP: check the address, and a firewall on UDP port 48899"
+		}
+		return d, &e
+	}
+	return d, nil
+}
+
 // devices prints what a search found. A search that failed in part has err.
 func (a *app) devices(devices []discovery.Device, err error) error {
 	slices.SortFunc(devices, func(x, y discovery.Device) int {
@@ -105,7 +128,7 @@ func (a *app) devices(devices []discovery.Device, err error) error {
 	for _, d := range devices {
 		f := newFound(d)
 		result.Devices = append(result.Devices, f)
-		rows = append(rows, []string{f.Address, f.NetID, cmp.Or(f.Version, "-"), cmp.Or(f.OSVersion, "-"), output.Safe(f.Name)})
+		rows = append(rows, []string{f.Address, f.NetID, cmp.Or(f.Version, "-"), cmp.Or(f.OSVersion, "-"), output.Safe(label(f))})
 	}
 	if err != nil {
 		result.Error = errs.Classify(err)
