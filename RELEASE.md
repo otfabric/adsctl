@@ -13,7 +13,7 @@ On go-ads v0.15.0: Secure ADS, which is ADS in TLS with certificates on both sid
 
 ### Added
 
-- **`--tls-cert`, `--tls-key`, `--tls-fingerprint`, `--tls-ca`, `--tls-name`, `--tls-allow-legacy-common-name` and `--tls13-only`** for every command that connects over TCP, with the variables `ADSCTL_TLS_CERT`, `ADSCTL_TLS_KEY`, `ADSCTL_TLS_FINGERPRINT` and `ADSCTL_TLS_CA`. The router is known by its fingerprint or by a CA. Nothing turns the check off, and nothing falls back to ADS without TLS: the other flags without `--tls-cert` are an error.
+- **`--tls-cert`, `--tls-key`, `--tls-fingerprint`, `--tls-ca`, `--tls-name`, `--tls-allow-legacy-common-name` and `--tls13-only`** for every command that connects over TCP, with the variables `ADSCTL_TLS_CERT`, `ADSCTL_TLS_KEY`, `ADSCTL_TLS_FINGERPRINT` and `ADSCTL_TLS_CA`. The router is known by its fingerprint or by a CA. Nothing turns the check off, and nothing falls back to ADS without TLS: the other flags without `--tls-cert`, and flags or variables that are empty, are an error.
 - **`adsctl serve --tls-cert` with `--tls-peer`**: the simulator with Secure ADS. It ties each AMS NetID to a certificate.
 - `info` shows how the connection is protected, as `tls` in JSON. New error codes: `tls_untrusted`, `tls_no_common_version` and `tls_refused`.
 

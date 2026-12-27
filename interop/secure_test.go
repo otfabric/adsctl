@@ -5,6 +5,7 @@
 package interop
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -13,12 +14,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	gonet "net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +116,62 @@ func testSecureClient(t *testing.T, net string) {
 	}
 }
 
+// reply is the document of a reference client.
+type reply struct {
+	Operation string
+	OK        bool
+	Result    struct{ Data string }
+	Error     *struct{ Code, Message string }
+}
+
+// client runs a reference client, and returns its exit code and its document. Without a
+// valid one the client did not run as it should, which says nothing about adsctl.
+func client(t *testing.T, op string, args ...string) (int, reply) {
+	t.Helper()
+	cmd := exec.Command("docker", append([]string{"run", "--rm"}, args...)...)
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err := cmd.Run()
+	if exit := (*exec.ExitError)(nil); err != nil && !errors.As(err, &exit) {
+		t.Fatal(err)
+	}
+	var r reply
+	code := cmd.ProcessState.ExitCode()
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Operation != op || r.OK != (code == 0) || r.OK != (r.Error == nil) {
+		t.Fatalf("no valid answer of the client: exit %d, %v\n%s%s", code, err, &out, &errOut)
+	}
+	return code, r
+}
+
+type event struct{ Event, Remote, Reason string }
+
+// events returns those of adsctl serve about one client.
+func events(t *testing.T, id, address string) (list []event) {
+	t.Helper()
+	for line := range strings.Lines(docker(t, "logs", id)) {
+		var doc struct {
+			Type   string
+			Record event
+		}
+		if err := json.Unmarshal([]byte(line), &doc); err != nil {
+			t.Fatalf("%v: %s", err, line)
+		}
+		if doc.Type == "event" && strings.HasPrefix(doc.Record.Remote, address+":") {
+			list = append(list, doc.Record)
+		}
+	}
+	return list
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); !ok(); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("timeout: ", what)
+		}
+	}
+}
+
 // testSecureServer runs the clients that have Secure ADS against adsctl serve: Beckhoff's
 // .NET router and AdsLib, with a CA and with fingerprints.
 func testSecureServer(t *testing.T, net string) {
@@ -121,12 +180,13 @@ func testSecureServer(t *testing.T, net string) {
 	if err := os.Chmod(filepath.Dir(bin), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []struct{ name, client, trust string }{
-		{"CA", "client", "--tls-ca=/tls/ca.pem"}, {"fingerprint", prints["client"], "--tls-fingerprint=" + prints["server"]},
+	for _, mode := range []struct{ name, client, trust, refusal string }{
+		{"CA", "client", "--tls-ca=/tls/ca.pem", "the certificate does not match the host name"},
+		{"fingerprint", prints["client"], "--tls-fingerprint=" + prints["server"], "the certificate is not trusted: it has the fingerprint " + prints["other"]},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			args := []string{"--network", net, "--ip", subnet + "81", "-v", filepath.Dir(bin) + ":/srv:ro", "-v", dir + ":/tls:ro", "--entrypoint", "/srv/adsctl", "--no-healthcheck", image("adslib"),
-				"serve", "--listen", ":8016", "--address", "192.0.2.10.1.1:851", "--symbol", "Main.x:DINT:rw=7", "--tls-cert", "/tls/server.pem"}
+				"serve", "--format=json", "--listen", ":8016", "--address", "192.0.2.10.1.1:851", "--symbol", "Main.x:DINT:rw=7", "--tls-cert", "/tls/server.pem"}
 			if mode.name == "CA" {
 				args = append(args, mode.trust)
 			}
@@ -136,30 +196,38 @@ func testSecureServer(t *testing.T, net string) {
 				args = append(args, "--route", fmt.Sprintf("%s=%s%d", netID, subnet, 82+i), "--tls-peer", netID+"="+mode.client)
 			}
 			id := container(t, args...)
-			for deadline := time.Now().Add(10 * time.Second); !strings.Contains(docker(t, "logs", id), "listening on"); time.Sleep(50 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatal("adsctl serve does not listen")
-				}
-			}
+			eventually(t, "adsctl serve listens", func() bool { return strings.Contains(docker(t, "logs", id), `"type":"listening"`) })
 			for i, adapter := range clients {
-				run := func(cert, op string, flags ...string) (bool, string) {
-					cmd := exec.Command("docker", append([]string{"run", "--rm", "--network", net, "--ip", fmt.Sprintf("%s%d", subnet, 82+i), "-v", dir + ":/tls:ro", image(adapter), "client", op,
+				address := fmt.Sprintf("%s%d", subnet, 82+i)
+				run := func(cert, op string, flags ...string) (int, reply) {
+					t.Helper()
+					return client(t, op, append([]string{"--network", net, "--ip", address, "-v", dir + ":/tls:ro", image(adapter), "client", op,
 						"--host", subnet + "81", "--target-netid", "192.0.2.10.1.1", "--target-port", "851", "--local-netid", fmt.Sprintf("192.0.2.%d.1.1", 82+i),
 						"--tls-cert", "/tls/" + cert + ".pem", strings.Split(mode.trust, "=")[0], strings.Split(mode.trust, "=")[1]}, flags...)...)
-					out, _ := cmd.Output()
-					var a struct{ OK bool }
-					_ = json.Unmarshal(out, &a)
-					return a.OK, string(out)
 				}
 				data := fmt.Sprintf("%02x020304", i+1)
-				if ok, out := run("client", "write", "--symbol", "Main.x", "--data", data); !ok {
-					t.Errorf("%s writes: %s", adapter, out)
+				if code, r := run("client", "write", "--symbol", "Main.x", "--data", data); code != 0 || !r.OK {
+					t.Errorf("%s writes: exit %d, %+v", adapter, code, r)
 				}
-				if ok, out := run("other", "write", "--symbol", "Main.x", "--data", "ffffffff"); ok {
-					t.Errorf("%s writes with the certificate of another: %s", adapter, out)
+				before := len(events(t, id, address))
+				code, r := run("other", "write", "--symbol", "Main.x", "--data", "ffffffff")
+				// 1, 4 and 5 are an error of ADS, a lost connection and a timeout: the libraries
+				// report a refusal in different ways. Why it was one, the server says.
+				if r.OK || r.Error == nil || !slices.Contains([]int{1, 4, 5}, code) {
+					t.Errorf("%s with the certificate of another: exit %d, %+v", adapter, code, r)
 				}
-				if ok, out := run("client", "read", "--symbol", "Main.x", "--length", "4"); !ok || !strings.Contains(out, data) {
-					t.Errorf("%s reads, want %s: %s", adapter, data, out)
+				refused := false
+				eventually(t, "the server refuses the certificate", func() bool {
+					for _, e := range events(t, id, address)[before:] {
+						if e.Event != "ConnectionRefused" && e.Event != "ConnectionClosed" {
+							t.Fatalf("%s with the certificate of another: %+v", adapter, e)
+						}
+						refused = refused || e.Event == "ConnectionRefused" && strings.Contains(e.Reason, mode.refusal)
+					}
+					return refused
+				})
+				if code, r := run("client", "read", "--symbol", "Main.x", "--length", "4"); code != 0 || !r.OK || r.Result.Data != data {
+					t.Errorf("%s reads, want %s: exit %d, %+v", adapter, data, code, r)
 				}
 			}
 		})

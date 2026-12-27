@@ -52,7 +52,7 @@ With `--tls-cert`, the same commands use ADS in TLS on port 8016. **This is expe
 | `--tls13-only` | off | Refuse TLS 1.2 |
 
 - Say how to know the router: `--tls-fingerprint` or `--tls-ca`, one of them. Nothing turns the check off, and a certificate is never trusted because it is the first. Read the fingerprint on the device itself: `adsctl discover` shows one too, but anybody can answer that.
-- Any of these flags or variables without `--tls-cert` is an error. adsctl never goes back to ADS without TLS.
+- Each of these flags that you give, and each of these variables that is set, asks for TLS. Without `--tls-cert`, or with an empty value, such as a shell variable that is not set in `--tls-cert="$CERT"`, the command ends with exit code 2 and sends nothing. adsctl never goes back to ADS without TLS. To use ADS without it, leave them all out, and `unset` the variables.
 - The router also has to trust the certificate of adsctl, and to have a route for the AMS NetID in `--source`.
 - **A TwinCAT 3.1.4026 router with its default settings refuses the connection**: `tls_no_common_version`. Set it to TLS 1.3 in `StaticRoutes.xml`, as [go-ads](https://github.com/otfabric/go-ads/blob/main/LIMITATIONS.md#secure-ads) shows, and use `--tls13-only`.
 - `adsctl info` shows the version of TLS, and the NetID and the fingerprint of the router.

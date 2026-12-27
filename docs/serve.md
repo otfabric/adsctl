@@ -42,6 +42,7 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5 \
 - `--tls-peer` ties an AMS NetID to a certificate. A client that says it has another NetID gets nothing. It still needs a route, which says from which IP address it may come.
 - The first line has the fingerprint of the certificate of `serve`, for `--tls-fingerprint` of the client.
 - To the clients, the NetID of the router is that of the first device.
+- Each of these flags asks for TLS: with an empty value, or without `--tls-cert`, `serve` does not start.
 - These are flags only: the configuration file has no keys for them, and neither has the environment.
 
 ## Configuration file

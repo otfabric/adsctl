@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/otfabric/go-ads/ams"
 	"github.com/otfabric/go-ads/secure"
@@ -26,16 +27,21 @@ const maxPEM = 1 << 20
 type tlsFlags struct {
 	cert, key, ca  string
 	legacy, only13 bool
+
+	set       *pflag.FlagSet    // which has them
+	variables map[string]string // by the name of the flag
 }
 
 // flags adds them. other is who is at the other end. lookup gives the default from an
 // environment variable, or is nil.
 func (f *tlsFlags) flags(cmd *cobra.Command, other string, lookup func(name, def string) string) {
 	p := cmd.PersistentFlags()
+	f.set, f.variables = p, map[string]string{}
 	file := func(v *string, name, variable, usage string) {
 		def := ""
 		if lookup != nil {
 			def, usage = lookup(variable, ""), usage+" (env "+variable+")"
+			f.variables[name] = variable
 		}
 		p.StringVar(v, name, def, usage)
 	}
@@ -46,13 +52,30 @@ func (f *tlsFlags) flags(cmd *cobra.Command, other string, lookup func(name, def
 	p.BoolVar(&f.only13, "tls13-only", false, "Refuse TLS 1.2")
 }
 
-// needsCert refuses flags that say something about TLS when it is not used: nothing may
-// go out in clear then.
-func (f *tlsFlags) needsCert(others ...bool) error {
-	if f.cert == "" && (f.key != "" || f.ca != "" || f.legacy || f.only13 || slices.Contains(others, true)) {
-		return errs.New(errs.Usage, "usage", "--tls-cert is needed with the other flags and variables for TLS")
+// wanted tells whether to use TLS. Every flag that was given and every variable that is
+// set asks for it, whatever the value: one that is empty, as from a script in which
+// something is missing, is an error and not a reason to go on in clear.
+func (f *tlsFlags) wanted() (bool, error) {
+	var wanted bool
+	var err error
+	f.set.VisitAll(func(p *pflag.Flag) {
+		name, given := "--"+p.Name, p.Changed
+		if variable := f.variables[p.Name]; !given && variable != "" {
+			name = variable
+			_, given = os.LookupEnv(variable)
+		}
+		if !given || !strings.HasPrefix(p.Name, "tls") {
+			return
+		}
+		wanted = true
+		if v := p.Value.String(); err == nil && (v == "" || v == "[]") {
+			err = errs.New(errs.Usage, "usage", "%s is empty: nothing is sent without TLS instead", name)
+		}
+	})
+	if err == nil && wanted && f.cert == "" {
+		err = errs.New(errs.Usage, "usage", "--tls-cert is needed with the other flags and variables for TLS")
 	}
-	return nil
+	return wanted, err
 }
 
 // load reads the files. The pool is nil without --tls-ca.
@@ -112,6 +135,7 @@ func (f *clientTLS) flags(cmd *cobra.Command) {
 		def = strings.Split(v, ",")
 	}
 	p := cmd.PersistentFlags()
+	f.variables["tls-fingerprint"] = "ADSCTL_TLS_FINGERPRINT"
 	p.StringSliceVar(&f.fingerprints, "tls-fingerprint", def, "SHA-256 `fingerprint` of the certificate of the router, instead of --tls-ca; repeatable (env ADSCTL_TLS_FINGERPRINT)")
 	p.StringVar(&f.name, "tls-name", "", "With --tls-ca, the `name` that the certificate of the router has; the one in --host by default")
 	for _, n := range []string{"tls-fingerprint", "tls-name"} {
@@ -119,9 +143,9 @@ func (f *clientTLS) flags(cmd *cobra.Command) {
 	}
 }
 
-// settings returns nil without --tls-cert.
+// settings returns nil when nothing asks for TLS.
 func (f *clientTLS) settings() (*secure.Client, error) {
-	if err := f.needsCert(len(f.fingerprints) > 0, f.name != ""); err != nil || f.cert == "" {
+	if wanted, err := f.wanted(); err != nil || !wanted {
 		return nil, err
 	}
 	if (f.ca == "") == (len(f.fingerprints) == 0) {
@@ -151,13 +175,13 @@ type serverTLS struct {
 
 func (f *serverTLS) flags(cmd *cobra.Command) {
 	f.tlsFlags.flags(cmd, "the clients", nil)
-	cmd.Flags().StringArrayVar(&f.peers, "tls-peer", nil, "Certificate of a client, `netid=fingerprint`, or netid=name with --tls-ca; repeatable")
+	cmd.PersistentFlags().StringArrayVar(&f.peers, "tls-peer", nil, "Certificate of a client, `netid=fingerprint`, or netid=name with --tls-ca; repeatable")
 	_ = cmd.RegisterFlagCompletionFunc("tls-peer", cobra.NoFileCompletions)
 }
 
-// settings returns nil without --tls-cert.
+// settings returns nil when nothing asks for TLS.
 func (f *serverTLS) settings(id ams.NetID) (*secure.Server, error) {
-	if err := f.needsCert(len(f.peers) > 0); err != nil || f.cert == "" {
+	if wanted, err := f.wanted(); err != nil || !wanted {
 		return nil, err
 	}
 	if len(f.peers) == 0 {

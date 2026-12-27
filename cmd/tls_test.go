@@ -10,10 +10,12 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -237,5 +239,85 @@ func TestSecureServe(t *testing.T) {
 		if _, out, stderr := runFor(t, 300*time.Millisecond, append(args, c.args...)...); !strings.Contains(out+stderr, c.want) {
 			t.Errorf("%v: %s%s, want %s", c.args, out, stderr, c.want)
 		}
+	}
+}
+
+// Whoever says anything about TLS wants it. A value that is empty, as from a variable of
+// a script that is not set, or that turns something off, must not lead to ADS in clear.
+func TestIncompleteTLSIsNoPlaintext(t *testing.T) {
+	own := newIdentity(t, nil, nil)
+	address, end := serve(t, "--insecure-allow-any-client", "--symbol", "Main.x:INT:rw=5")
+	conn := []string{"-H", address, "-t", "127.0.0.1.1.1"}
+	type attempt struct {
+		env  map[string]string
+		args []string
+	}
+	incomplete := []attempt{
+		{nil, []string{"--tls-cert="}},
+		{nil, []string{"--tls-cert", ""}},
+		{nil, []string{"--tls-cert=", "--tls-ca="}},
+		{nil, []string{"--tls-key="}},
+		{nil, []string{"--tls-ca="}},
+		{nil, []string{"--tls-allow-legacy-common-name=false"}},
+		{nil, []string{"--tls13-only=false"}},
+		{nil, []string{"--tls-cert", own.both, "--tls-ca="}},
+		{nil, []string{"--tls-cert", own.both, "--tls-key="}},
+	}
+	of := func(env map[string]string, args ...string) attempt { return attempt{env, args} }
+	client := append(slices.Clone(incomplete),
+		of(nil, "--tls-fingerprint="), of(nil, "--tls-name="),
+		of(nil, "--tls-cert", own.both, "--tls-fingerprint="),
+		of(nil, "--tls-cert", own.both, "--tls-ca", own.cert, "--tls-name="),
+		of(nil, "--tls-cert", own.both, "--tls-ca", own.cert, "--tls-fingerprint="),
+		of(map[string]string{"ADSCTL_TLS_CERT": ""}), of(map[string]string{"ADSCTL_TLS_KEY": ""}),
+		of(map[string]string{"ADSCTL_TLS_CA": ""}), of(map[string]string{"ADSCTL_TLS_FINGERPRINT": ""}),
+		of(map[string]string{"ADSCTL_TLS_CERT": "", "ADSCTL_TLS_FINGERPRINT": own.print}),
+		of(map[string]string{"ADSCTL_TLS_CERT": own.both, "ADSCTL_TLS_FINGERPRINT": ""}),
+		of(map[string]string{"ADSCTL_TLS_CERT": own.both, "ADSCTL_TLS_FINGERPRINT": own.print}, "--tls-cert="),
+	)
+	for _, c := range client {
+		t.Run(fmt.Sprint(c.env, c.args), func(t *testing.T) {
+			for name, v := range c.env {
+				t.Setenv(name, v)
+			}
+			for _, command := range [][]string{ // the flags are those of the command, or of the one above
+				{"write", "Main.x", "9", "--yes"}, {"sum", "write", "Main.x=9", "--yes"}, {"file", "delete", "a", "--yes"}, {"route", "remove", "a", "--yes"}, {"control", "stop", "--yes"},
+			} {
+				code, out, stderr := run(t, slices.Concat(command, conn, c.args)...)
+				if code != 2 || !strings.Contains(stderr, "outcome: not_sent") || !strings.Contains(strings.ToUpper(stderr), "TLS") {
+					t.Errorf("%v: exit %d, %s%s", command, code, out, stderr)
+				}
+			}
+			for _, command := range [][]string{{"state"}, {"system", "state"}, {"file", "list", "a"}, {"watch", "Main.x", "--count", "1", "--reconnect"}} {
+				if code, out, stderr := run(t, slices.Concat(command, conn, c.args)...); code != 2 {
+					t.Errorf("%v: exit %d, %s%s", command, code, out, stderr)
+				}
+			}
+		})
+	}
+	peer := "192.0.2.30.1.1=" + own.print
+	for _, c := range append(slices.Clone(incomplete), of(nil, "--tls-peer="), of(nil, "--tls-cert", own.both, "--tls-ca=", "--tls-peer", peer), of(nil, "--tls-cert=", "--tls-peer", peer)) {
+		code, out, stderr := runFor(t, 5*time.Second, append([]string{"serve", "--listen", "127.0.0.1:0", "--insecure-allow-any-client"}, c.args...)...)
+		if code != 2 || strings.Contains(out, "listening") {
+			t.Errorf("serve %v: exit %d, %s%s", c.args, code, out, stderr)
+		}
+	}
+	// Without a word about TLS it is ADS as before, and it finds what was there.
+	if code, out, stderr := run(t, append([]string{"read", "Main.x"}, conn...)...); code != 0 || !strings.Contains(out, "Main.x = 5") {
+		t.Errorf("exit %d, %s%s", code, out, stderr)
+	}
+	if out := end(); strings.Count(out, `"ConnectionAccepted"`) != 1 {
+		t.Errorf("connections in clear: %s", out)
+	}
+}
+
+// A flag counts more than its variable, also than an empty one.
+func TestTLSFlagBeforeVariable(t *testing.T) {
+	ours, theirs := newIdentity(t, nil, nil), newIdentity(t, nil, nil)
+	address, _ := serve(t, "--route", secureClient+"=127.0.0.1", "--tls-cert", theirs.both, "--tls-peer", secureClient+"="+ours.print)
+	t.Setenv("ADSCTL_TLS_CERT", "")
+	t.Setenv("ADSCTL_TLS_FINGERPRINT", "")
+	if code, out, stderr := run(t, "state", "-H", address, "-t", "127.0.0.1.1.1", "--source", secureClient, "--tls-cert", ours.both, "--tls-fingerprint", theirs.print); code != 0 {
+		t.Errorf("exit %d, %s%s", code, out, stderr)
 	}
 }
