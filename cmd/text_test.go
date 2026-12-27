@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,8 +108,13 @@ func TestTextWithoutAnAnswer(t *testing.T) {
 		{"older device", swap(adscodec.GroupUploadInfo2, r702), []textCase{{0, `"é"`, read}, {0, `"é"`, write}, {0, "Name", []string{"info"}}}},
 		{"no access", swap(adscodec.GroupUploadInfo2, r704), []textCase{{0, "0xe9", read}, {8, "outcome: not_sent", write}}},
 		{"another error", swap(adscodec.GroupUploadInfo2, r711), []textCase{
-			{0, "warning: text that is not ASCII is shown as bytes", read},
+			{6, "0x711", read}, {6, "0x711", []string{"sum", "read", "Main.text"}}, {6, "0x711", []string{"watch", "Main.text", "--count", "1"}},
+			{6, "0x711", []string{"read", "-g", "0x4020", "-o", at, "--type", "STRING(9)"}},
+			// The device accepted these, whatever it says afterwards.
+			{0, "wrote Main.text = 0xe9", []string{"write", "Main.text", "e9000000000000000000", "--hex", "--yes"}},
+			{0, ": accepted", []string{"sum", "write", "Main.text=e9000000000000000000", "--hex", "--yes"}},
 			{6, "how the device stores a STRING", write}, {6, "outcome: not_sent", place}, {6, "outcome: not_sent", places}}},
+		{"silence", drop(adscodec.GroupUploadInfo2), []textCase{{5, "how the device stores a STRING", append(read, "--timeout", "300ms")}}},
 		{"malformed", swap(adscodec.GroupUploadInfo2, noVersion), []textCase{{0, "0xe9", read}, {6, "invalid_answer", append(write, "--format", "json")}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -179,5 +185,52 @@ func TestWatchStateEnds(t *testing.T) {
 	check(t, address, []textCase{{4, "Run", []string{"state", "--watch"}}})
 	if got := (stateRecord{"now", newState(adscodec.DeviceState{ADS: adscodec.StateRun}), 2}).line(); got != "now Run (device state 0) [2 lost]" {
 		t.Error(got)
+	}
+}
+
+// Only a value whose bytes depend on the setting of the project needs it.
+func TestTextThatDoesNotDependOnTheProgram(t *testing.T) {
+	s, address := refusing(t)
+	at := addText(t, s, address)
+	if err := errors.Join(
+		s.AddTypes(
+			adscodec.DataType{Name: "W", DataType: 65, Size: 30, Members: []adscodec.DataType{
+				{Name: "wide", Type: "WSTRING(9)", DataType: 31, Size: 20}, {Name: "text", Type: "STRING(9)", DataType: 30, Size: 10, Offset: 20}}},
+			adscodec.DataType{Name: "E", Type: "INT", DataType: 2, Size: 2, Enum: []adscodec.EnumValue{{Name: "Größe", Value: int64(5)}}}),
+		s.AddSymbol(server.Symbol{Name: "Main.w", Type: "W", Writable: true}),
+		s.AddSymbol(server.Symbol{Name: "Main.e", Type: "E", Writable: true}),
+		s.AddSymbol(server.Symbol{Name: "Main.wide", Type: "WSTRING(9)", Writable: true}),
+		s.HandleRead(busyGroup, func(context.Context, server.Request) ([]byte, error) { return nil, adscodec.CodeBusy })); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []textCase{
+		{0, `Main.wide = "é"`, []string{"write", "Main.wide", "é", "--yes"}},
+		{0, `Main.wide = "é"`, []string{"sum", "write", "Main.wide=é", "--yes"}},
+		{0, `Main.wide = "é"`, []string{"read", "Main.wide"}},
+		{0, `"wide": "é"`, []string{"write", "Main.w", `{"wide": "\u00e9", "text": "a"}`, "--yes"}},
+		{0, "Main.e = Größe", []string{"write", "Main.e", "Größe", "--yes"}},
+		{0, `= "é"`, []string{"write", "é", "-g", "0x4020", "-o", at, "--type", "WSTRING(4)", "--yes"}},
+		{0, `= "é"`, []string{"sum", "write", "0x4020:" + at + ":WSTRING(4)=é", "--yes"}},
+		// These do.
+		{6, "outcome: not_sent", []string{"write", "Main.w", `{"wide": "a", "text": "é"}`, "--yes"}},
+		{6, "outcome: not_sent", []string{"write", "Main.text", "é", "--yes"}},
+	} {
+		// The size of the type table comes from the same place: that answer is let through.
+		structured := c.args[1] == "Main.w" || c.args[1] == "Main.e"
+		var asked atomic.Bool
+		tap := newTap(t, address, func(b []byte) []byte {
+			if structured {
+				structured = !bytes.Contains(b, le(adscodec.GroupTypeUpload))
+				return b
+			}
+			if bytes.Contains(b, le(adscodec.GroupUploadInfo2)) {
+				asked.Store(true)
+			}
+			return swap(adscodec.GroupUploadInfo2, busyGroup)(b)
+		})
+		check(t, tap.address, []textCase{c})
+		if asked.Load() != (c.code != 0) {
+			t.Errorf("%v: asked for the encoding: %v", c.args, asked.Load())
+		}
 	}
 }

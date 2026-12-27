@@ -19,7 +19,7 @@ On go-ads v0.17.1. Search by pattern, parts of arrays, changes of the state, and
 
 ### Fixed
 
-- **Text of a PLC project with the setting for UTF-8 strings.** adsctl took such a `STRING` for Latin-1 unless its declaration had the attribute `TcEncoding`, so what is not ASCII came out wrong, and was written wrong. It now asks the device, only when text is not ASCII. When the device refuses to tell, such text is shown as bytes and not written.
+- **Text of a PLC project with the setting for UTF-8 strings.** adsctl took such a `STRING` for Latin-1 unless its declaration had the attribute `TcEncoding`, so what is not ASCII came out wrong, and was written wrong. It now asks the device, and only when a value depends on the answer: a `WSTRING` or the name of an enumeration does not. When the device refuses to tell, such text is shown as bytes and not written. When it answers that the PLC program changed, or no longer answers, `read`, `sum read` and `watch` end with that error and print no value. A write that the device accepted stays accepted.
 
 ---
 

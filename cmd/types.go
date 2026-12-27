@@ -135,7 +135,7 @@ func (t *typeTable) loadToWrite(ctx context.Context, typ string) error {
 
 // symbolText is [symbolText] with the encoding of the program.
 func (t *typeTable) symbolText(ctx context.Context, s adscodec.Symbol, text string) (v any, b []byte, err error) {
-	types, err := t.toWrite(ctx, text)
+	types, err := t.toWrite(ctx, func(types *adscodec.Types) error { _, _, err := symbolText(types, s, text); return err })
 	if err != nil {
 		return nil, nil, err
 	}
@@ -202,9 +202,30 @@ func (t *typeTable) openOnce(ctx context.Context, name string) (*client.Handle, 
 	return h, s, nil
 }
 
-// value returns what to print for a symbol.
-func (t *typeTable) value(ctx context.Context, s adscodec.Symbol, b []byte) value {
-	v := newValue(t.toShow(ctx, s, b), s, b)
+// value returns what to print for a symbol. An error says that nobody knows what the
+// bytes mean.
+func (t *typeTable) value(ctx context.Context, s adscodec.Symbol, b []byte) (value, error) {
+	types, err := t.toShow(ctx, s, b)
+	if err != nil {
+		return value{}, fmt.Errorf("symbol %q: %w", s.Name, err)
+	}
+	return t.shown(types, s, b), nil
+}
+
+// written returns what to print for bytes that the device was sent. It has no error: the
+// outcome of the write is known, and nothing after it may hide that.
+func (t *typeTable) written(ctx context.Context, s adscodec.Symbol, b []byte) value {
+	types, err := t.toShow(ctx, s, b)
+	if err != nil {
+		t.noText(err)
+		t.text = isUnknown
+		types = t.text.with(t.codec)
+	}
+	return t.shown(types, s, b)
+}
+
+func (t *typeTable) shown(types *adscodec.Types, s adscodec.Symbol, b []byte) value {
+	v := newValue(types, s, b)
 	if v.tooLong && !t.tooLong[s.Name] {
 		if t.tooLong == nil {
 			t.tooLong = map[string]bool{}

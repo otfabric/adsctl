@@ -456,10 +456,13 @@ func (a *app) readLocation(cmd *cobra.Command, t *target, l *location, length st
 		if l.typ != "" && len(b) != n {
 			return errs.New(errs.Protocol, "invalid_answer", "%s has %d bytes, the device sent %d", l.typ, n, len(b))
 		}
-		v := (&typeTable{a: a, d: d}).place(ctx, group, offset, l.typ, b)
+		v, err := (&typeTable{a: a, d: d}).value(ctx, atPlace(group, offset, l.typ), b)
+		if err != nil {
+			return err
+		}
 		return a.result("read", v.line(), struct {
 			Symbols []located `json:"symbols"`
-		}{[]located{v}})
+		}{[]located{{group, offset, v}}})
 	})
 }
 
@@ -554,7 +557,7 @@ func (a *app) read(ctx context.Context, table *typeTable, name string) (value, e
 	if err != nil {
 		return value{}, fmt.Errorf("symbol %q: %w", name, err)
 	}
-	return table.value(ctx, s, b), nil
+	return table.value(ctx, s, b)
 }
 
 // release closes a handle. ctx must not have ended. It returns an error only
@@ -649,7 +652,7 @@ read, it writes nothing either way.`,
 						if err := d.Write(ctx, group, offset, data); err != nil {
 							return errs.Changed(err)
 						}
-						v := table.place(ctx, group, offset, l.typ, data)
+						v := located{group, offset, table.written(ctx, atPlace(group, offset, l.typ), data)}
 						return a.accepted("write", "wrote "+v.line(), struct {
 							located
 							Outcome string `json:"outcome"`
@@ -724,7 +727,7 @@ read, it writes nothing either way.`,
 					if err != nil {
 						return errs.Changed(fmt.Errorf("symbol %q: %w", s.Name, err))
 					}
-					v := table.value(ctx, s, data)
+					v := table.written(ctx, s, data)
 					return a.accepted("write", "wrote "+v.line(), struct {
 						value
 						Outcome   string `json:"outcome"`

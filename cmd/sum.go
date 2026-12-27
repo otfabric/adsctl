@@ -253,7 +253,10 @@ not stop the others: every item is printed, and the exit code is 7 when any fail
 						r.Error = errs.Classify(i.err)
 						lines = append(lines, output.Safe(r.Name)+": "+output.Safe(r.Error.Message))
 					} else {
-						v := table.value(ctx, i.symbol, i.data)
+						v, err := table.value(ctx, i.symbol, i.data)
+						if err != nil {
+							return err
+						}
 						r.value = &v
 						lines = append(lines, v.line())
 					}
@@ -529,7 +532,7 @@ func (w *sumWriter) sumWritten(ctx context.Context, results []adscodec.SumResult
 	var lines []string
 	for n, i := range items {
 		s := i.symbol
-		w := sumWrite{located: located{s.Group, s.Offset, table.value(ctx, s, i.data)}, Outcome: errs.Accepted}
+		w := sumWrite{located: located{s.Group, s.Offset, table.written(ctx, s, i.data)}, Outcome: errs.Accepted}
 		line := w.line() + ": "
 		if err := results[n].Err(); err != nil {
 			w.Error = errs.Classify(err)

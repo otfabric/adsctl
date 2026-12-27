@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/otfabric/go-ads/adscodec"
@@ -86,13 +85,19 @@ func (p textStorage) with(types *adscodec.Types) *adscodec.Types {
 	return types
 }
 
-// toWrite returns the table to convert text for a value with. It asks the device only when
-// the text is not ASCII, or can have such a character as an escape in JSON.
-func (t *typeTable) toWrite(ctx context.Context, text string) (*adscodec.Types, error) {
-	if ascii(text) && !strings.Contains(text, `\u`) {
-		return t.codec, nil
-	}
+// needsText tells whether the bytes of a value depend on how the program stores a STRING.
+// go-ads decides it: convert fails with a table that does not know that, and only then.
+func needsText(types *adscodec.Types, convert func(*adscodec.Types) error) bool {
+	return errors.Is(convert(types.WithUnknownStrings()), adscodec.ErrUnsupportedType) && !errors.Is(convert(types), adscodec.ErrUnsupportedType)
+}
+
+// toWrite returns the table to convert a value with. It asks the device only when the
+// bytes depend on the answer.
+func (t *typeTable) toWrite(ctx context.Context, convert func(*adscodec.Types) error) (*adscodec.Types, error) {
 	if t.text == notAsked {
+		if !needsText(t.codec, convert) {
+			return t.codec, nil
+		}
 		var err error
 		if t.text, err = t.ask(ctx); err != nil {
 			return nil, err
@@ -102,33 +107,39 @@ func (t *typeTable) toWrite(ctx context.Context, text string) (*adscodec.Types, 
 }
 
 // toShow returns the table to decode the bytes of a symbol with. It asks the device only
-// when a text in them can depend on the answer. Without an answer, text that is not ASCII
-// is shown as bytes.
-func (t *typeTable) toShow(ctx context.Context, s adscodec.Symbol, b []byte) *adscodec.Types {
-	if !slices.ContainsFunc(b, func(c byte) bool { return c >= utf8.RuneSelf }) || elementary(s.Type) && !isString(s.Type) {
-		return t.codec
-	}
+// when a text in them depends on the answer. A device that cannot tell is no error: such
+// text is shown as bytes then. An answer that the program changed is one, as is a
+// connection that no longer works: nobody knows then what the bytes mean.
+func (t *typeTable) toShow(ctx context.Context, s adscodec.Symbol, b []byte) (*adscodec.Types, error) {
 	if t.text == notAsked {
-		var err error
-		if t.text, err = t.ask(ctx); err != nil {
-			t.a.warn("text that is not ASCII is shown as bytes: %s", output.Safe(errs.Classify(err).Message))
-			t.text = isUnknown
+		high := slices.ContainsFunc(b, func(c byte) bool { return c >= utf8.RuneSelf })
+		if !high || !needsText(t.codec, func(types *adscodec.Types) error { _, err := types.DecodeSymbol(s, b); return err }) {
+			return t.codec, nil
 		}
+		text, err := t.ask(ctx)
+		if err != nil {
+			switch errs.Classify(err).Kind {
+			case errs.Transport, errs.Timeout, errs.Interrupted:
+				return nil, err
+			}
+			if programChanged(err) {
+				return nil, err
+			}
+			t.noText(err)
+			text = isUnknown
+		}
+		t.text = text
 	}
-	return t.text.with(t.codec)
+	return t.text.with(t.codec), nil
 }
 
-// isString tells whether typ is a STRING, and not a WSTRING.
-func isString(typ string) bool {
-	return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(typ)), "STRING")
+func (t *typeTable) noText(err error) {
+	t.a.warn("text that is not ASCII is shown as bytes: %s", output.Safe(errs.Classify(err).Message))
 }
 
 // encodePlace converts the text of a value for a place, which has only a type.
 func (t *typeTable) encodePlace(ctx context.Context, typ, text string) ([]byte, error) {
-	if !isString(typ) {
-		return encodeText(nil, typ, text)
-	}
-	types, err := t.toWrite(ctx, text)
+	types, err := t.toWrite(ctx, func(types *adscodec.Types) error { _, err := encodeText(types, typ, text); return err })
 	if err != nil {
 		return nil, err
 	}
@@ -138,19 +149,14 @@ func (t *typeTable) encodePlace(ctx context.Context, typ, text string) ([]byte, 
 // checkPlace finds a mistake in the text of a value before there is a connection. How
 // a text that is not ASCII is stored, only the device tells.
 func checkPlace(typ, text string) error {
-	if isString(typ) && elementary(typ) && !ascii(text) {
+	if needsText(nil, func(types *adscodec.Types) error { _, err := encodeText(types, typ, text); return err }) {
 		return nil
 	}
 	_, err := encodeText(nil, typ, text)
 	return err
 }
 
-// place returns the value at an index group and offset.
-func (t *typeTable) place(ctx context.Context, group, offset uint32, typ string, b []byte) located {
-	s := adscodec.Symbol{Name: fmt.Sprintf("%#x:%#x", group, offset), Type: typ}
-	var types *adscodec.Types
-	if isString(typ) {
-		types = t.toShow(ctx, s, b)
-	}
-	return located{group, offset, newValue(types, s, b)}
+// atPlace is the symbol for an index group and offset.
+func atPlace(group, offset uint32, typ string) adscodec.Symbol {
+	return adscodec.Symbol{Name: fmt.Sprintf("%#x:%#x", group, offset), Group: group, Offset: offset, Type: typ}
 }
