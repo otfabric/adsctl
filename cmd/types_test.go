@@ -167,7 +167,7 @@ func TestStaleTypes(t *testing.T) {
 		if err := table.check(ctx, time.Hour); err != nil {
 			t.Error("checked a moment ago:", err)
 		}
-		if e := errs.Changed(d.WriteTyped(ctx, table.types, "Main.state", "Idle")); e.Outcome != errs.NotSent || e.Code != "stale_types" || e.ExitCode() != errs.ExitProtocol || e.Hint == "" {
+		if e := errs.Changed(client.Write[any](ctx, table.types, "Main.state", "Idle")); e.Outcome != errs.NotSent || e.Code != "stale_types" || e.ExitCode() != errs.ExitProtocol || e.Hint == "" {
 			t.Errorf("write: %+v", e)
 		}
 		return table.check(ctx, 0)

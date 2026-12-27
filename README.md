@@ -14,8 +14,11 @@ export ADSCTL_HOST=192.0.2.10 ADSCTL_TARGET=192.0.2.10.1.1:851
 adsctl discover                                # the devices in this network
 adsctl info                                    # name, version and state
 adsctl symbols motor                           # the symbols with "motor" in their name
+adsctl symbols 'Main.*.speed'                  # by a pattern, members and elements too
 adsctl read Main.counter Main.speed            # values, by name
+adsctl read 'Main.list[1..4]'                  # a part of an array
 adsctl read Main.motor                         # a structure, as {"on": true, "speed": 21.5, "state": "Running"}
+adsctl state --watch                           # each change between Run, Stop and Config
 adsctl watch Main.counter                      # a line for every change
 adsctl watch Main.counter --reconnect          # also after a lost connection, with each gap
 adsctl write Main.setpoint 21.5 --yes          # change a variable
@@ -73,9 +76,9 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | Command | What it does | Changes the device? |
 |---|---|:-:|
 | `adsctl info` | Name, version and state of a device, and how it is reached | no |
-| `adsctl state` | ADS state of a device | no |
+| `adsctl state` | ADS state of a device, and each change of it with `--watch` | no |
 | `adsctl control run\|stop\|reset\|config\|reconfig` | Asks the device to change its state | **yes** |
-| `adsctl symbols [text]` | Lists the symbols with type, size, address and flags | no |
+| `adsctl symbols [text or pattern]` | Lists the symbols with type, size, address and flags; with a pattern also members and elements | no |
 | `adsctl read [name...]` | Reads symbols by name, also structures, arrays and enumerations, or a value by index group and offset | no, but [vendor-specific index groups can have side effects](docs/commands.md#read) |
 | `adsctl write [name] value` | Writes a typed value, a structure or an array as JSON, or bytes, by name or by index group and offset | **yes** |
 | `adsctl watch name...` | Prints values as they change, counts lost samples, and goes on after a lost connection with `--reconnect` | no |

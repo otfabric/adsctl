@@ -139,6 +139,10 @@ the first gap instead.`,
 			if failOnOverflow {
 				r.Overflow = client.FailOnOverflow
 			}
+			args, err := expand(args)
+			if err != nil {
+				return err
+			}
 			a.stream = true
 			if again.on || again.failOnGap {
 				return a.connectAgain(cmd.Context(), &t, again.wait, func(ctx context.Context, s *session) error {

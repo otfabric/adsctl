@@ -34,6 +34,7 @@ All except `discover`, `route add-with-password`, `serve`, `version` and `comple
 | `-t`, `--target` | `ADSCTL_TARGET` | AMS address of the device, `NetID[:port]`, port 851 when it has none. The `route`, `file` and `system` commands always use port 10000, the system service |
 | `--source` | `ADSCTL_SOURCE`, else the local IPv4 address with `.1.1` | AMS address of adsctl, port 33000 when it has none. Needed on an IPv6 connection |
 | `--compat` | none | `dotnet-notification-length`: accept the notifications of the .NET server of Beckhoff, whose length field is 4 too small. Only `watch` needs it |
+| `--utf8-strings` | off | Take every `STRING` for UTF-8. For a PLC project with that setting on a device that does not say so: `adsctl info` shows what it says |
 
 Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `010` is ten.
 
@@ -60,11 +61,29 @@ With `--tls-cert`, the same commands use ADS in TLS on port 8016. **This is expe
 
 ## info
 
-`adsctl info` reads the name, version and state of the device. It also shows how the device is reached: the router, the AMS address adsctl uses for itself (the one the device needs a route to), and how long the state request took.
+`adsctl info` reads the name, version and state of the device. It also shows how the device is reached: the router, the AMS address adsctl uses for itself (the one the device needs a route to), and how long the state request took. When the device tells, also how the PLC program stores a `STRING`, Latin-1 or UTF-8, and the code page of names.
 
 ## state
 
 `adsctl state` reads the ADS state, such as `Run`, `Stop` or `Config`, and the device state, a number whose meaning the device defines.
+
+With `--watch` it prints the state of now and then each other one, with the time of the device:
+
+```text
+2026-12-27T13:10:41.1Z Run (device state 0)
+2026-12-27T13:12:03.4Z Stop (device state 0)
+```
+
+| Flag | Meaning |
+|---|---|
+| `--watch` | Print each change of the state, until Ctrl-C |
+| `--count` | End after this many states |
+| `--duration` | End after this time |
+
+- The device looks every 100 ms: a state that ends sooner can be missed.
+- Beckhoff documents this for a PLC. The system service, a router and an EtherCAT master refuse it or send nothing.
+- A lost connection ends the command with exit code 4, when the network says so. A device that only goes silent looks the same as one whose state does not change.
+- With `--count`, ending before that many states is an error: 5 after `--duration`, 130 after Ctrl-C.
 
 ## control
 
@@ -74,17 +93,28 @@ With `--tls-cert`, the same commands use ADS in TLS on port 8016. **This is expe
 
 ## symbols
 
-`adsctl symbols [text]` lists name, type, size, index group, index offset, flags (`read-only`, `persistent`) and comment. A device need not flag everything that it refuses to write. With a text, only the symbols that have it in their name; upper and lower case are the same.
+`adsctl symbols [text or pattern]` lists name, type, size, index group, index offset, flags (`read-only`, `persistent`) and comment. A device need not flag everything that it refuses to write. With a text, only the symbols that have it in their name; upper and lower case are the same.
+
+With `*` or `?`, it is a pattern for the whole name, and finds members of structures and elements of arrays too. Quote it, so that the shell leaves it alone:
+
+| Pattern | Finds |
+|---|---|
+| `'Main.*.speed'` | The member `speed` of every structure in `Main` |
+| `'Main.motor?'` | `Main.motor1`, and not `Main.motor12` |
+| `'Main.list[*]'` | The elements of an array. They come only with brackets in the pattern |
+| `'Main.**'` | Everything below `Main`, at any depth |
+
+`*` is any text and `?` one character, both without a dot; `**` is any number of names. For a pattern adsctl reads the type table of the device, and without one the command fails.
 
 ## read
 
 `adsctl read name...` reads symbols by name. `adsctl read --group 0x4020 --offset 0 --type INT` reads a value by its address.
 
-- Elementary types (`BOOL`, the integers, `REAL`, `LREAL`), `STRING` and `WSTRING` are decoded. A `STRING` is Latin-1, or UTF-8 when its declaration has the attribute `TcEncoding` with that value. When the device does not say clearly which, text that is not ASCII is shown as bytes in hex. A string is shown in quotes, with control characters escaped.
+- Elementary types (`BOOL`, the integers, `REAL`, `LREAL`), `STRING` and `WSTRING` are decoded. A `STRING` is UTF-8 when its declaration has the attribute `TcEncoding` with that value, or when the PLC project has that setting and the device says so; otherwise it is Latin-1. For text that is not ASCII adsctl asks the device once. When the device does not say clearly which, text that is not ASCII is shown as bytes in hex. A string is shown in quotes, with control characters escaped.
 - A structure or an array is printed as JSON on one line, with its members in the order of the device: `{"on": true, "speed": 21.5, "state": "Running"}`. You can change that text and give it to [`write`](#write).
 - A date or a time is printed as the literal of a PLC program: `T#1h30m`, `TOD#15:36:55`, `D#2026-12-31`, `DT#2026-12-31-15:36:55`, and the same with `LTIME#`, `LTOD#`, `LDATE#` and `LDT#`. ADS sends no time zone: it is what the clock of the device shows. What does not fit is printed as the number the device keeps, such as a `DATE` that is not at midnight ([LIMITATIONS.md](../LIMITATIONS.md)).
 - An enumeration is printed as the name of its value, or as the number when it has no name. An alias or a subrange is printed as what it stands for, and a pointer as its address.
-- A part has a name of its own: `Main.motor.speed`, `Main.list[3]`.
+- A part has a name of its own: `Main.motor.speed`, `Main.list[3]`. `'Main.list[1..4]'` stands for four elements, here and in `sum read` and `watch`: at most 1000, and with one dimension only.
 - Of a type that the device does not describe you get the bytes in hex.
 - TwinCAT 2.11 calls an `INT` `INT16` in its symbol table. adsctl takes it for `INT` and shows that name, when the type table of the device has no type `INT16`: a program can have one of its own. Without a usable table you get the bytes, and `write` and `sum write` write nothing. `symbols` shows the name that the device gives.
 - A value that takes more than 16 MiB as JSON is shown as bytes in hex, with a warning. That takes long member names in a large array.
@@ -109,7 +139,7 @@ A read by index group and offset is not always without effect: a device can defi
 | `BOOL` | `true`, `1`, `on`, `false`, `0`, `off` |
 | Integers | Decimal or `0x`; it has to fit the type |
 | `REAL`, `LREAL` | Decimal, such as `21.5` or `1e-3`. `REAL` takes the nearest value it has |
-| `STRING(n)` | The text itself, at most n bytes: Latin-1 (ISO 8859-1), which has no euro sign, or UTF-8 when the declaration has the attribute `TcEncoding` with that value. Text that is not ASCII is refused when the device does not say clearly which |
+| `STRING(n)` | The text itself, at most n bytes: Latin-1 (ISO 8859-1), which has no euro sign, or UTF-8, as [`read`](#read) takes it. Text that is not ASCII is refused when the device does not say clearly which |
 | `TIME`, `LTIME` | `T#1h30m` or `1h30m`: whole numbers of `d`, `h`, `m`, `s`, `ms`, and for `LTIME` `us` and `ns`, in this order. Only the first can be more than fits in the unit above it: `90m`, not `1h90m` |
 | `TOD`, `LTOD` | `TOD#15:36:55.5` or `15:36:55.5`; without the prefix also `15:36` |
 | `DATE`, `LDATE` | `D#2026-12-31` or `2026-12-31` |
@@ -585,6 +615,22 @@ The first sample is usually the current value, the second the change:
 
 ```sh
 adsctl watch Main.done --count 2 --duration 10m
+```
+
+### Find members by a pattern and read them
+
+```sh
+adsctl symbols 'Main.*.speed'
+adsctl symbols 'Main.*.speed' --format json | jq -r '.result.symbols[].name' | xargs adsctl sum read
+adsctl read 'Main.list[1..4]'
+```
+
+A sum command takes at most 500 items.
+
+### Write down each stop of the PLC
+
+```sh
+adsctl state --watch --format json | jq -r 'select(.type == "state") | .record | [.time, .adsStateName] | @csv' >> states.csv
 ```
 
 ### Read a symbol by its address

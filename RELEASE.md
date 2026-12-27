@@ -2,6 +2,27 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.13.0
+
+**Date:** 2026-12-27
+**Previous release:** v0.12.0
+
+On go-ads v0.17.1. Search by pattern, parts of arrays, changes of the state, and the right text for PLC projects with UTF-8 strings. Commands, exit codes and JSON keys stay as they are, and there are new ones. Tested against simulators and the reference implementations of ads-interop, and with no TwinCAT device.
+
+### Added
+
+- **`adsctl symbols 'Main.*.speed'`**: a pattern with `*`, `?` and `**` finds members of structures and elements of arrays too.
+- **`'Main.list[1..4]'`** for a part of an array, in `read`, `sum read` and `watch`.
+- **`adsctl state --watch`** prints each change of the ADS state, with `--count` and `--duration`.
+- `info` shows how the PLC program stores a `STRING` and the code page of names, as `stringEncoding` and `codePage` in JSON, when the device tells.
+- `--utf8-strings` takes every `STRING` for UTF-8, for a device that does not say so.
+
+### Fixed
+
+- **Text of a PLC project with the setting for UTF-8 strings.** adsctl took such a `STRING` for Latin-1 unless its declaration had the attribute `TcEncoding`, so what is not ASCII came out wrong, and was written wrong. It now asks the device, only when text is not ASCII. When the device refuses to tell, such text is shown as bytes and not written.
+
+---
+
 ## v0.12.0
 
 **Date:** 2026-12-27

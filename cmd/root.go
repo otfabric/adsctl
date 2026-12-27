@@ -41,6 +41,7 @@ type app struct {
 	stream      bool // the output is a stream of records
 	logger      *slog.Logger
 	timeout     time.Duration
+	utf8        bool // every STRING of the device is UTF-8
 }
 
 func env(name, def string) string {
