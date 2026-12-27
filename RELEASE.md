@@ -7,7 +7,7 @@ Each release gets a section here before it is made: a heading with the version, 
 **Date:** 2026-12-27
 **Previous release:** v0.14.0
 
-On go-ads v0.19.0. Addresses such as `%MW10`, some members of a structure, `VARIANT`, unions, and devices without sum commands. Commands, exit codes and JSON keys stay as they are, and there are new ones; two refusals and one error are listed under Changed. The new functions were tested with simulators, most of them made with go-ads itself, and with no TwinCAT device.
+On go-ads v0.19.0. Addresses such as `%MW10`, some members of a structure, `VARIANT`, unions, and devices without sum commands. Commands, exit codes and JSON keys stay as they are, and there are new ones, except for what is under Changed. The new functions were tested with simulators, most of them made with go-ads itself, and with no TwinCAT device.
 
 ### Added
 
