@@ -9,6 +9,8 @@
 | `--address` | `127.0.0.1.1.1:851` | AMS address of the device |
 | `--name` | `adsctl` | Name of the device, at most 16 bytes |
 | `--symbol` | | `name:type[:rw][=value]`, repeatable |
+| `--project` | | [`.tmc` file of a TwinCAT project](#a-twincat-project), whose types and symbols the device has |
+| `--project-writable` | off | Clients can write the symbols of the project |
 | `--route` | | `netid=ip`, a client to let in, repeatable |
 | `--config` | | JSON file |
 | `--allow-control` | off | Clients can change the ADS state |
@@ -21,14 +23,29 @@
 | `--compat` | none | `dotnet-add-notification`: accept the subscriptions of the .NET client of Beckhoff, which leaves out the reserved bytes |
 
 - **Clients.** Only clients with a route get in: the NetID they use and the IP address they connect from. ADS can prove neither, so this keeps out mistakes, not attackers. Without `--route`, routes in the file or `--insecure-allow-any-client`, `serve` does not start.
-- **Discovery.** With `--discovery` it says its NetID, name and version to whoever asks, without a route. It refuses requests to add a route: its routes are those it starts with.
+- **Discovery.** With `--discovery` it says its NetID, name and version to whoever asks, without a route, and with `--tls-cert` the fingerprint of its certificate, for `adsctl fingerprint`. It refuses requests to add a route: its routes are those it starts with.
 - **Structures.** Types come from the [configuration file](#configuration-file); arrays need no declaration. Clients can read the type table, and reach a part by name: `Main.motor.speed`, `Main.list[1]`.
+- **A symbol inside another one** has its bytes there: with `Main.motor` and `Main.motor.speed`, a write to one changes both. The structure comes first, and the type has to be that of its member. A read-only member stops a write to the structure as a whole.
 - **Symbols.** Without `rw`, clients cannot write a symbol. Without a value it is zero. The values are those of [`adsctl write`](commands.md#write).
 
 ```sh
 adsctl serve --route 192.0.2.30.1.1=192.0.2.30 --listen 192.0.2.10:48898 --address 192.0.2.10.1.1:851 \
   --symbol Main.speed:REAL:rw=21.5 --symbol Main.running:BOOL=true --symbol 'Main.list:ARRAY [1..3] OF INT:rw=[1, 2, 3]'
 ```
+
+## A TwinCAT project
+
+TwinCAT writes a `.tmc` file when it builds a PLC project. With it, `serve` has the types and symbols of the real program, so an HMI or a test can be tried without the machine:
+
+```sh
+adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project Plc.tmc --project-writable
+```
+
+- **Every value begins with zero.** The start values of the project are in the file in a form that adsctl does not read. The [configuration file](#configuration-file) can give values: an entry in `symbols` without a `type` is for a symbol of the project.
+- **No program runs**: methods cannot be called, and nothing changes by itself.
+- `--project-writable` holds for all symbols of the project. The file does not say which ones a PLC protects.
+- A symbol without a size, such as an empty function block, is left out with a warning.
+- `--symbol` and `symbols` can add more, with the types of the project too.
 
 ## Secure ADS
 
@@ -85,6 +102,7 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5 \
 - A type has `members` (a structure), `values` (an enumeration, of `INT` unless it has a `base`), or only a `base` (an alias). The order of the types has no meaning.
 - Each member is aligned to its size, up to 8 bytes, and a structure to its largest member, as TwinCAT 3 does by default. With `union`, all members begin at the same byte, and `value` names one that is as long as the union. For another one, give the bytes in `hex`. There is no way to declare another alignment, a pointer or a function block.
 - `variantType` is the type of the value of a `VARIANT`, with `[]` for a list. It needs a `value`, which for a text can be `""`. Without both, the `VARIANT` is empty. The GUIDs that tell clients the type are of this simulator: each comes from the name of the type.
+- `"project": {"file": "Plc.tmc", "writable": true}` is [the file of a TwinCAT project](#a-twincat-project). The path counts from the directory of the configuration file. A symbol of the project gets a value from an entry with its `name` and a `value` or `hex`, and nothing else. `types` cannot use the types of the project.
 - `areas` are parts of the memory next to the symbols, which clients reach by [address](commands.md#addresses): `input`, `output`, `retain` and `data`, each with a `size` in bytes, and with the first bytes in `hex`. The symbols themselves are in the area of `%M`. Nothing links the outputs to the inputs.
 - `listen` is the TCP address, as `--listen`.
 - `--address` and `--name` replace what the file says; `--symbol` and `--route` add to it.

@@ -32,6 +32,7 @@ const (
 	ExitUnsupported  = 8
 	ExitPermission   = 9
 	ExitInternal     = 10
+	ExitOther        = 11
 	ExitInterrupted  = 130
 )
 
@@ -59,6 +60,9 @@ var exitCodes = map[Kind]int{
 
 // ErrPartial ends a command that wrote a result in which some items failed.
 var ErrPartial = errors.New("some items failed")
+
+// ErrOther ends a command that wrote a state, which is not the one that was asked for.
+var ErrOther = errors.New("another state")
 
 // ErrStopped is ErrPartial when a signal ended the command before all items were sent.
 var ErrStopped = fmt.Errorf("%w: interrupted", ErrPartial)

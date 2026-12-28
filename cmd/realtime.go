@@ -108,12 +108,20 @@ when it tells none.`,
 
 func newRealtimeResetLatencyCmd(a *app) *cobra.Command {
 	return a.changes(&cobra.Command{
-		Use:     "reset-latency <core>",
-		Short:   "Start the maximum of the latency of a processor core anew (experimental)",
-		Long:    "Start the maximum latency of a processor core anew, also for others who read it. The output\nis what the device answers.",
+		Use:   "reset-latency <core>|all",
+		Short: "Start the maximum of the latency of processor cores anew (experimental)",
+		Long: `Start the maximum latency of a processor core anew, also for others who read it. The output
+is what the device answers.
+
+With all, adsctl reads which cores the real-time system has, and sends one request for
+each. The exit code is 7 when some failed. After a request without an answer it sends no
+more.`,
 		Example: "  adsctl realtime reset-latency 1 --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.ExactArgs(1),
 	}, atRealtime, func(args []string) (asked, error) {
+		if args[0] == "all" {
+			return resetLatencies, nil
+		}
 		n, err := parseUint("core", args[0], 32)
 		return func(ctx context.Context, c *client.Client, id ams.NetID) (string, any, error) {
 			l, err := c.Realtime(id).ResetLatency(ctx, uint32(n))
@@ -124,6 +132,55 @@ func newRealtimeResetLatencyCmd(a *app) *cobra.Command {
 			}{shown, accepted}, err
 		}, err
 	})
+}
+
+// resetLatencies resets each core of the real-time system, as adstool does.
+func resetLatencies(ctx context.Context, c *client.Client, id ams.NetID) (string, any, error) {
+	type item struct {
+		Processor uint32 `json:"processor"`
+		Current   uint32 `json:"current"`
+		Maximum   uint32 `json:"maximum"`
+		Limit     uint32 `json:"limit"`
+		outcome
+		Error *errs.Error `json:"error,omitempty"`
+	}
+	result := struct {
+		Cores []item `json:"cores"`
+	}{}
+	r := c.Realtime(id)
+	settings, err := r.Settings(ctx)
+	if err != nil {
+		return "", nil, fmt.Errorf("%w: the processor cores: %w", client.ErrNotSent, err)
+	}
+	cores := settings.Processors()
+	if len(cores) == 0 {
+		return "", nil, errs.New(errs.Unsupported, "unsupported", "%w: the device names no core of its real-time system", client.ErrNotSent)
+	}
+	var failed error
+	lost := false
+	rows := [][]string{}
+	for _, n := range cores {
+		i := item{Processor: n, outcome: outcome{errs.NotSent}}
+		text := "not sent"
+		if !lost {
+			l, err := r.ResetLatency(ctx, n)
+			i.Current, i.Maximum, i.Limit, i.outcome = l.Current, l.Maximum, l.Limit, accepted
+			text = latency{n, l.Current, l.Maximum, l.Limit}.String()
+			if err != nil {
+				failed = errs.ErrPartial
+				i.Error = errs.Changed(serviceError(err, atRealtime))
+				i.Outcome, i.Error.Outcome = i.Error.Outcome, ""
+				lost = i.Outcome != errs.Refused
+				text = i.Outcome + ": " + output.Safe(i.Error.Message)
+			}
+		}
+		result.Cores = append(result.Cores, i)
+		rows = append(rows, []string{"Core " + numeral(n), text})
+	}
+	if ctx.Err() != nil && failed != nil {
+		failed = errs.ErrStopped
+	}
+	return output.Table(rows), result, failed
 }
 
 func taskPort(s string) (uint16, error) {
