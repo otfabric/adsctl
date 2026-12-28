@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -151,7 +152,7 @@ func TestRegLine(t *testing.T) {
 	}
 	var text strings.Builder
 	var errOut bytes.Buffer
-	written := (&app{errOut: &errOut}).exportValues(&text, "K", []adscodec.RegistryValue{
+	written := (&omissions{a: &app{errOut: &errOut}}).exportValues(&text, "K", []adscodec.RegistryValue{
 		{Name: "a", Type: adscodec.RegistryString, Data: []byte("caf\xe9\x00")},
 		{Name: "b", Type: adscodec.RegistryMultiString, Data: []byte("caf\xe9\x00\x00")},
 		{Name: "c", Type: adscodec.RegistryExpandString, Data: []byte("a")},
@@ -288,6 +289,68 @@ func TestRegistryImportChecksFirst(t *testing.T) {
 		t.Errorf("exit %d, %s", code, errOut)
 	}
 	if code, out, errOut := d.run("", "registry", "list", `HKLM\A`); code != 0 || out != "NAME  TYPE  VALUE\n" {
+		t.Errorf("exit %d, %s\n%s", code, errOut, out)
+	}
+}
+
+// wideRegistry is a device with a chain of keys with long names, and many keys below the
+// last of them. It counts the requests for those.
+func wideRegistry(t *testing.T, depth, width int, leaf string) (conn []string, asked *atomic.Int64) {
+	t.Helper()
+	long := strings.Repeat("k", 1000)
+	asked = new(atomic.Int64)
+	answer := func(_ context.Context, q server.Request) ([]byte, error) {
+		path := string(bytes.TrimSuffix(q.Data, []byte{0}))
+		switch parts := strings.Count(path, long); {
+		case strings.HasSuffix(path, leaf):
+			asked.Add(1)
+		case q.Offset >= adscodec.OffsetRegistryValues:
+		case parts < depth && q.Offset == 0:
+			return append([]byte(long), 0), nil
+		case parts == depth && int(q.Offset) < width:
+			return append([]byte(leaf), 0), nil
+		}
+		return nil, adscodec.CodeNotFound
+	}
+	return systemDevice(t, func(s *server.Server) error {
+		if err := s.HandleRead(adscodec.RegistryLocalMachine.Group(), answer); err != nil {
+			return err
+		}
+		return s.HandleChange(adscodec.RegistryLocalMachine.Group(), answer)
+	}), asked
+}
+
+// An export does not keep more names of keys than its limit, and names only the first of
+// what it leaves out.
+func TestRegistryExportManyKeys(t *testing.T) {
+	t.Parallel()
+	conn, asked := wideRegistry(t, 20, 2000, "z") // 2000 paths of 20 kB each
+	code, out, errOut := run(t, append([]string{"registry", "export", `HKLM\S`}, conn...)...)
+	if code != errs.ExitUnsupported || out != "" || !strings.Contains(errOut, "more than 16 MiB of names of keys") || asked.Load() != 0 {
+		t.Errorf("exit %d, %d requests for the keys, %d bytes: %.300s", code, asked.Load(), len(out), errOut)
+	}
+	conn, asked = wideRegistry(t, 20, 500, "z")
+	if code, out, errOut := run(t, append([]string{"registry", "export", `HKLM\S`}, conn...)...); code != 0 || strings.Count(out, `\z]`) != 500 || errOut != "" || asked.Load() != 1000 {
+		t.Errorf("exit %d, %d requests for the keys, %d bytes: %.300s", code, asked.Load(), len(out), errOut)
+	}
+	conn, asked = wideRegistry(t, 20, 2000, "\x80")
+	code, out, errOut = run(t, append([]string{"registry", "export", `HKLM\S`}, conn...)...)
+	if code != errs.ExitPartial || strings.Count(out, "\n[") != 21 || asked.Load() != 0 ||
+		strings.Count(errOut, "warning: left out the key ") != 10 || !strings.Contains(errOut, `kkk\\\x80": its name`) ||
+		!strings.Contains(errOut, "warning: left out 1990 more keys and values\n") || len(errOut) > 4000 {
+		t.Errorf("exit %d, %d requests for the keys, %d bytes, and %d of warnings: %.600s", code, asked.Load(), len(out), len(errOut), errOut)
+	}
+}
+
+// The values that an export leaves out are counted with the keys.
+func TestRegistryExportManyValues(t *testing.T) {
+	t.Parallel()
+	d := newRegistryDevice(t, writes)
+	for i := range 50 {
+		d.set("A", adscodec.RegistryValue{Name: "a\n" + strconv.Itoa(i), Type: adscodec.RegistryBinary})
+	}
+	code, out, errOut := d.run("", "registry", "export", `HKLM\A`)
+	if code != errs.ExitPartial || out != "REGEDIT4\n\n[HKEY_LOCAL_MACHINE\\A]\n" || strings.Count(errOut, "warning: left out the value ") != 10 || !strings.Contains(errOut, "warning: left out 40 more keys and values\n") {
 		t.Errorf("exit %d, %s\n%s", code, errOut, out)
 	}
 }

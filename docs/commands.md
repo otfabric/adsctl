@@ -848,7 +848,7 @@ This command and those below, up to [`request`](#request), are **experimental**.
 
 `adsctl registry export 'HKLM\SOFTWARE\Example' > example.reg` prints a key with all its values and keys, in the form of the registry editor of Windows with the first line `REGEDIT4`. regedit reads the file: that was tested on Windows Server 2025. A text with control characters, such as an end of line, is in there as `hex(1)`.
 
-A key or value whose name is not printable ASCII is left out, and so is a text that is not ASCII, because how the device encodes it is not known. A warning names each, `complete` in the JSON is false, and the exit code is 7. Each key and value takes a request, so this is no snapshot. More than 16 MiB is refused with exit code 8.
+A key or value whose name is not printable ASCII is left out, and so is a text that is not ASCII, because how the device encodes it is not known. A warning names each of the first ten, with the end of a long key, and one more says how many others there are. `complete` in the JSON is false, and the exit code is 7. Each key and value takes a request, so this is no snapshot. More than 16 MiB is refused with exit code 8: of text, or of names of keys that adsctl has still to read, which it keeps with their whole path.
 
 ## registry import
 
