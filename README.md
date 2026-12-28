@@ -183,7 +183,7 @@ A command that can change a device sends nothing without `--yes`, and no passwor
 | [docs/commands.md](docs/commands.md) | Every command and flag, with recipes and a [table of where each command is shown](docs/commands.md#where-each-command-is-shown) |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | From "no answer" to a value, step by step |
 | [docs/serve.md](docs/serve.md) | The simulator and its configuration file |
-| [docs/exitcodes.md](docs/exitcodes.md) | Exit codes and errors |
+| [docs/exitcodes.md](docs/exitcodes.md) | Exit codes and errors, and [what changed in v0.22.0](docs/exitcodes.md#changes-in-v0220) |
 | [docs/json-output.md](docs/json-output.md) | JSON documents |
 | [docs/adstool.md](docs/adstool.md) | Each command of Beckhoff's adstool, and the one of adsctl |
 | [LIMITATIONS.md](LIMITATIONS.md) | What adsctl cannot do |

@@ -68,7 +68,7 @@ type passwordFile struct {
 func (f *passwordFile) flags(cmd *cobra.Command) {
 	f.set = cmd.Flags()
 	f.set.StringVar(&f.name, "password-file", env(passwordFileVariable, ""), "`File` with the password in its first line, - for stdin (env "+passwordFileVariable+")")
-	f.set.BoolVar(&f.stdin, "password-stdin", false, "The same as --password-file -")
+	f.set.BoolVar(&f.stdin, "password-stdin", false, "Deprecated: the same as --password-file -")
 }
 
 // named is what the user calls the place that the name of the file is from.

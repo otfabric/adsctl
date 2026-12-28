@@ -533,7 +533,7 @@ Whoever has a route can read and change the device. `accepted` means that the de
 - No flag and no environment variable takes the password itself: other users and programs of the machine could see it. `--password-file` and `ADSCTL_PASSWORD_FILE` name a file that has it. Give the file to your user only, as with `chmod 600`.
 - The flag wins over the variable. A file that cannot be read, or has no password of at most 255 bytes in its first line, is exit code 3, and nothing is sent. The message names the flag or the variable and the file, and never what is in it.
 - When stdin is a terminal, `--password-file -` asks there too, and does not show what you type.
-- `--password-stdin` is another way to write `--password-file -`.
+- `--password-stdin` is another way to write `--password-file -`. It is deprecated.
 - The password is sent once, to one device. adsctl refuses broadcast addresses.
 - When no valid answer comes, the outcome is `unknown`. A wrong password can be answered that way: pyads and a recording of PLC4X have such an answer, as the [sources of go-ads](https://github.com/otfabric/go-ads/blob/main/docs/STANDARDS.md#discovery-and-routes) say. `adsctl info` shows whether the route works.
 - [go-ads of RuneRoven](https://github.com/RuneRoven/go-ads/blob/ee6f3a5741a1d0be88e6045dc3a90f2f2612356d/docs/PROTOCOL.md) reports that TwinCAT 3.1.4026 stores the address the request came from, not `--route-address`. That was not seen here.
