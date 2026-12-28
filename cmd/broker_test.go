@@ -129,6 +129,11 @@ func (b *broker) serve(c net.Conn) {
 			b.subscribe(m, p)
 		case *packets.PublishPacket:
 			b.publish(p)
+			if p.Qos == 1 { // as a broker does: the last word of a station waits for it
+				ack := packets.NewControlPacket(packets.Puback).(*packets.PubackPacket)
+				ack.MessageID = p.MessageID
+				m.send(ack)
+			}
 		case *packets.PingreqPacket:
 			m.send(packets.NewControlPacket(packets.Pingresp))
 		case *packets.DisconnectPacket:

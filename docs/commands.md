@@ -101,10 +101,10 @@ adsctl read Main.speed --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.p
 |---|---|---|
 | `--mqtt` | `ADSCTL_MQTT` | Address of the broker, port 8883 when it has none, or 1883 with `--mqtt-insecure-plain` |
 | `--mqtt-network` | `ADSCTL_MQTT_NETWORK` | Name of the network, with which all topics begin |
-| `--mqtt-ca` | | PEM file with the CA that signed the certificate of the broker. Those of the operating system are not used |
+| `--mqtt-ca` | `ADSCTL_MQTT_CA` | PEM file with the CA that signed the certificate of the broker. Those of the operating system are not used |
 | `--mqtt-name` | the name or address in `--mqtt` | The name that this certificate has to have |
-| `--mqtt-cert`, `--mqtt-key` | | PEM files with a certificate for the broker, when it wants one. The key can be in the first file |
-| `--mqtt-user`, `--mqtt-password-file` | | Login at the broker. The password is the first line of the file |
+| `--mqtt-cert`, `--mqtt-key` | `ADSCTL_MQTT_CERT`, `ADSCTL_MQTT_KEY` | PEM files with a certificate for the broker, when it wants one. The key can be in the first file |
+| `--mqtt-user`, `--mqtt-password-file` | `ADSCTL_MQTT_USER`, `ADSCTL_MQTT_PASSWORD_FILE` | Login at the broker. The password is the first line of the file |
 | `--mqtt-client-id` | random | MQTT client ID. A broker ends the connection of whoever has the same one |
 | `--mqtt-no-retain` | off | Leave no document at the broker that says that this station exists |
 | `--mqtt-insecure-plain` | off | No TLS: everybody on the way can read and change the login and all values |
@@ -112,6 +112,7 @@ adsctl read Main.speed --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.p
 - **The broker decides who is who.** A login or a certificate proves something to the broker only. Whoever may publish to the topics of the network can use any AMS NetID, also that of a device or yours. Give each station rights to its own topics only.
 - `--source` is needed, and has to be a NetID that nobody else on this network has. `--host`, `--local-router` and the flags of Secure ADS are other ways, so they do not go with `--mqtt`. On the command line, `--host` wins over the variables.
 - The device has to let your NetID in. For a new station, TwinCAT can take some seconds.
+- The variables are for the commands that reach a device, not for `discover` and `serve`. They count only when a broker is used, and a flag wins over its variable. No flag and no variable takes the password itself: `ADSCTL_MQTT_PASSWORD_FILE` names the file. A message about a file names the flag or the variable and the file, and never what is in it.
 - **MQTT does not confirm that a message arrived.** A request without an answer ends with `--timeout`, and a write then has the outcome `unknown`: look before you repeat it. adsctl repeats nothing.
 - adsctl says at the broker that it is there while it runs, and that it is gone at the end. Its name there is `adsctl`.
 - [`discover --mqtt`](#discover) lists the stations of a network. [`serve --mqtt`](serve.md#at-an-mqtt-broker) puts a simulated device there. `doctor`, `fingerprint` and the first `route` commands do not use a broker.
@@ -523,13 +524,16 @@ Whoever has a route can read and change the device. `accepted` means that the de
 | `--yes` | Agrees to the change |
 | `--insecure-send-password-in-clear` | Agrees to send the user name and password without encryption |
 | `-u`, `--user` | The user; required |
-| `--password-stdin` | Reads the password from the first line of stdin. Without it, adsctl asks for it on the terminal |
+| `--password-file` | File with the password in its first line, or `ADSCTL_PASSWORD_FILE`; `-` for stdin. Without it, adsctl asks for it on the terminal |
 | `--source` | NetID the route is for, or `ADSCTL_SOURCE`; the local IPv4 address with `.1.1` by default |
 | `--route-address` | IP address or host name the route is for; the local IPv4 address by default |
 | `--name` | Name of the route; the address by default |
 | `--temporary` | The route is gone after a restart of TwinCAT |
 
-- There is no flag or environment variable for the password: other users and programs of the machine could see it.
+- No flag and no environment variable takes the password itself: other users and programs of the machine could see it. `--password-file` and `ADSCTL_PASSWORD_FILE` name a file that has it. Give the file to your user only, as with `chmod 600`.
+- The flag wins over the variable. A file that cannot be read, or has no password of at most 255 bytes in its first line, is exit code 3, and nothing is sent. The message names the flag or the variable and the file, and never what is in it.
+- When stdin is a terminal, `--password-file -` asks there too, and does not show what you type.
+- `--password-stdin` is another way to write `--password-file -`.
 - The password is sent once, to one device. adsctl refuses broadcast addresses.
 - When no valid answer comes, the outcome is `unknown`. A wrong password can be answered that way: pyads and a recording of PLC4X have such an answer, as the [sources of go-ads](https://github.com/otfabric/go-ads/blob/main/docs/STANDARDS.md#discovery-and-routes) say. `adsctl info` shows whether the route works.
 - [go-ads of RuneRoven](https://github.com/RuneRoven/go-ads/blob/ee6f3a5741a1d0be88e6045dc3a90f2f2612356d/docs/PROTOCOL.md) reports that TwinCAT 3.1.4026 stores the address the request came from, not `--route-address`. That was not seen here.
@@ -544,7 +548,7 @@ Whoever has a route can read and change the device. `accepted` means that the de
 | `--yes` | Agrees to the change |
 | `-u`, `--user` | A user of the device who may add routes; required |
 | `-t`, `--target` | NetID of the device, or `ADSCTL_TARGET`; required |
-| `--password-stdin` | Reads the password from the first line of stdin. Without it, adsctl asks for it on the terminal |
+| `--password-file` | File with the password in its first line, or `ADSCTL_PASSWORD_FILE`; `-` for stdin. Without it, adsctl asks for it on the terminal |
 | `--source` | NetID the route is for, or `ADSCTL_SOURCE`; the local IPv4 address with `.1.1` by default |
 
 - adsctl compares the fingerprint before it sends the user name and the password. Read it on the device itself: a wrong one sends them to somebody else. A CA is not enough here.
@@ -1281,6 +1285,14 @@ adsctl discover --mqtt "$ADSCTL_MQTT" --mqtt-network "$ADSCTL_MQTT_NETWORK" --mq
 adsctl read Main.speed -t 192.0.2.10.1.1 --mqtt-ca ca.pem
 ```
 
+With a broker that wants a login, the variables name the files. The password is the first line of a file only you can read:
+
+```sh
+chmod 600 ~/.mqtt-password
+export ADSCTL_MQTT_CA=ca.pem ADSCTL_MQTT_USER=line1 ADSCTL_MQTT_PASSWORD_FILE=~/.mqtt-password
+adsctl read Main.speed -t 192.0.2.10.1.1
+```
+
 Without a device, with a broker on this machine that needs no login:
 
 ```sh
@@ -1377,6 +1389,8 @@ adsctl route add-secure 192.0.2.10 -t 192.0.2.10.1.1 --user Administrator --yes
 adsctl info -H 192.0.2.10 -t 192.0.2.10.1.1
 ```
 
+The first command asks for the password on the terminal. In a script, add `--password-file ~/.ads-password`, or `--password-file -` to read it from stdin.
+
 ### Restart TwinCAT and go on when it runs
 
 ```sh
@@ -1393,10 +1407,18 @@ adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-p
 adsctl info -H 192.0.2.10 -t 192.0.2.10.1.1
 ```
 
-In a script, the password comes from stdin, here from a file only you can read:
+In a script, the password comes from a file only you can read. The variable names the file, not the password:
 
 ```sh
-adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-password-in-clear --yes --password-stdin < ~/.ads-password
+chmod 600 ~/.ads-password
+adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-password-in-clear --yes --password-file ~/.ads-password
+ADSCTL_PASSWORD_FILE=~/.ads-password adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-password-in-clear --yes
+```
+
+From a program that keeps passwords, it comes on stdin, and is in no file:
+
+```sh
+pass show plant/line1 | adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-password-in-clear --yes --password-file -
 ```
 
 ### Let another machine in, and out again

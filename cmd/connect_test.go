@@ -503,7 +503,7 @@ func TestRouteAddSecure(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
 		var out, stderr bytes.Buffer
-		args = append([]string{"route", "add-secure", address, "--password-stdin", "-t", machineID.String()}, args...)
+		args = append([]string{"route", "add-secure", address, "--password-file", "-", "-t", machineID.String()}, args...)
 		code := runWith(ctx, args, strings.NewReader(password+"\n"), nil, &out, &stderr)
 		if strings.Contains(out.String()+stderr.String(), password) {
 			t.Errorf("the password is in the output: %s%s", &out, &stderr)

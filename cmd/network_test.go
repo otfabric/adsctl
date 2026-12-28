@@ -203,7 +203,7 @@ func TestServeDiscovery(t *testing.T) {
 	if code, out, errOut := run(t, "discover", udp); code != 0 || !strings.Contains(out, "sim") {
 		t.Errorf("exit %d, %q, %q", code, out, errOut)
 	}
-	args := []string{"route", "add-with-password", udp, "--user", "u", "--yes", "--" + optIn, "--password-stdin"}
+	args := []string{"route", "add-with-password", udp, "--user", "u", "--yes", "--" + optIn, "--password-file", "-"}
 	var out, errOut bytes.Buffer
 	if code := runWith(t.Context(), args, strings.NewReader("x\n"), nil, &out, &errOut); code != errs.ExitUnsupported || !strings.Contains(errOut.String(), "outcome: refused") {
 		t.Errorf("a route from the simulator: exit %d, %q", code, &errOut)
@@ -264,7 +264,7 @@ func (f *fakeTerminal) restore()                      { f.restored.Store(true) }
 func TestAddWithPassword(t *testing.T) {
 	b := newBox(t)
 	base := []string{"route", "add-with-password", b.udp, "--user", "admin"}
-	all := []string{"--yes", "--" + optIn, "--password-stdin"}
+	all := []string{"--yes", "--" + optIn, "--password-file", "-"}
 	typed := func(s string, err error) terminal {
 		return &fakeTerminal{read: func() (string, error) { return s, err }}
 	}
@@ -279,8 +279,8 @@ func TestAddWithPassword(t *testing.T) {
 		args     []string
 	}{
 		{"nothing agreed to", 2, "confirmation_required", "not_sent", 0, nil, secret, nil},
-		{"--yes alone", 2, "password_in_clear", "not_sent", 0, nil, secret, []string{"--yes", "--password-stdin"}},
-		{"the opt-in alone", 2, "confirmation_required", "not_sent", 0, nil, secret, []string{"--" + optIn, "--password-stdin"}},
+		{"--yes alone", 2, "password_in_clear", "not_sent", 0, nil, secret, []string{"--yes", "--password-file", "-"}},
+		{"the opt-in alone", 2, "confirmation_required", "not_sent", 0, nil, secret, []string{"--" + optIn, "--password-file", "-"}},
 		{"no terminal", 2, "usage", "not_sent", 0, nil, secret, all[:2]},
 		{"stdin is empty", 3, "invalid_value", "not_sent", 0, nil, "", all},
 		{"a long line", 3, "invalid_value", "not_sent", 0, nil, strings.Repeat("x", maxPassword+1), all},
@@ -415,7 +415,7 @@ func TestAddWithPasswordUnknown(t *testing.T) {
 	} {
 		udp, got := answering(t, c.do)
 		var out, errOut bytes.Buffer
-		args := []string{"route", "add-with-password", udp, "--user", "admin", "--yes", "--" + optIn, "--password-stdin", "--timeout", "200ms", "--format=json"}
+		args := []string{"route", "add-with-password", udp, "--user", "admin", "--yes", "--" + optIn, "--password-file", "-", "--timeout", "200ms", "--format=json"}
 		exit := runWith(t.Context(), args, strings.NewReader(secret), nil, &out, &errOut)
 		var doc failure
 		decode(t, out.String(), &doc)

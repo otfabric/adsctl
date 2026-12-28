@@ -275,7 +275,8 @@ const optIn = "insecure-send-password-in-clear"
 
 func newRouteAddWithPasswordCmd(a *app) *cobra.Command {
 	var source, name, address, user string
-	var yes, inClear, fromStdin, temporary bool
+	var yes, inClear, temporary bool
+	var secret passwordFile
 	cmd := &cobra.Command{
 		Use:   "add-with-password <device>",
 		Short: "Add the first route to a device, with a user name and password in clear",
@@ -286,7 +287,8 @@ the change and --insecure-send-password-in-clear for the password. Where that is
 acceptable, add the route on the device itself.
 
 adsctl asks for the password on the terminal, or reads it from the first line of
-stdin with --password-stdin. It takes no password as an argument.
+the file in --password-file or ADSCTL_PASSWORD_FILE, or of stdin with
+--password-file -. It takes no password as an argument or in a variable.
 
 The request is sent once. When no answer comes, the device may have the route: try
 adsctl info. TwinCAT 3 was seen to store the address the request came from in place of
@@ -329,7 +331,7 @@ adsctl info. TwinCAT 3 was seen to store the address the request came from in pl
 					r.Name = r.Address
 				}
 				var err error
-				if r.Password, err = a.password(cmd.Context(), fromStdin, fmt.Sprintf("Password of %s on %s: ", user, device)); err != nil {
+				if r.Password, err = a.password(cmd.Context(), &secret, fmt.Sprintf("Password of %s on %s: ", user, device)); err != nil {
 					return err
 				}
 				*sent = true
@@ -346,7 +348,7 @@ adsctl info. TwinCAT 3 was seen to store the address the request came from in pl
 	f.StringVar(&source, "source", env("ADSCTL_SOURCE", ""), "AMS `address` the route is for, NetID[:port]; the local IPv4 address with .1.1 by default (env ADSCTL_SOURCE)")
 	f.StringVar(&address, "route-address", "", "IP `address` or host name the route is for; the local IPv4 address by default")
 	f.StringVar(&name, "name", "", "`Name` of the route; the address by default")
-	f.BoolVar(&fromStdin, "password-stdin", false, "Read the password from the first line of stdin, unless stdin is a terminal")
+	secret.flags(cmd)
 	f.BoolVar(&inClear, optIn, false, "Send the user name and password without encryption")
 	yesFlag(cmd, &yes)
 	temporaryFlag(cmd, &temporary)
