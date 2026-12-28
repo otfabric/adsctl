@@ -679,7 +679,7 @@ func (a *app) serveOn(ctx context.Context, r served, router *server.Router, as s
 			return err
 		}
 		done := make(chan struct{})
-		go func() { defer close(done); _ = answers.Serve(conn) }()
+		go func() { defer close(done); a.discoveryEnded(answers.Serve(conn)) }()
 		defer func() { _ = answers.Close(); <-done }()
 		udp = conn.LocalAddr().String()
 		text += ", discovery on " + udp
@@ -745,6 +745,14 @@ type servedForward struct {
 	Target  string `json:"target"`
 	Address string `json:"address"`
 	Source  string `json:"source"`
+}
+
+// discoveryEnded warns when the answers to a search ended and the simulator
+// goes on: only Close, at the end of serve, is the usual end.
+func (a *app) discoveryEnded(err error) {
+	if !errors.Is(err, discovery.ErrClosed) {
+		a.logger.Warn("serve: discovery ended, and no search finds the simulator any more", "error", err)
+	}
 }
 
 // responder answers discovery requests for the device. It refuses requests for

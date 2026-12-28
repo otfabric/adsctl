@@ -8,6 +8,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -417,5 +419,21 @@ func TestAddWithPasswordUnknown(t *testing.T) {
 		if exit != c.exit || doc.Error.Outcome != errs.Unknown || !strings.Contains(doc.Error.Hint, c.hint) || got.Load() != 1 {
 			t.Errorf("exit %d, %d datagrams, %s", exit, got.Load(), &out)
 		}
+	}
+}
+
+// The answers to a search end with the simulator, without a word. Any other
+// end is a warning on stderr, also without --verbose.
+func TestDiscoveryEnded(t *testing.T) {
+	var errOut bytes.Buffer
+	a := &app{logger: slog.New(slog.NewTextHandler(&errOut, &slog.HandlerOptions{Level: slog.LevelWarn}))}
+	a.discoveryEnded(discovery.ErrClosed)
+	a.discoveryEnded(fmt.Errorf("x: %w", discovery.ErrClosed))
+	if errOut.Len() != 0 {
+		t.Errorf("the usual end: %q", &errOut)
+	}
+	a.discoveryEnded(fmt.Errorf("ads: read: %w", net.ErrClosed))
+	if got := errOut.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, "discovery ended") || !strings.Contains(got, `error="ads: read: use of closed network connection"`) {
+		t.Errorf("%q", got)
 	}
 }
