@@ -635,3 +635,70 @@ func TestServicesJSON(t *testing.T) {
 		}
 	}
 }
+
+// TestResetLatencies resets every core, and tells what happened to each.
+func TestResetLatencies(t *testing.T) {
+	c := newComputer(t)
+	all := []string{"realtime", "reset-latency", "all"}
+	tried{2, "add --yes", all}.run(t, c.conn)
+	tried{0, "Core 1  now 1, maximum 0, limit 0\nCore 3  now 3, maximum 0, limit 0\n", append(slices.Clone(all), "--yes")}.run(t, c.conn)
+	if got := c.changes(); !slices.Equal(got, []string{"latency 1", "latency 3"}) {
+		t.Errorf("%q", got)
+	}
+	tried{6, "outcome: not_sent", append(slices.Clone(all), "--yes")}.run(t, c.bare)
+
+	for name, s := range map[string]struct {
+		settings adscodec.ProcessorSettings
+		first    error
+		silent   bool
+		code     int
+		want     string
+	}{
+		"no core":   {code: 8, want: `"outcome": "not_sent"`},
+		"refused":   {settings: adscodec.ProcessorSettings{Affinity: 0b11}, first: adscodec.CodeBusy, code: 7, want: "refused accepted"},
+		"no answer": {settings: adscodec.ProcessorSettings{Affinity: 0b11}, silent: true, code: 7, want: "unknown not_sent"},
+		"stopped":   {settings: adscodec.ProcessorSettings{Affinity: 0b11}, silent: true, code: 130, want: "unknown not_sent"},
+	} {
+		srv, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: adscodec.PortRealtime}, server.InsecureAllowAnyClient())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithCancel(t.Context())
+		release := make(chan struct{})
+		if err := srv.ServeRealtime(server.RealtimeService{Settings: gives(s.settings), ResetLatency: func(_ context.Context, n uint32) (adscodec.Latency, error) {
+			if n == 0 && s.silent {
+				if s.code == 130 {
+					stop()
+				}
+				<-release
+			}
+			if n == 0 {
+				return adscodec.Latency{}, s.first
+			}
+			return adscodec.Latency{Current: n}, nil
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { _ = srv.Serve(ln) }()
+		var out, errOut bytes.Buffer
+		code := Run(ctx, slices.Concat(all, to(ln.Addr().String()), []string{"--yes", "--format=json", "--timeout=300ms"}), &out, &errOut)
+		var doc struct {
+			Result struct{ Cores []struct{ Outcome string } }
+		}
+		decode(t, out.String(), &doc)
+		got := ""
+		for _, c := range doc.Result.Cores {
+			got += " " + c.Outcome
+		}
+		if code != s.code || strings.TrimSpace(got) != s.want && !strings.Contains(out.String(), s.want) {
+			t.Errorf("%s: exit %d,%s, %s%s", name, code, got, &out, &errOut)
+		}
+		close(release)
+		stop()
+		_ = srv.Close()
+	}
+}

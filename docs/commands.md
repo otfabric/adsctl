@@ -8,7 +8,7 @@
 - [symbols](#symbols), [memory](#memory), [read](#read), [write](#write), [watch](#watch)
 - [sum read](#sum-read), [sum write](#sum-write)
 - [methods](#methods), [call](#call)
-- [discover](#discover), [doctor](#doctor)
+- [discover](#discover), [fingerprint](#fingerprint), [doctor](#doctor)
 - [route list](#route-list), [route add](#route-add), [route remove](#route-remove), [route add-with-password](#route-add-with-password), [route add-secure](#route-add-secure)
 - [file list](#file-list), [file find](#file-find), [file read](#file-read), [file write](#file-write), [file append](#file-append), [file rename](#file-rename), [file delete](#file-delete)
 - [system state](#system-state), [system description](#system-description), [system restart](#system-restart), [system info](#system-info), [system set-time](#system-set-time), [system shared-cores](#system-shared-cores), [system start-program](#system-start-program), [system shutdown](#system-shutdown)
@@ -102,10 +102,14 @@ With `--watch` it prints the state of now and then each other one, with the time
 
 | Flag | Meaning |
 |---|---|
+| `--is` | Exit code 11 when the device has another state than this one: a name or a number, repeatable |
+| `--wait` | With `--is`, how long to wait for the state. Exit code 5 when the time is over |
 | `--watch` | Print each change of the state, until Ctrl-C |
 | `--count` | End after this many states |
 | `--duration` | End after this time |
 
+- `--wait` asks twice a second. It goes on when the device does not answer, ends the connection, or has no such port yet, as while TwinCAT starts, and connects again. It ends at once with an error that waiting does not change, such as a wrong certificate. So a wrong address looks like a device that is away: the error at the end has the last one.
+- `--wait` only reads. A device that was just asked to restart may still answer with the state before: `system restart` waits for the new start itself.
 - The device looks every 100 ms: a state that ends sooner can be missed.
 - Beckhoff documents this for a PLC. The system service, a router and an EtherCAT master refuse it or send nothing.
 - A lost connection ends the command with exit code 4, when the network says so. A device that only goes silent looks the same as one whose state does not change.
@@ -113,9 +117,11 @@ With `--watch` it prints the state of now and then each other one, with the time
 
 ## control
 
-`adsctl control run|stop|reset|config|reconfig --yes` sends a WriteControl request. **It can stop a machine.** The answer says that the device accepted the request, not that it has reached the state: check with `adsctl state`. The output names the state that was requested.
+`adsctl control run|stop|reset|config|reconfig|<number> --yes` sends a WriteControl request. **It can stop a machine.** The answer says that the device accepted the request, not that it has reached the state: wait for it with `adsctl state --is run --wait 1m`. The output names the state that was requested.
 
 `--device-state` sets the device state that goes with it, 0 by default. In TwinCAT, the PLC runtime (port 851) takes `run`, `stop` and `reset`, and the system service (port 10000) takes `reset` and `reconfig`.
+
+A number, such as `control 10`, is sent as it is, also one without a name. Beckhoff documents what a few states do: what a device does with another one is up to the device, and it may accept it without doing anything.
 
 ## symbols
 
@@ -392,6 +398,12 @@ With `--reconnect`, a lost connection does not end the command. adsctl connects 
 - Routers do not pass broadcasts on. For another network, give the address of the device.
 - When a part of the search failed, what was found is printed and the exit code is 7.
 - Nothing proves who sent an answer. Compare the NetID with the device before you change it.
+
+## fingerprint
+
+`adsctl fingerprint 192.0.2.10` asks a device, on UDP port 48899, for the fingerprint of its certificate, and prints only that: what `--tls-fingerprint` takes. A device that sends none has no Secure ADS, or does not say so: exit code 8, `no_fingerprint`.
+
+**Nothing proves who sent the answer.** Somebody in between can send the fingerprint of their own certificate. Compare it with the one that TwinCAT shows on the device before you trust it.
 
 ## doctor
 
@@ -677,6 +689,8 @@ A file that `adstool` exported has the bytes of each `dword` the other way round
 
 `adsctl realtime reset-latency 1 --yes` starts the maximum latency of a core anew, also for others who read it.
 
+`adsctl realtime reset-latency all --yes` reads which cores the real-time system has, and sends one request for each. Each core has an outcome of its own. It goes on after a core that the device refused, and sends nothing more after a request without an answer. The exit code is 7 when not all were accepted.
+
 ## realtime reset-exceeded
 
 `adsctl realtime reset-exceeded 350 --yes` sets the count of cycles that took too long to 0.
@@ -915,7 +929,7 @@ adsctl info -H 192.0.2.10 -t 192.0.2.10.1.1
 ### Restart TwinCAT and go on when it runs
 
 ```sh
-adsctl system restart --yes --wait 5m && adsctl state
+adsctl system restart --yes --wait 5m && adsctl state --is run --wait 1m
 ```
 
 ### Reach a device for the first time
@@ -998,7 +1012,7 @@ fi
 ### Is the PLC running?
 
 ```sh
-[ "$(adsctl state --format json | jq -r .result.adsStateName)" = Run ] || echo "not running"
+adsctl state --is run > /dev/null || echo "not running, or no answer"
 ```
 
 ### Record a variable for a minute
@@ -1128,6 +1142,6 @@ jq before 1.7 rounds a `LINT` or `ULINT` beyond 53 bits. Save `hex` instead and 
 ### Restart the PLC program
 
 ```sh
-adsctl control stop --yes && adsctl state
-adsctl control run --yes && adsctl state
+adsctl control stop --yes && adsctl state --is stop --wait 30s
+adsctl control run --yes && adsctl state --is run --wait 30s
 ```

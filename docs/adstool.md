@@ -19,7 +19,7 @@ adsctl asks for `--yes` before every change, never repeats a request, and has `-
 | `file delete` | `file delete` | Same |
 | `file rename [--overwrite]` | `file rename [--overwrite]` | Same |
 | `file find [--maxdepth]` | `file find [--max-depth]` | Same. adsctl also has a limit of entries, and says what is missing |
-| `fingerprint` | `discover --format json` with an address | **In part**: `fingerprint` in the JSON, from the same answer of the device. The text output does not have it |
+| `fingerprint` | `fingerprint` | Same |
 | `license onlineinfo` | `license list` | Same |
 | `license platformid`, `systemid`, `volumeno` | `license system` | Same, all three together |
 | `netid` | `discover` with an address | Same |
@@ -34,12 +34,12 @@ adsctl asks for `--yes` before every change, never repeats a request, and has `-
 | `registry import` | `registry import` | [Other files](#files-of-the-registry) |
 | `registry verify` (not in its help) | `registry import` without `--yes` | It checks the file and sends nothing: exit code 3 for a wrong file, and 2, for the missing `--yes`, for one that could be imported. adstool also prints what it read |
 | `rtime read-latency` | `realtime status` | Same, with the load |
-| `rtime reset-latency` | `realtime reset-latency` | **In part**: for one processor core, where adstool does all |
+| `rtime reset-latency` | `realtime reset-latency` | With `all`: same. adstool leaves out a core that fails, with exit code 0 |
 | `rtime set-shared-cores` | `system shared-cores` | Same. `reset` stands for 0xffffffff |
 | `startprocess` | `system start-program` | Same |
 | `state` | `state`, `system state` | Same |
-| `state <value>` | `control` | **In part**: run, stop, reset, config and reconfig, and no other number |
-| `state --compare` | – | **Missing**: an exit code for a state. `state --format json` has the state |
+| `state <value>` | `control` | adsctl sends the device state 0, or that of `--device-state`. adstool reads it first and sends it back. adstool also takes the error 1861, no answer, for a success; for adsctl the outcome is `unknown` |
+| `state --compare` | `state --is` | Same, with exit code 11 for another state instead of 1 |
 | `sysserv reconfig` | `system restart --config` | Same. Both wait until it is done |
 | `var` | `read`, `write` | Same. adsctl takes the type from the device |
 
@@ -50,7 +50,7 @@ adsctl asks for `--yes` before every change, never repeats a request, and has `-
 | target, `--gw` | `--target`, `--host` | Same |
 | `--localams` | `--source` | Same |
 | `--connect-timeout` | `--timeout` | Of connecting and of each request |
-| `--retry` | – | **Not planned** for a command that changes something: a repeated write is a second write. To wait for a state, it is **missing** with `state --compare` |
+| `--retry` | – | **Not planned** for a command that changes something: a repeated write is a second write. To wait for a state: `state --is --wait` |
 | `--log-level` | `--quiet`, `--verbose` | Same |
 | `--tls-gw`, `--tls-ca`, `--tls-cert`, `--tls-fingerprint` | `--host` with `--tls-cert`, `--tls-ca`, `--tls-fingerprint` | Same. **Missing**: a key in a TPM or on a token through OpenSSL |
 | `--tls-credentials` | `route add-secure` | A command of its own. The password comes from a prompt or stdin, not from a file |

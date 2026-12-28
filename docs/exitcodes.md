@@ -12,6 +12,7 @@
 | 8 | `unsupported` | The device does not have the service, or adsctl does not support the type or size (`ExitUnsupported`) |
 | 9 | `permission` | The device denied access, or its router refused the certificate (`ExitPermission`) |
 | 10 | `internal` | The output could not be written, or a bug (`ExitInternal`). For a change, look at its [outcome](#did-the-write-happen) |
+| 11 | | `state --is`: the device has another state. The output is the usual one, with the state (`ExitOther`) |
 | 130 | `interrupted` | Ctrl-C or SIGTERM ended the command before it was done (`ExitInterrupted`). For `watch` without `--count`, and `serve`, that is the normal end: 0. A write with `--single-requests` still prints the outcome of each item |
 
 An error is an `error:` line on stderr, and often a `hint:` line with the usual cause ([troubleshooting.md](troubleshooting.md)). With `--format json` it is a document on stdout ([json-output.md](json-output.md#errors)).
@@ -31,6 +32,7 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `route_missing` | `transport` | `doctor`: the router took the connection and nothing came back for any port |
 | `port_refused` | `transport` | [`--local-router`](commands.md#on-the-machine-of-the-router): the router gives no AMS port |
 | `other_device` | `protocol` | The device has another AMS NetID than the one in `--target` |
+| `no_fingerprint` | `unsupported` | `fingerprint`: the device answered without one |
 | `no_restart_counter` | `unsupported` | `system restart`: the device does not count its starts. Nothing was sent |
 | `tls_untrusted` | `transport` | [Secure ADS](commands.md#secure-ads): the certificate of the router is not the one that was named. Nothing was sent |
 | `tls_no_common_version` | `transport` | Secure ADS: the router refused every version and cipher suite of TLS that adsctl has |

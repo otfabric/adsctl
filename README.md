@@ -77,8 +77,8 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | Command | What it does | Changes the device? |
 |---|---|:-:|
 | `adsctl info` | Name, version and state of a device, and how it is reached | no |
-| `adsctl state` | ADS state of a device, and each change of it with `--watch` | no |
-| `adsctl control run\|stop\|reset\|config\|reconfig` | Asks the device to change its state | **yes** |
+| `adsctl state` | ADS state of a device; compare it or wait for it with `--is`, see each change with `--watch` | no |
+| `adsctl control run\|stop\|reset\|config\|reconfig\|number` | Asks the device to change its state | **yes** |
 | `adsctl symbols [text or pattern]` | Lists the symbols with type, size, address and flags; with a pattern also members and elements | no |
 | `adsctl memory` | How large the memory areas of a PLC are: `%M`, inputs, outputs, retain and data | no |
 | `adsctl read [name...]` | Reads symbols by name, also structures, arrays, enumerations and a `VARIANT`, addresses such as `%MW10`, or a value by index group and offset | no, but [vendor-specific index groups can have side effects](docs/commands.md#read) |
@@ -89,6 +89,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl methods instance` | Lists the methods of a function block instance, and which of them can be called (experimental) | no |
 | `adsctl call instance#method [input=value...]` | Calls a method once and prints what it returned (experimental) | **yes**, it runs code in the PLC |
 | `adsctl discover [address]` | Finds devices, or asks one who it is | no |
+| `adsctl fingerprint address` | Asks a device for the fingerprint of its certificate for Secure ADS | no |
 | `adsctl doctor device` | Goes the way to a device step by step, and says what is wrong | no |
 | `adsctl route list` | Lists the routes of a device | no |
 | `adsctl route add name netid address` | Adds a route to a device that already has one for you | **yes** |
@@ -121,7 +122,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl diagnosis write index:subindex value` | Writes an entry (experimental) | **yes** |
 | `adsctl realtime status` | Load, processor cores and latency of the real-time system (experimental) | no |
 | `adsctl realtime task port` | What a task counts, and its load (experimental) | no |
-| `adsctl realtime reset-latency core` | Starts the maximum latency anew (experimental) | **yes** |
+| `adsctl realtime reset-latency core\|all` | Starts the maximum latency anew (experimental) | **yes** |
 | `adsctl realtime reset-exceeded port` | Sets the count of cycles that took too long to 0 (experimental) | **yes** |
 | `adsctl router status` | Memory of the AMS router (experimental) | no |
 | `adsctl router ports` | Ports that are registered at the router (experimental) | no |

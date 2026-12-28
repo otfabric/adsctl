@@ -2,6 +2,28 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.17.0
+
+**Date:** 2026-12-28
+**Previous release:** v0.16.1
+
+On go-ads v0.21.0. What adstool could do and adsctl could not, except a key in a TPM or on a token. Commands, exit codes and JSON that existed are the same, but for `serve` with a structure and its member as two symbols.
+
+### Added
+
+- **`state --is run`** ends with the new exit code 11 when the device has another state. With **`--wait 2m`** adsctl asks until the device has it, also while the device restarts.
+- **`fingerprint`** asks a device for the fingerprint of its certificate for Secure ADS. Nothing proves who sent it: compare it with the device.
+- **`control <number>`** asks for any ADS state, with `--yes` and an outcome as before.
+- **`realtime reset-latency all`** resets every core of the real-time system, and tells what happened to each.
+- **`serve --project Plc.tmc`** plays the program of a TwinCAT project: all its types and symbols, from the file that TwinCAT writes when it builds. `--project-writable` lets clients write them. In the configuration file it is `project`, and an entry in `symbols` without a type gives a value to a symbol of the project.
+- `serve --discovery` with `--tls-cert` says the fingerprint of its certificate, for `adsctl fingerprint`.
+
+### Changed
+
+- **`serve` gives a symbol that is a part of another one its bytes there**: with `Main.motor` and `Main.motor.speed`, a write to one changes both, as in a PLC. Before, each had a value of its own. `serve` refuses a member with another type than the structure says, and one that comes before its structure.
+
+---
+
 ## v0.16.1
 
 **Date:** 2026-12-28

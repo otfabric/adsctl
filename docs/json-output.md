@@ -27,7 +27,7 @@ A command that ends by itself writes one document:
 | Command | `result` |
 |---|---|
 | `info` | `target`, `name`, `version`, the keys of `state`, `router`, `source` (the AMS address of adsctl) and `responseTimeMs`. When the device tells: `stringEncoding` (`Latin-1` or `UTF-8`, of a `STRING` whose declaration does not say it) and `codePage` (of names, such as 1252). With [Secure ADS](commands.md#secure-ads) also `tls`: `version`, `cipherSuite`, `fingerprint` (of the certificate of the router), `routerNetId` and `hostname`, which nothing verifies |
-| `state` | `adsState`, `adsStateName`, `deviceState` |
+| `state` | `adsState`, `adsStateName`, `deviceState`. With `--is` too: the exit code says whether it is that state |
 | `control` | `requestedAdsState`, `requestedAdsStateName`, `requestedDeviceState`, `outcome`: what was asked for, not what `state` would read |
 | `symbols` | `symbols`: a list of `name`, `type`, `size`, `indexGroup`, `indexOffset`, `readOnly`, `persistent`, `flags` (all of them, as a number), `comment` |
 | `memory` | `areas`: a list of `name` (`memory`, `input`, `output`, `retain` or `data`), `address` (how its [addresses](commands.md#addresses) begin, not present for the last two), `indexGroup`, and `size` in bytes or `error` |
@@ -38,6 +38,7 @@ A command that ends by itself writes one document:
 | `methods` | `instance`, `type`, and `methods`: a list of `name`, `inputs`, `returnType` (not present without a return value), `outputs`, `callable`, `reason` (when it is not callable, or [was not checked](commands.md#methods)) and `comment`. `inputs` and `outputs` are lists of `name`, `type`, `size` and `comment` |
 | `call` | `instance`, `method`, `return` (not present for a method without a return value), `outputs`, `outcome` and `onlineChangeDetection`, as for `write`. `return` has `type`, `value` and `enumName`; `outputs` is a list of the same with `name`. They are [values](#values) without `hex` |
 | `discover` | `devices`: a list of `address`, `netId`, `name` and, when the device gives them, `fqdn`, `description`, `version`, `osVersion` and `fingerprint`. `error` when a part of the search failed |
+| `fingerprint` | `address`, `netId`, `fingerprint` |
 | `doctor` | `device`, as in `discover`; `target`, `router`, `source`, and `runtimes`: a list of `port`, `name`, [`status`](commands.md#doctor) and either the keys of `state` or `error` |
 | `route list` | `routes`: a list of `name`, `netId`, `address`, `temporary`, `transport` (1 is TCP), `flags` and `timeout`, these three as the device sends them, and `flagNames`, of the flags that are known |
 | `route add`, `route add-with-password` | `device`, `name`, `netId`, `address`, `temporary`, `outcome`: what was asked for |
@@ -67,7 +68,7 @@ A command that ends by itself writes one document:
 | `diagnosis write`, `ethercat coe write`, `ethercat soe write` | `name`, `hex`, `outcome` |
 | `realtime status` | `loadPercent`, `loadLimitPercent`, `cores` (`shared`, `isolated`, `realtime`, a list of their numbers, `type`, `family`, `clock`), `latency`: a list of `processor`, `current`, `maximum`, `limit`; `errors` as in `system info` |
 | `realtime task` | `cycles`, `cpu100ns`, `total100ns` (in units of 100 ns, as the device counts), `exceeded` when the device tells it, and with `--cycle` `load`: `cycles`, `cpuMicroseconds` and `totalMicroseconds` of each cycle, `loadPercent` |
-| `realtime reset-latency` | `processor`, `current`, `maximum`, `limit`, `outcome` |
+| `realtime reset-latency` | `processor`, `current`, `maximum`, `limit`, `outcome`. With `all`, `cores`: a list of these, with `error` for one that failed |
 | `realtime reset-exceeded` | `port`, `outcome` |
 | `router status` | `memory`, `available` (bytes), `ports`, `drivers`, `transports`, `debugging`, `mailboxSize`, `mailboxUsed` |
 | `router ports` | `ports`: a list of `port`, `name`, `nameHex` (when the name is not ASCII), `fixed`, `type`, `queue`, `attributes` (a number) and `properties`, those that are known |

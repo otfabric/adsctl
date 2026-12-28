@@ -102,6 +102,34 @@ answer.`,
 	return cmd
 }
 
+func newFingerprintCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:   "fingerprint <address>",
+		Short: "Ask a device for the fingerprint of its certificate for Secure ADS",
+		Long: `Ask the device at an address, on UDP port 48899, for the fingerprint of its certificate,
+which --tls-fingerprint takes. A device without Secure ADS has none: exit code 8.
+
+Nothing proves who sent the answer. Compare the fingerprint with the one that the device
+shows before you trust it.`,
+		Example: "  adsctl fingerprint 192.0.2.10",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			d, err := a.identify(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			if d.Fingerprint == "" {
+				return errs.New(errs.Unsupported, "no_fingerprint", "%s did not give a fingerprint", d.Addr.NetID)
+			}
+			return a.result("fingerprint", output.Safe(d.Fingerprint), struct {
+				Address     string `json:"address"`
+				NetID       string `json:"netId"`
+				Fingerprint string `json:"fingerprint"`
+			}{d.Remote.String(), d.Addr.NetID.String(), d.Fingerprint})
+		},
+	}
+}
+
 // identify asks one device who it is.
 func (a *app) identify(ctx context.Context, device string) (discovery.Device, error) {
 	d, err := discovery.Identify(ctx, device, discovery.WithTimeout(a.timeout))

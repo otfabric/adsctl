@@ -271,17 +271,23 @@ func newStateCmd(a *app) *cobra.Command {
 	var t target
 	var watch bool
 	var count uint64
-	var duration time.Duration
+	var duration, wait time.Duration
+	var is []string
 	cmd := &cobra.Command{
 		Use:   "state",
-		Short: "Read the ADS state of a device, or watch it",
+		Short: "Read the ADS state of a device, compare it, wait for it or watch it",
 		Long: `Read the ADS state of a device. With --watch, print the state of now and then each
 other one, until a signal, --count or --duration ends it.
 
 A PLC runtime sends its state. The system service of TwinCAT, a router and an EtherCAT
 master do not. The device looks every 100 ms, so a state that ends sooner can be missed,
-and a lost connection ends the command.`,
-		Example: "  adsctl state -H 192.0.2.10 -t 192.0.2.10.1.1:851\n  adsctl state --watch --duration 1h -H 192.0.2.10 -t 192.0.2.10.1.1:851",
+and a lost connection ends the command.
+
+With --is, the exit code is 11 when the state is another one. With --wait too, adsctl
+asks twice a second until the device has the state, and connects again as often as it has
+to: a device that restarts does not answer for a while. The exit code is 5 when the time
+is over. Nothing is changed by asking.`,
+		Example: "  adsctl state -H 192.0.2.10 -t 192.0.2.10.1.1:851\n  adsctl state --is run --wait 2m -H 192.0.2.10 -t 192.0.2.10.1.1:851\n  adsctl state --watch --duration 1h -H 192.0.2.10 -t 192.0.2.10.1.1:851",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !watch && (cmd.Flags().Changed("count") || cmd.Flags().Changed("duration")) {
@@ -289,6 +295,26 @@ and a lost connection ends the command.`,
 			}
 			if duration < 0 {
 				return errs.New(errs.Usage, "usage", "--duration must not be negative")
+			}
+			if wait < 0 || cmd.Flags().Changed("wait") && len(is) == 0 {
+				return errs.New(errs.Usage, "usage", "--wait must not be negative, and needs --is")
+			}
+			if watch && len(is) > 0 {
+				return errs.New(errs.Usage, "usage", "want --is or --watch, not both")
+			}
+			want, err := parseStates(is)
+			if err != nil {
+				return err
+			}
+			if len(want) > 0 {
+				s, ok, err := a.reached(cmd.Context(), &t, want, wait)
+				if err != nil {
+					return err
+				}
+				if err := a.showState(s); err != nil || ok {
+					return err
+				}
+				return errs.ErrOther
 			}
 			if watch {
 				a.stream = true
@@ -301,24 +327,36 @@ and a lost connection ends the command.`,
 				if err != nil {
 					return err
 				}
-				return a.result("state", fmt.Sprintf("%s (device state %d)", s.ADS, s.Device), newState(s))
+				return a.showState(s)
 			})
 		},
 	}
 	t.flags(cmd)
+	cmd.Flags().StringSliceVar(&is, "is", nil, "Exit code 11 unless the device has this `state`, a name or a number; repeatable")
+	cmd.Flags().DurationVar(&wait, "wait", 0, "With --is, how long to wait for the state")
+	_ = cmd.RegisterFlagCompletionFunc("is", cobra.FixedCompletions([]string{"run", "stop", "config"}, cobra.ShellCompDirectiveNoFileComp))
 	cmd.Flags().BoolVar(&watch, "watch", false, "Print each change of the state")
 	cmd.Flags().Uint64Var(&count, "count", 0, "With --watch, end after this many states; 0 means no limit")
 	cmd.Flags().DurationVar(&duration, "duration", 0, "With --watch, end after this time; 0 means no limit")
 	return cmd
 }
 
-// controlStates are the states a device can be asked for.
-func controlStates() map[string]adscodec.State {
-	m := map[string]adscodec.State{}
+func (a *app) showState(s adscodec.DeviceState) error {
+	return a.result("state", fmt.Sprintf("%s (device state %d)", s.ADS, s.Device), newState(s))
+}
+
+// controlled returns a state that a device can be asked for: one of these names, or any number.
+func controlled(name string) (adscodec.State, error) {
 	for _, s := range []adscodec.State{adscodec.StateRun, adscodec.StateStop, adscodec.StateReset, adscodec.StateConfig, adscodec.StateReconfig} {
-		m[strings.ToLower(s.String())] = s
+		if strings.EqualFold(s.String(), name) {
+			return s, nil
+		}
 	}
-	return m
+	n, err := parseUint("state", name, 16)
+	if err != nil {
+		return 0, errs.New(errs.Usage, "usage", "state %q: want run, stop, reset, config or reconfig, or a number of at most 16 bits", name)
+	}
+	return adscodec.State(n), nil
 }
 
 func newControlCmd(a *app) *cobra.Command {
@@ -326,19 +364,22 @@ func newControlCmd(a *app) *cobra.Command {
 	var yes bool
 	var deviceState uint16
 	cmd := &cobra.Command{
-		Use:   "control run|stop|reset|config|reconfig",
+		Use:   "control run|stop|reset|config|reconfig|<number>",
 		Short: "Ask a device to change its ADS state",
 		Long: `Send a WriteControl request, which asks the device to change its ADS state.
 It can stop a machine. A device that accepts the request may take a while to
-reach the state: read it with adsctl state.`,
+reach the state: wait for it with adsctl state --is run --wait 1m.
+
+A number is sent as it is. Beckhoff documents what a few states do; the device decides
+about all others.`,
 		Example:   "  adsctl control stop --yes -H 192.0.2.10 -t 192.0.2.10.1.1:851",
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: []string{"run", "stop", "reset", "config", "reconfig"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return change(func(sent *bool) error {
-				s, ok := controlStates()[strings.ToLower(args[0])]
-				if !ok {
-					return errs.New(errs.Usage, "usage", "state %q: want run, stop, reset, config or reconfig", args[0])
+				s, err := controlled(args[0])
+				if err != nil {
+					return err
 				}
 				if err := confirmed(yes, "control "+args[0]); err != nil {
 					return err
