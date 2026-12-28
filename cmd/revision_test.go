@@ -45,6 +45,7 @@ const require = "--require-online-change-detection"
 // The counter goes up right before each request in turn. Nothing may be written
 // after a change that a later look at the counter could show.
 func TestWriteAfterOnlineChange(t *testing.T) {
+	t.Parallel()
 	for name, args := range namedWrites {
 		t.Run(name, func(t *testing.T) {
 			refused, written := 0, 0
@@ -128,6 +129,7 @@ func TestNoOnlineChangeDetection(t *testing.T) {
 
 // What a device answers when it may know a revision is no reason to go on.
 func TestRevisionUnknown(t *testing.T) {
+	t.Parallel()
 	const version = adscodec.GroupSymbolVersion
 	for name, edit := range map[string]func() func([]byte) []byte{
 		"no answer":       func() func([]byte) []byte { return drop(version) },
@@ -193,6 +195,7 @@ func TestRequireNeedsNames(t *testing.T) {
 // Once the device has answered that it has a symbol version, no answer to a
 // later request of a look means that it has none: the look failed.
 func TestLookFailsHalfway(t *testing.T) {
+	t.Parallel()
 	const version, value, release = adscodec.GroupSymbolVersion, adscodec.GroupValueByHandle, adscodec.GroupReleaseHandle
 	for _, code := range []uint32{r701, r702, r704, r711} {
 		for name, edit := range map[string]func() func([]byte) []byte{

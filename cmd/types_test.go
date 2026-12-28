@@ -65,6 +65,7 @@ func typed(t *testing.T) (conn []string, stop func() string) {
 }
 
 func TestStructured(t *testing.T) {
+	t.Parallel()
 	conn, _ := typed(t)
 	const motor = `{"on": true, "speed": 0.1, "state": "Running", "total": 18446744073709551615}`
 	const zero = `{"on": false, "speed": 0, "state": "Idle", "total": 0}`

@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -236,7 +237,8 @@ func (a *app) shown() *shown {
 	if a.json {
 		return &shown{maxRendered, maxRendered, 0, true}
 	}
-	return &shown{maxListed, maxListed, 0, false}
+	limit := cmp.Or(a.listed, maxListed)
+	return &shown{limit, limit, 0, false}
 }
 
 func (l *shown) value(types *adscodec.Types, s adscodec.Symbol, b []byte) *value {
@@ -283,7 +285,7 @@ func (t *table) row(cells ...string) {
 // warnDropped tells about values that are not in the output.
 func (a *app) warnDropped(l *shown) {
 	if l.dropped > 0 {
-		a.warn("%d values are not shown: all together they take more than %d MiB", l.dropped, l.limit>>20)
+		a.warn("%d values are not shown: all together they take more than %d KiB", l.dropped, l.limit>>10)
 	}
 }
 

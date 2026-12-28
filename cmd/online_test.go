@@ -190,6 +190,7 @@ func TestLargeJSON(t *testing.T) {
 // go-ads v0.3.0 worked through the name for every element of an array, so this
 // took most of a minute, and neither --timeout nor a signal ended it.
 func TestLongTypeName(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("b", 65_000)
 	config, err := json.Marshal(map[string]any{
 		"routes":  []serveRoute{{"127.0.0.1.1.1", "127.0.0.1"}},

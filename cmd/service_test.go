@@ -445,6 +445,7 @@ func TestServicesArguments(t *testing.T) {
 
 // A device that has none of the services, or refuses, or does not answer.
 func TestServicesMissing(t *testing.T) {
+	t.Parallel()
 	c := newComputer(t)
 	reads := map[string][]string{
 		"this request at AMS port 10000": {"system", "info"},
@@ -487,6 +488,7 @@ func TestServicesMissing(t *testing.T) {
 
 // The second reading of the counters, and that of the cycles that took too long, can fail.
 func TestTaskFails(t *testing.T) {
+	t.Parallel()
 	c := newComputer(t)
 	load := []string{"realtime", "task", "350", "--cycle", "1ms", "--interval", "1ms"}
 	for n := 2; n <= 3; n++ {
@@ -510,6 +512,7 @@ func (e stopped) Err() error            { return e.err }
 
 // A device that does not answer the end of a subscription.
 func TestLogEnds(t *testing.T) {
+	t.Parallel()
 	c := newComputer(t)
 	const deleteNotification = 7
 	deaf := newTap(t, c.address, func(b []byte) []byte {
@@ -566,6 +569,7 @@ func TestRequest(t *testing.T) {
 }
 
 func TestLog(t *testing.T) {
+	t.Parallel()
 	c := newComputer(t)
 	stop := make(chan struct{})
 	var sending sync.WaitGroup
@@ -638,6 +642,7 @@ func TestServicesJSON(t *testing.T) {
 
 // TestResetLatencies resets every core, and tells what happened to each.
 func TestResetLatencies(t *testing.T) {
+	t.Parallel()
 	c := newComputer(t)
 	all := []string{"realtime", "reset-latency", "all"}
 	tried{2, "add --yes", all}.run(t, c.conn)

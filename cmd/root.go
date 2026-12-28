@@ -42,6 +42,7 @@ type app struct {
 	logger      *slog.Logger
 	timeout     time.Duration
 	utf8        bool // every STRING of the device is UTF-8
+	listed      int  // the limit of the values in a table, or 0 for maxListed
 }
 
 func env(name, def string) string {

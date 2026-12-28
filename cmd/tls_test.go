@@ -226,6 +226,7 @@ func TestSecureFlags(t *testing.T) {
 
 // The simulator tells its fingerprint, and has the port of Secure ADS by default.
 func TestSecureServe(t *testing.T) {
+	t.Parallel()
 	own := newIdentity(t, nil, nil)
 	args := []string{"serve", "--insecure-allow-any-client", "--tls-cert", own.both, "--tls-peer", "192.0.2.30.1.1=" + own.print}
 	for _, c := range []struct {

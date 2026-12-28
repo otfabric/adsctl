@@ -56,6 +56,7 @@ func kept(t *testing.T, port uint16, more ...server.Symbol) (*server.Server, str
 }
 
 func TestSnapshot(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	at := func(name string) string { return filepath.Join(dir, name) }
 	s, address := kept(t, 851)
@@ -162,6 +163,7 @@ const target851 = "127.0.0.1.1.1:851"
 
 // What a device lacks, or has otherwise.
 func TestSnapshotRefused(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	at := func(name string) string { return filepath.Join(dir, name) }
 	_, address := kept(t, 851, server.Symbol{Name: "Main.gone", Type: "DINT", Persistent: true})
@@ -209,6 +211,7 @@ func TestSnapshotRefused(t *testing.T) {
 
 // A device that gives no handles: adsctl writes to addresses only when it is told to.
 func TestSnapshotNoHandle(t *testing.T) {
+	t.Parallel()
 	name := filepath.Join(t.TempDir(), "a.json")
 	s, address := kept(t, 851)
 	check(t, address, []textCase{{0, "saved 2", []string{"snapshot", "save", name}}})
@@ -244,6 +247,7 @@ func TestSnapshotNoHandle(t *testing.T) {
 
 // A variable that cannot be read is named, and the exit code says that the file lacks it.
 func TestSnapshotIncomplete(t *testing.T) {
+	t.Parallel()
 	name := filepath.Join(t.TempDir(), "a.json")
 	s, address := kept(t, 851)
 	if err := errors.Join(s.AddTypes(adscodec.DataType{Name: "ST_Pointer", DataType: 65, Size: 8, Members: []adscodec.DataType{{Name: "p", Type: "POINTER TO INT", DataType: 65, Size: 8}}}),
@@ -309,6 +313,7 @@ func TestSnapshotIncomplete(t *testing.T) {
 // The name of a file lasts only when its directory is on the disk. Not every file system can
 // do that, and one that fails is no such file system.
 func TestSyncDir(t *testing.T) {
+	t.Parallel()
 	broken := &os.PathError{Op: "sync", Path: "d", Err: syscall.EIO}
 	for _, c := range []struct{ err, want error }{{nil, nil}, {&os.PathError{Op: "sync", Path: "d", Err: syscall.EINVAL}, nil}, {syscall.ENOTSUP, nil}, {broken, broken}} {
 		if err := syncDir(t.TempDir(), func(*os.File) error { return c.err }); !errors.Is(err, c.want) {
@@ -333,6 +338,7 @@ func TestSyncDir(t *testing.T) {
 // The values of a result have a limit together. The variables stay, and what is left out is
 // counted.
 func TestShown(t *testing.T) {
+	t.Parallel()
 	types, err := adscodec.NewTypes(nil, adscodec.TypeLimits{})
 	if err != nil {
 		t.Fatal(err)
@@ -353,21 +359,26 @@ func TestShown(t *testing.T) {
 			t.Errorf("JSON %t: %+v", asJSON, l)
 		}
 	}
-	// 5 MiB as text: more than the table of a snapshot has, and the JSON has it.
+	// Five texts of 1 KiB, and a table that may have 4 KiB of them. The JSON has another limit.
 	s := &snapshot.Snapshot{Types: types, Taken: snapshot.Taken{Begin: time.Now(), End: time.Now(), By: "test"}, Device: snapshot.Device{Address: ams.Addr{Port: 851}}}
 	for i := range 5 {
-		long := adscodec.Symbol{Name: "Main.s" + string(rune('0'+i)), Type: "STRING(1048575)", DataType: 30, Size: 1 << 20}
-		s.Variables = append(s.Variables, snapshot.Variable{Symbol: long, Data: append(bytes.Repeat([]byte{'x'}, 1<<20-1), 0)})
+		long := adscodec.Symbol{Name: "Main.s" + string(rune('0'+i)), Type: "STRING(1023)", DataType: 30, Size: 1 << 10}
+		s.Variables = append(s.Variables, snapshot.Variable{Symbol: long, Data: append(bytes.Repeat([]byte{'x'}, 1<<10-1), 0)})
 	}
 	name := filepath.Join(t.TempDir(), "a.json")
 	if err := keep(s, name, false); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, errOut := run(t, "snapshot", "inspect", name); code != errs.ExitPartial || len(out) > 5<<20 || !strings.Contains(out, "(not shown)") || !strings.Contains(errOut, "values are not shown") {
-		t.Errorf("exit %d, %d bytes, %s", code, len(out), errOut)
-	}
-	if code, out, errOut := run(t, "snapshot", "inspect", name, "--format", "json"); code != 0 || !strings.Contains(out, `"valuesLeftOut": 0`) {
-		t.Errorf("exit %d, %d bytes, %s", code, len(out), errOut)
+	for asJSON, want := range map[bool]error{false: errs.ErrPartial, true: nil} {
+		var out, errOut bytes.Buffer
+		cmd := newSnapshotInspectCmd(&app{out: &out, errOut: &errOut, json: asJSON, listed: 4 << 10})
+		cmd.SetArgs([]string{name})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		err := cmd.Execute()
+		if !errors.Is(err, want) || !strings.Contains(out.String(), "Main.s4") || strings.Contains(out.String(), "(not shown)") == asJSON ||
+			strings.Contains(errOut.String(), "2 values are not shown: all together they take more than 4 KiB") == asJSON {
+			t.Errorf("JSON %t: %v, %d bytes, %s", asJSON, err, out.Len(), &errOut)
+		}
 	}
 	for i := range 11 { // of more than 10 names, the rest is a number
 		s.Variables = append(s.Variables, snapshot.Variable{Symbol: adscodec.Symbol{Name: fmt.Sprint("M.v", i)}})
@@ -383,6 +394,7 @@ func TestShown(t *testing.T) {
 
 // What the result says of a restore that did not go to its end.
 func TestSnapshotRestoreResult(t *testing.T) {
+	t.Parallel()
 	y := adscodec.Symbol{Name: "Main.a", Type: "INT", Size: 2, DataType: 2}
 	types, err := adscodec.NewTypes(nil, adscodec.TypeLimits{})
 	if err != nil {
@@ -420,6 +432,7 @@ func TestSnapshotRestoreResult(t *testing.T) {
 
 // The connection is lost at the first write. The device may have carried it out.
 func TestSnapshotRestoreCut(t *testing.T) {
+	t.Parallel()
 	name := filepath.Join(t.TempDir(), "a.json")
 	s, address := kept(t, 851)
 	check(t, address, []textCase{{0, "saved 2", []string{"snapshot", "save", name}}})

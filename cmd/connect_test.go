@@ -178,6 +178,7 @@ func TestLocalRouter(t *testing.T) {
 
 // The router gives an address, and then nothing answers.
 func TestLocalRouterSilent(t *testing.T) {
+	t.Parallel()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -427,6 +428,7 @@ func (m *machine) set(change func()) {
 }
 
 func TestSystemRestart(t *testing.T) {
+	t.Parallel()
 	const us = "192.0.2.40.1.1"
 	m := newMachine(t, loopback(us))
 	conn := []string{"-H", m.tcp, "-t", machineID.String(), "--source", us}
