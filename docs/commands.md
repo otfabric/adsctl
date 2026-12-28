@@ -10,8 +10,16 @@
 - [methods](#methods), [call](#call)
 - [discover](#discover), [doctor](#doctor)
 - [route list](#route-list), [route add](#route-add), [route remove](#route-remove), [route add-with-password](#route-add-with-password), [route add-secure](#route-add-secure)
-- [file list](#file-list), [file read](#file-read), [file write](#file-write), [file append](#file-append), [file rename](#file-rename), [file delete](#file-delete)
-- [system state](#system-state), [system description](#system-description), [system restart](#system-restart)
+- [file list](#file-list), [file find](#file-find), [file read](#file-read), [file write](#file-write), [file append](#file-append), [file rename](#file-rename), [file delete](#file-delete)
+- [system state](#system-state), [system description](#system-description), [system restart](#system-restart), [system info](#system-info), [system set-time](#system-set-time), [system shared-cores](#system-shared-cores), [system start-program](#system-start-program), [system shutdown](#system-shutdown)
+- [registry list](#registry-list), [registry read](#registry-read), [registry write](#registry-write), [registry delete](#registry-delete), [registry export](#registry-export), [registry import](#registry-import)
+- [diagnosis list](#diagnosis-list), [diagnosis read](#diagnosis-read), [diagnosis write](#diagnosis-write)
+- [realtime status](#realtime-status), [realtime task](#realtime-task), [realtime reset-latency](#realtime-reset-latency), [realtime reset-exceeded](#realtime-reset-exceeded)
+- [router status](#router-status), [router ports](#router-ports), [router pci](#router-pci)
+- [license list](#license-list), [license system](#license-system)
+- [log watch](#log-watch), [log write](#log-write)
+- [ethercat masters](#ethercat-masters), [ethercat slaves](#ethercat-slaves), [ethercat state](#ethercat-state), [ethercat set-state](#ethercat-set-state), [ethercat errors](#ethercat-errors), [ethercat frames](#ethercat-frames), [ethercat clocks](#ethercat-clocks), [ethercat datagram](#ethercat-datagram), [ethercat coe list](#ethercat-coe-list), [ethercat coe read](#ethercat-coe-read), [ethercat coe write](#ethercat-coe-write), [ethercat soe read](#ethercat-soe-read), [ethercat soe write](#ethercat-soe-write)
+- [request](#request)
 - [serve](#serve)
 - [version](#version), [completion](#completion)
 - [Recipes](#recipes)
@@ -479,6 +487,30 @@ For every `file` command:
 - adsctl does not confine a path: the device resolves `..` and variables such as `%TC_INSTALLPATH%`.
 - `--target` names the device; its port is not used.
 
+## file find
+
+`adsctl file find 'C:\TwinCAT\3.1\Boot'` lists a directory with everything below it, with whole paths. `--max-depth 1` stops at what is directly in it, and `--max-depth 0` only looks whether the path exists: exit code 6 when it does not. For the root of a drive, which has no entry itself, end the path with a separator: `C:\`.
+
+The search always ends, also when links lead in a circle:
+
+- `--max-entries` files and directories: 100000 by default, 1000000 at most. No more are kept in memory.
+- `--max-bytes` of answers from the device: 64 MiB by default, 1 GiB at most.
+- 64 directories down, or as `--max-depth` says. A path has at most 255 bytes, so 127 is the most there can be.
+
+Entries and bytes are counted after each directory, and one directory with more than 100000 entries is reported as not listed. Each directory takes requests of its own, so the result is no snapshot.
+
+Whatever could not be listed is reported, and never left out silently: the exit code is 7, stderr has a warning for the first ten directories, and in the JSON `complete` is false and `incomplete` has each directory with its reason:
+
+| `code` | Why |
+|---|---|
+| `limit` | `--max-entries` was reached in this directory |
+| `depth` | More than 64 directories down, without `--max-depth` |
+| `stopped` | Not looked at, because the search stopped before: at one of the limits, or because the device does not answer |
+| `path` | Its name cannot be sent, or its path is too long |
+| any other | The error of the device, such as a missing right. adsctl goes on with the other directories, unless the device does not answer any more |
+
+What a `--max-depth` of yours leaves out does not count as missing.
+
 ## file read
 
 `adsctl file read path` writes the bytes to stdout as they are; after an error a part of them can be there. `adsctl file read path local-file` writes a local file, which gets its name only when all of the content has arrived. Only you can read it (mode 0600).
@@ -545,6 +577,215 @@ After an error, look at [what is known about the file](exitcodes.md#what-happene
 - [`control`](#control) with `reset` asks the ADS device in `--target`, such as one PLC runtime, and does not wait.
 - It is experimental, and was tested with simulated devices only.
 
+## system info
+
+`adsctl system info` reads the name and platform of the computer, the name of the active TwinCAT project, the version of TwinCAT, and the clock, in UTC and as it shows. The device does not tell its time zone. Not every device tells each of them: the others are shown with exit code 7.
+
+This command and those below, up to [`request`](#request), are **experimental**. They reach services of the TwinCAT system at AMS ports of their own, so a port in `--target` is not used. Beckhoff documents some of the requests; the rest comes from the source of other implementations. They were tested with simulated devices and not with a TwinCAT device. Those that change something need `--yes`, are sent once, and have an [outcome](exitcodes.md).
+
+## system set-time
+
+`adsctl system set-time now --yes` sets the clock to that of this computer, and `set-time 2026-12-28T14:30:00Z` to that time. With `--local`, the device gets what the time reads in its own time zone, as its local time. Programs that measure with the clock see a jump.
+
+## system shared-cores
+
+`adsctl system shared-cores 3 --yes` sets how many processor cores the operating system uses too; the others are for TwinCAT only. `reset` gives all of them back. It holds from the next start of the computer on. With too few cores the operating system may not work.
+
+## system start-program
+
+`adsctl system start-program 'C:\Tools\backup.exe' --yes` starts a program on the device. **It can do anything there.** The device tells whether it started it, and not what became of it.
+
+| Flag | Meaning |
+|---|---|
+| `--arguments` | Arguments, as one text |
+| `--directory` | Directory of the device in which it runs |
+| `--hidden` | Without a window |
+
+## system shutdown
+
+`adsctl system shutdown --yes` shuts the computer down. **Every program on it ends, also the PLC**, and somebody has to switch it on again. With `--restart` it starts again. `--after 10s` lets the device wait before. adsctl does not wait: when the device goes down before it answers, the outcome is `unknown`. To start TwinCAT only, use [`system restart`](#system-restart).
+
+## registry list
+
+`adsctl registry list 'HKLM\SOFTWARE\Beckhoff\TwinCAT3'` lists the keys below a key of the registry of Windows, and its values. A key begins with `HKLM`, `HKCU` or `HKCR`, or their long names. The name of the default value is empty. A key that does not exist looks like an empty one. Each entry takes a request.
+
+## registry read
+
+`adsctl registry read 'HKLM\SOFTWARE\Example' Line` reads the bytes of one value, as hex: this request does not tell the type.
+
+## registry write
+
+`adsctl registry write 'HKLM\SOFTWARE\Example' Line REG_DWORD 4 --yes` writes a value, and makes its key when there is none. The value that was there is gone.
+
+| Type | Value |
+|---|---|
+| `REG_SZ`, `REG_EXPAND_SZ` | A text of ASCII |
+| `REG_MULTI_SZ` | Several texts, an argument each |
+| `REG_DWORD`, `REG_QWORD` | A number, decimal or `0x` |
+| `REG_BINARY`, `REG_NONE` | Bytes in hex |
+
+## registry delete
+
+`adsctl registry delete 'HKLM\SOFTWARE\Example' --yes` deletes a key **with everything below it**. Nothing brings it back, and adsctl does not look at what is there. A key directly below a root is refused.
+
+## registry export
+
+`adsctl registry export 'HKLM\SOFTWARE\Example' > example.reg` prints a key with all its values and keys, in the form of the registry editor of Windows with the first line `REGEDIT4`. regedit reads the file: that was tested on Windows Server 2025. A text with control characters, such as an end of line, is in there as `hex(1)`.
+
+A key or value whose name is not printable ASCII is left out, and so is a text that is not ASCII, because how the device encodes it is not known. A warning names each, `complete` in the JSON is false, and the exit code is 7. Each key and value takes a request, so this is no snapshot. More than 16 MiB is refused with exit code 8.
+
+## registry import
+
+`adsctl registry import example.reg --yes` writes the values of such a file, or of stdin with `-`. It reads both forms of regedit: `REGEDIT4`, and `Windows Registry Editor Version 5.00` in UTF-16 or bytes.
+
+- The whole file is checked before anything is sent. Without `--yes` nothing is sent either: exit code 3 says that the file is wrong, and 2 that only `--yes` is missing.
+- Each value is one request, in the order of the file. adsctl stops at the first that is not accepted, repeats nothing and undoes nothing. The result has the outcome of each: `--format json` lists them. The exit code is 7 when some were accepted.
+- A file can delete keys, with everything below them: `[-HKEY_LOCAL_MACHINE\...]`. That needs `--delete-keys` too.
+- ADS has no request to delete one value (`"name"=-`): such a file is refused. **A key without values is not made**: ADS has no request for it, because a key is made with its first value. stderr has a warning, and `notMade` in the JSON lists them. A key that only has keys with values below it is made with those. So a key without values that was exported is missing after the import.
+- Texts and names that are not ASCII are refused, and types other than those of `registry write`.
+
+A file that `adstool` exported has the bytes of each `dword` the other way round, and nothing in it tells. **Do not import it**: [adstool.md](adstool.md#files-of-the-registry).
+
+## diagnosis list
+
+`adsctl diagnosis list` lists the modules of the hardware diagnosis (MDP) that industrial PCs of Beckhoff have, with their type and ID. An ID can be another one after a start of the device. `TABLES` is the index of the first table of a module, `-` when the ID is too large for one.
+
+## diagnosis read
+
+`adsctl diagnosis read 0x8010:1 --type UINT` reads an entry of a table. Beckhoff documents the tables of each type of module. Without `--type` it prints the bytes.
+
+## diagnosis write
+
+`adsctl diagnosis write 0x8011:2 1 --type UINT --yes` writes an entry; with `--hex` the value is bytes. Some entries configure the computer, such as its IP address.
+
+## realtime status
+
+`adsctl realtime status` reads how much of the processor the real-time system uses and may use, how the cores are divided, and the latency on each of its cores. No source gives the unit of the latency; TwinCAT shows microseconds.
+
+## realtime task
+
+`adsctl realtime task 350` reads the counters of a task by its AMS port: its cycles, the time it computed and the time from the start to the end of its cycles, and, when the device tells, how many cycles took too long. The first three start again at 0 after their largest value.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--cycle` | | Cycle time of the task, which the device does not tell: adsctl reads twice and prints the load |
+| `--interval` | `1s` | Time between the two readings, at most `5m` |
+
+## realtime reset-latency
+
+`adsctl realtime reset-latency 1 --yes` starts the maximum latency of a core anew, also for others who read it.
+
+## realtime reset-exceeded
+
+`adsctl realtime reset-exceeded 350 --yes` sets the count of cycles that took too long to 0.
+
+## router status
+
+`adsctl router status` reads the memory of the AMS router, and how much is registered at it. The routes are with [`route list`](#route-list).
+
+## router ports
+
+`adsctl router ports` lists the ports that are registered at the router, with their names and what is known about each.
+
+## router pci
+
+`adsctl router pci 0x15EC:0x5000` finds the PCI devices of a kind, vendor and device, and with two more numbers the vendor and number of the subsystem. A device reports a limited number: a warning says when there are more.
+
+## license list
+
+`adsctl license list` lists the licences with their products, status and end. **The IDs identify the device: treat the output as private.**
+
+## license system
+
+`adsctl license system` reads the ID that licences of the device are made for, the platform level and the number of the volume licence.
+
+## log watch
+
+`adsctl log watch` prints the messages that the logger gets from now on, until a signal ends it. They can have names and values of the application.
+
+| Flag | Meaning |
+|---|---|
+| `--count`, `-n` | End after this many messages |
+| `--duration` | End after this time; with `--count`, exit code 5 when there were fewer |
+
+## log write
+
+`adsctl log write 'Recipe 4 loaded' --yes` writes a message to the logger. The logger does not answer, so the outcome is `unknown` with exit code 0: do not take it for a proof that the message is there.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--kind` | `hint` | `hint`, `warning` or `error` |
+| `--sender` | `adsctl` | Name of the sender, at most 19 bytes |
+| `--message-box` | off | Opens a window on the device |
+
+## ethercat masters
+
+`adsctl ethercat masters` lists the I/O devices of TwinCAT. An EtherCAT master has a NetID of its own: give it in `--target` to the other `ethercat` commands. The host stays the same.
+
+## ethercat slaves
+
+`adsctl ethercat slaves` lists the slaves of a master with state, links and identity. The list takes several requests. When the slaves are not the same before and after, the error is `slaves_changed`.
+
+## ethercat state
+
+`adsctl ethercat state` reads the state of the master, and `adsctl ethercat state 1001` that of a slave.
+
+## ethercat set-state
+
+`adsctl ethercat set-state safeop --yes` asks the master for a state, `init`, `preop`, `boot`, `safeop` or `op`, and with it all slaves; with an address, one slave. **Outputs can change or go off, and with them a machine.** `accepted` says that the master took the request: read the state to see when it is there.
+
+## ethercat errors
+
+`adsctl ethercat errors 1001` reads the CRC errors of each port of a slave.
+
+## ethercat frames
+
+`adsctl ethercat frames` reads how many frames the master sent and lost. `adsctl ethercat frames reset --yes` sets the counters to 0, also for others.
+
+## ethercat clocks
+
+`adsctl ethercat clocks` reads the statistics of the distributed clocks, which a master has after `adsctl ethercat clocks start --yes`. `adsctl ethercat clocks stop --yes` ends them and `adsctl ethercat clocks clear --yes` sets them to 0. No source gives the units.
+
+## ethercat datagram
+
+`adsctl ethercat datagram BRD 0 0x130 --yes` sends one EtherCAT datagram with 4 bytes to the bus and prints what came back. Types that write take the bytes: `datagram FPWR 1001 0x120 01000000 --yes`. **A write can change any register of a slave while the machine runs.** Some registers also change when they are read, so every type needs `--yes`.
+
+## ethercat coe list
+
+`adsctl ethercat coe list 1001` lists the indexes of the objects of a slave.
+
+## ethercat coe read
+
+`adsctl ethercat coe read 1001 0x1018:1 --type UDINT` reads an object. Without `--type` it prints the bytes, and with `--complete` all subindexes at once.
+
+## ethercat coe write
+
+`adsctl ethercat coe write 1001 0x8010:1 4000 --type UINT --yes` writes an object; with `--hex` the value is bytes. It can configure a drive or an output that is in use.
+
+## ethercat soe read
+
+`adsctl ethercat soe read 1001 S-0-0036 --type INT` reads a parameter of a servo drive, given as `S-0-0036`, `P-0-0100` or a number.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--drive` | `0` | Drive in a slave with several |
+| `--element` | `value` | Part: `value`, `name`, `attribute`, `unit`, `minimum`, `maximum`, `default` or `status` |
+| `--type` | | Elementary type; bytes without it |
+
+## ethercat soe write
+
+`adsctl ethercat soe write 1001 S-0-0036 100 --type INT --yes` writes the value of a parameter. It can configure a drive that is moving.
+
+## request
+
+`adsctl request --group 0xF003 --offset 0 --length 4 --hex 4d61696e2e7800 --yes` sends one ADS ReadWrite request with your own bytes, to the port in `--target`, and prints the answer. What it does depends on the index group, so it always needs `--yes`. This example opens a handle. For a request that only reads or writes, use [`read`](#read) and [`write`](#write) with `--group` and `--offset`.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--group`, `-g`; `--offset`, `-o` | | Where to |
+| `--length`, `-l` | `0` | Bytes to read at most |
+| `--hex` | none | Bytes to send |
+
 ## serve
 
 `adsctl serve` simulates a device, or several behind one address. See [serve.md](serve.md).
@@ -572,6 +813,45 @@ export ADSCTL_HOST=127.0.0.1 ADSCTL_TARGET=127.0.0.1.1.1
 adsctl symbols
 adsctl write Main.counter 6 --yes
 adsctl read Main.counter Main.name
+```
+
+### Look at the health of a device
+
+```sh
+adsctl system info
+adsctl realtime status
+adsctl realtime task 350 --cycle 10ms --interval 5s
+adsctl router status
+adsctl license list
+adsctl log watch
+```
+
+### Find an EtherCAT slave with a problem
+
+The master has a NetID of its own, which the first command prints. The others take it in `--target`:
+
+```sh
+adsctl ethercat masters
+adsctl ethercat slaves -t 192.0.2.10.2.1
+adsctl ethercat frames -t 192.0.2.10.2.1
+adsctl ethercat errors 1001 -t 192.0.2.10.2.1
+adsctl ethercat coe read 1001 0x1008 -t 192.0.2.10.2.1
+```
+
+### Back up a key of the registry, and put it back
+
+```bash
+adsctl registry export 'HKLM\SOFTWARE\Example' > example.reg
+adsctl registry import example.reg --yes
+```
+
+The import writes what is in the file. Values that were added since stay.
+
+### Change a value of the registry, and keep the old one
+
+```sh
+adsctl registry list 'HKLM\SOFTWARE\Example' --format json > before.json
+adsctl registry write 'HKLM\SOFTWARE\Example' Line REG_DWORD 4 --yes
 ```
 
 ### Use Secure ADS

@@ -1,0 +1,1 @@
+Microsoft Windows Server 2025 Datacenter 10.0.26100, regedit.exe 10.0.26100.32860 (WinBuild.160101.0800)

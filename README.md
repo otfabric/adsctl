@@ -96,6 +96,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl route add-with-password device` | Adds the first route, with a password **in clear** | **yes** |
 | `adsctl route add-secure device` | Adds the first route with Secure ADS, with a password in TLS (experimental) | **yes** |
 | `adsctl file list pattern` | Lists files and directories of a device (experimental) | no |
+| `adsctl file find path` | Lists a directory with everything below it (experimental) | no |
 | `adsctl file read path [local-file]` | Reads a file to stdout or to a local file (experimental) | no |
 | `adsctl file write path local-file` | Writes a whole file and reads it back to compare (experimental) | **yes** |
 | `adsctl file append path local-file` | Adds to the end of a file (experimental) | **yes** |
@@ -104,6 +105,43 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl system state` | State and version of the TwinCAT system | no |
 | `adsctl system description` | What the device says about its hardware and system, as XML | no |
 | `adsctl system restart` | Starts TwinCAT again and waits until it runs (experimental) | **yes**, it stops every PLC program |
+| `adsctl system info` | Name, platform, project, version and clock of the computer (experimental) | no |
+| `adsctl system set-time time\|now` | Sets the clock (experimental) | **yes** |
+| `adsctl system shared-cores count\|reset` | Sets how many processor cores the operating system uses (experimental) | **yes** |
+| `adsctl system start-program path` | Starts a program on the computer (experimental) | **yes** |
+| `adsctl system shutdown` | Shuts down or restarts the computer (experimental) | **yes**, everything on it ends |
+| `adsctl registry list key` | Lists the keys and values of the registry of Windows (experimental) | no |
+| `adsctl registry read key name` | Reads the bytes of a value (experimental) | no |
+| `adsctl registry write key name type value...` | Writes a value, and makes its key (experimental) | **yes** |
+| `adsctl registry delete key` | Deletes a key with everything below it (experimental) | **yes** |
+| `adsctl registry export key` | Prints a key with everything below it as a `.reg` file (experimental) | no |
+| `adsctl registry import file` | Writes the values of a `.reg` file (experimental) | **yes** |
+| `adsctl diagnosis list` | Lists the modules of the hardware diagnosis of an industrial PC (experimental) | no |
+| `adsctl diagnosis read index:subindex` | Reads an entry of it (experimental) | no |
+| `adsctl diagnosis write index:subindex value` | Writes an entry (experimental) | **yes** |
+| `adsctl realtime status` | Load, processor cores and latency of the real-time system (experimental) | no |
+| `adsctl realtime task port` | What a task counts, and its load (experimental) | no |
+| `adsctl realtime reset-latency core` | Starts the maximum latency anew (experimental) | **yes** |
+| `adsctl realtime reset-exceeded port` | Sets the count of cycles that took too long to 0 (experimental) | **yes** |
+| `adsctl router status` | Memory of the AMS router (experimental) | no |
+| `adsctl router ports` | Ports that are registered at the router (experimental) | no |
+| `adsctl router pci vendor:device` | Finds PCI devices (experimental) | no |
+| `adsctl license list` | Licences with their products (experimental) | no |
+| `adsctl license system` | System ID, platform level and volume licence (experimental) | no |
+| `adsctl log watch` | Prints the messages of the logger as they come (experimental) | no |
+| `adsctl log write text` | Writes a message to the logger (experimental) | **yes** |
+| `adsctl ethercat masters` | I/O devices, such as EtherCAT masters, with their NetIDs (experimental) | no |
+| `adsctl ethercat slaves` | Slaves of a master with states and identity (experimental) | no |
+| `adsctl ethercat state [address]` | State of a master or a slave (experimental) | no |
+| `adsctl ethercat errors address` | CRC errors of the ports of a slave (experimental) | no |
+| `adsctl ethercat frames` | Frames that a master sent and lost (experimental) | no |
+| `adsctl ethercat clocks` | How far the distributed clocks are apart (experimental) | no |
+| `adsctl ethercat set-state state [address]` | Asks a master or a slave for another state (experimental) | **yes**, outputs can go off |
+| `adsctl ethercat frames reset`, `adsctl ethercat clocks start\|stop\|clear` | Resets counters, or runs statistics (experimental) | **yes** |
+| `adsctl ethercat datagram type position register [hex]` | Sends an EtherCAT datagram to the bus (experimental) | **yes** |
+| `adsctl ethercat coe list\|read\|write` | Objects of a slave (experimental) | `write` |
+| `adsctl ethercat soe read\|write` | Parameters of a servo drive (experimental) | `write` |
+| `adsctl request` | One ADS ReadWrite request with your own bytes | **yes**, it depends on the index group |
 | `adsctl serve` | Simulates a device, or several behind one address | its own symbols |
 | `adsctl version` | Prints the version | |
 | `adsctl completion` | Generates a shell completion script | |
@@ -123,6 +161,7 @@ A command that can change a device sends nothing without `--yes`, and no passwor
 | [docs/serve.md](docs/serve.md) | The simulator and its configuration file |
 | [docs/exitcodes.md](docs/exitcodes.md) | Exit codes and errors |
 | [docs/json-output.md](docs/json-output.md) | JSON documents |
+| [docs/adstool.md](docs/adstool.md) | Each command of Beckhoff's adstool, and the one of adsctl |
 | [LIMITATIONS.md](LIMITATIONS.md) | What adsctl cannot do |
 | [TESTING.md](TESTING.md) | Tests, and the implementations adsctl is tested against |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [RELEASE.md](RELEASE.md) | |

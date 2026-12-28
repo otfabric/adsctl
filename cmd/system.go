@@ -18,9 +18,9 @@ import (
 )
 
 func newSystemCmd(a *app) *cobra.Command {
-	cmd := group("system", "Read the state of the TwinCAT system, or restart it", `What the system service of TwinCAT, at AMS port 10000, says about the device. A port in
+	cmd := group("system", "Read the state of the TwinCAT system and its computer, restart it, or change it", `What the system service of TwinCAT, at AMS port 10000, says about the device. A port in
 --target is not used. adsctl info and adsctl state ask the ADS device in --target.`, "  adsctl system state -H 192.0.2.10 -t 192.0.2.10.1.1")
-	cmd.AddCommand(newSystemStateCmd(a), newSystemDescriptionCmd(a), newSystemRestartCmd(a))
+	cmd.AddCommand(newSystemInfoCmd(a), newSystemStateCmd(a), newSystemDescriptionCmd(a), newSystemRestartCmd(a), newSystemSetTimeCmd(a), newSystemSharedCoresCmd(a), newSystemStartProgramCmd(a), newSystemShutdownCmd(a))
 	return cmd
 }
 

@@ -33,7 +33,7 @@ TwinCAT device was tested.
 A path is that of the device, such as 'C:\TwinCAT\3.1\Boot\x.xml': put it in quotes,
 because a shell changes backslashes. With --boot it is relative to the boot directory
 of TwinCAT. Only printable ASCII can be sent, 255 characters at most.`, `  adsctl file list 'C:\Recipes\*'`)
-	cmd.AddCommand(newFileListCmd(a), newFileReadCmd(a), newFileWriteCmd(a), newFileAppendCmd(a), newFileRenameCmd(a), newFileDeleteCmd(a))
+	cmd.AddCommand(newFileListCmd(a), newFileFindCmd(a), newFileReadCmd(a), newFileWriteCmd(a), newFileAppendCmd(a), newFileRenameCmd(a), newFileDeleteCmd(a))
 	return cmd
 }
 
@@ -97,6 +97,17 @@ func newFileEntry(e adscodec.FileEntry) fileEntry {
 	return f
 }
 
+func fileRow(name string, e adscodec.FileEntry) []string {
+	size, modified := strconv.FormatUint(e.Size, 10), "-"
+	if e.IsDir() {
+		size = "<dir>"
+	}
+	if !e.Modified.IsZero() {
+		modified = e.Modified.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	return []string{output.Safe(name), size, modified}
+}
+
 func newFileListCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list <pattern>",
@@ -119,16 +130,8 @@ same answer.`,
 			rows := [][]string{{"NAME", "SIZE", "MODIFIED"}}
 			for _, e := range list {
 				entry := newFileEntry(e)
-				size := strconv.FormatUint(e.Size, 10)
-				if entry.Directory {
-					size = "<dir>"
-				}
-				modified := "-"
-				if entry.Modified != "" {
-					modified = e.Modified.UTC().Format("2006-01-02T15:04:05Z")
-				}
 				entries = append(entries, entry)
-				rows = append(rows, []string{output.Safe(entry.Name), size, modified})
+				rows = append(rows, fileRow(entry.Name, e))
 			}
 			return a.result("file list", output.Table(rows), struct {
 				Files []fileEntry `json:"files"`

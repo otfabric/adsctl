@@ -44,12 +44,48 @@ A command that ends by itself writes one document:
 | `route add-secure` | `device`, `tls` as in `info`, `outcome` |
 | `route remove` | `device`, `name`, `outcome` |
 | `file list` | `files`: a list of `name`, `directory`, `size`, `modified` (UTC, not present when the device gives none) and `attributes` (a number, as in Windows). A name that is not printable ASCII also has `nameHex`, its bytes |
+| `file find` | `files`: a list of `path` and the keys of a file in `file list`. `complete`: whether nothing is missing. `incomplete`: a list of `path` and `error`, for each directory that was not listed, or only in part |
 | `file read` | `path`, `localFile`, `bytes` |
 | `file write`, `file append` | `path`, `outcome`, and the [report](#files) |
 | `file rename`, `file delete` | `path`, `outcome`, and for a rename `to` |
 | `system state` | The keys of `state`, `version` (of TwinCAT), `restartIndex`, `platform`, `os`, `flags`, and `flagNames`, of the flags that are known |
 | `system restart` | `device`, the keys of `state` and `restartIndex` after the restart, `seconds`, `outcome` |
 | `system description` | `description`: the XML text |
+| `system info` | `hostName`, `platform`, `project`, `version`, `time` (UTC) and `localTime` (without a time zone); `errors`, by these names, for those that the device refused |
+| `system set-time` | `time`, `local`, `outcome` |
+| `system shared-cores` | `cores` or `reset`, `outcome` |
+| `system start-program` | `path`, `outcome` |
+| `system shutdown` | `restart`, `afterSeconds`, `outcome` |
+| `registry list` | `keys`: a list of names. `values`: a list of `name`, `type` (as Windows names it, or its number), `value` (a number, a text or a list of texts; not present for bytes, and for a text that is not ASCII) and `hex` |
+| `registry read` | `name`, `hex` |
+| `registry write` | `key`, the keys of a value in `registry list`, `outcome` |
+| `registry delete` | `key`, `outcome` |
+| `registry export` | `keys`: a list of `key`, with its long root, and `values` as in `registry list`. `complete`: false when something was left out |
+| `registry import` | `changes`: a list of `line`, `key`, `name` (not present for a key that is deleted), `outcome` and `error`. `accepted`: how many were. `notMade`: keys without values |
+| `diagnosis list` | `modules`: a list of `type`, `id` and `index`, of the first table |
+| `diagnosis read`, `ethercat coe read`, `ethercat soe read` | A [value](#values); `type` and `value` with `--type` only |
+| `diagnosis write`, `ethercat coe write`, `ethercat soe write` | `name`, `hex`, `outcome` |
+| `realtime status` | `loadPercent`, `loadLimitPercent`, `cores` (`shared`, `isolated`, `realtime`, a list of their numbers, `type`, `family`, `clock`), `latency`: a list of `processor`, `current`, `maximum`, `limit`; `errors` as in `system info` |
+| `realtime task` | `cycles`, `cpu100ns`, `total100ns` (in units of 100 ns, as the device counts), `exceeded` when the device tells it, and with `--cycle` `load`: `cycles`, `cpuMicroseconds` and `totalMicroseconds` of each cycle, `loadPercent` |
+| `realtime reset-latency` | `processor`, `current`, `maximum`, `limit`, `outcome` |
+| `realtime reset-exceeded` | `port`, `outcome` |
+| `router status` | `memory`, `available` (bytes), `ports`, `drivers`, `transports`, `debugging`, `mailboxSize`, `mailboxUsed` |
+| `router ports` | `ports`: a list of `port`, `name`, `nameHex` (when the name is not ASCII), `fixed`, `type`, `queue`, `attributes` (a number) and `properties`, those that are known |
+| `router pci` | `found`, and `devices`: a list of `bus`, `slot`, `address`, `interrupt`, `baseAddresses`, `sizes` |
+| `license list` | `licenses`: a list of `id`, `name`, `orderNumber`, `status` (a number, 0 is valid), `valid`, `expires`, `instances`, `used`, `volume` |
+| `license system` | `systemId`, `platform`, `volume`; `errors` as in `system info` |
+| `log write` | `outcome`, which is always `unknown` |
+| `ethercat masters` | `devices`: a list of `id`, `type`, `name`, `nameHex`, and `netId` or `error` |
+| `ethercat slaves` | `slaves`: a list of `address`, `vendor`, `product`, `revision`, `serial`, `state`, `fault` (bits), `link`, and `error` when the master did not give the identity |
+| `ethercat state` | `state`; for a slave also `address`, `fault`, `link` |
+| `ethercat set-state` | `state`, `address`, `outcome` |
+| `ethercat errors` | `address`, `ports`: four numbers, A to D |
+| `ethercat frames` | `time`, `cyclic`, `lostCyclic`, `acyclic`, `lostAcyclic` |
+| `ethercat clocks` | `count`, `positive`, `negative`, `maximum`, `positiveClasses`, `negativeClasses` |
+| `ethercat frames reset`, `ethercat clocks start`, `stop`, `clear` | `outcome` |
+| `ethercat datagram` | `type`, `position`, `register`, `hex`, `workingCounter`, `outcome` |
+| `ethercat coe list` | `address`, `objects`: a list of indexes |
+| `request` | `indexGroup`, `indexOffset`, `hex`: the answer, `outcome` |
 
 ### Files
 
@@ -83,11 +119,15 @@ In `value`, an enumeration is always its number, also inside a structure, so tha
 
 ## Streams
 
-`watch`, `state --watch` and `serve` write one document on each line (JSON Lines), with a `type` and a `record`:
+`watch`, `state --watch`, `log watch` and `serve` write one document on each line (JSON Lines), with a `type` and a `record`:
 
 ```json
 {"schemaVersion":"1.0","type":"sample","record":{"time":"2026-12-24T17:20:52.393635Z","name":"Main.x","type":"INT","value":1,"hex":"0100"}}
 ```
+
+### log watch
+
+`message` has `time`, `kind` (a number), `levels` (`hint`, `warning`, `error`), `port`, `sender`, `text` and `lost`, the messages that were dropped before it. A sender or text that is not ASCII, and not UTF-8 by its kind, also has `senderHex` or `textHex`.
 
 ### state
 

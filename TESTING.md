@@ -16,11 +16,11 @@ The tests of `cmd` run whole commands in the process, against `adsctl serve` on 
 
 ## Interoperability
 
-`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.10.0, pinned by digest in `interop/interop_test.go`. `ADS_INTEROP_<ADAPTER>_IMAGE` names another image. The pull request gate runs it on amd64 and arm64.
+`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.11.0, pinned by digest in `interop/interop_test.go`. `ADS_INTEROP_<ADAPTER>_IMAGE` names another image. The pull request gate runs it on amd64 and arm64.
 
 | Implementation | adsctl as client | `adsctl serve` |
 |---|---|---|
-| Beckhoff.TwinCAT.Ads (.NET, Beckhoff) | `info`, `state`, `symbols`, `read` by name and by address, `write`, `watch` with `--compat dotnet-notification-length`; `read`, `write` and `watch` of a structure, `read` and `write` of an array and an enumeration, `read` of an alias; `methods`, `watch --reconnect` of an array and an enumeration through three cuts of the connection; and `call` of seven methods: mixed sizes, outputs between inputs, a string, a structure, arrays, a `VAR_IN_OUT`, nothing; it has no sum commands, and `sum read` and `sum write` say so, or do without them and `write --members` too, with `--single-requests` | yes, with `--compat dotnet-add-notification`; sum read and sum write |
+| Beckhoff.TwinCAT.Ads (.NET, Beckhoff) | `info`, `state`, `symbols`, `read` by name and by address, `write`, `watch` with `--compat dotnet-notification-length`; `read`, `write` and `watch` of a structure, `read` and `write` of an array and an enumeration, `read` of an alias; `methods`, `watch --reconnect` of an array and an enumeration through three cuts of the connection; and `call` of seven methods: mixed sizes, outputs between inputs, a string, a structure, arrays, a `VAR_IN_OUT`, nothing; `request` for a handle; it has no sum commands, and `sum read` and `sum write` say so, or do without them and `write --members` too, with `--single-requests` | yes, with `--compat dotnet-add-notification`; sum read and sum write |
 | AdsLib (C++, Beckhoff) | it has no server | yes; discovery |
 | ads (Rust) | `discover`, `route add-with-password`, `sum write` and `read` by address, `read` and `write` of `%MD40` | yes; sum write, discovery. Its sum read is 0xF083, which go-ads does not have |
 | ads-client (Node.js) | it has no server | yes; sum read and sum write |
@@ -35,5 +35,7 @@ The server of ads keeps no route: the test of `route add-with-password` shows th
 `call` is tested against a server without a counter of online changes, so with `--allow-undetected-online-change`; online changes around a call only against a device made with go-ads.
 
 The `file` commands, `system` and `route list` run against the .NET server of ads-interop, and AdsLib reads the files after each step. Target description and routes come from Beckhoff's package SystemServer; **the files and the state come from code of ads-interop**, so they show nothing about TwinCAT. Refusals and local files are tested against a device made with go-ads.
+
+The commands for the services of the system, which are `registry`, `diagnosis`, `realtime`, `router`, `license`, `log`, `ethercat` and those of `system` from `system info` on, are tested against devices made with go-ads only: none of the references has a server for them. The servers of go-ads were tested with Beckhoff's adstool, for the services that it uses.
 
 `memory`, the inputs and outputs, `VARIANT`, unions, `write --pointer` and the elements in use of an array are tested against devices made with go-ads only, and so is `control`; `route add` and `route remove` against a device made with go-ads; a search by broadcast on the loopback address only.

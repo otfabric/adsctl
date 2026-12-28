@@ -2,6 +2,29 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.16.0
+
+**Date:** 2026-12-28
+**Previous release:** v0.15.0
+
+On go-ads v0.20.0. Commands for the services of the TwinCAT system besides the PLC. They are experimental: they were tested with simulated devices, and with no TwinCAT device. Commands, exit codes and JSON keys of before stay as they are.
+
+### Added
+
+- **`system info`**, `system set-time`, `system shared-cores`, `system start-program` and `system shutdown`: the computer of a device.
+- **`registry list`**, `read`, `write`, `delete`, `export` and `import`: the registry of Windows, also as `.reg` files. An import checks the whole file first, stops at the first value that is not accepted, and says for each what became of it.
+- **`file find`**: a directory of a device with everything below it, with limits for entries, bytes and depth. What could not be listed is named, with exit code 7.
+- [docs/adstool.md](docs/adstool.md) compares each command of Beckhoff's adstool with adsctl.
+- **`realtime status`** and `realtime task`: load, processor cores, latency, and what a task counts, with its load. `realtime reset-latency` and `reset-exceeded` start two of them anew.
+- **`router status`**, `router ports` and `router pci`; **`license list`** and `license system`.
+- **`log watch`** prints the messages of the logger as they come, and `log write` writes one. The logger does not answer, so the outcome of that is `unknown`.
+- **`ethercat`**: masters, slaves with their states and errors, frames, clocks, datagrams, and the objects (`coe`) and drive parameters (`soe`) of a slave.
+- **`diagnosis list`**, `read` and `write`: the hardware diagnosis of an industrial PC.
+- **`request`**: one ADS ReadWrite request with your own bytes.
+- Each command that changes something needs `--yes`, is sent once and has an outcome.
+
+---
+
 ## v0.15.0
 
 **Date:** 2026-12-28
