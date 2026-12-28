@@ -8,7 +8,7 @@
 | 4 | `transport` | No connection, or it was lost (`ExitTransport`) |
 | 5 | `timeout` | No answer in time, or fewer samples than `--count` within `--duration` (`ExitTimeout`) |
 | 6 | `protocol` | The device answered with an error, or with something that is not valid ADS (`ExitProtocol`) |
-| 7 | `partial` | The output is incomplete (`ExitPartial`): `read` got some of the symbols, not all; an item of `sum read` or `sum write`, or a member of `write --members`, failed; the device did not tell the size of every area of `memory`, or everything for `system info`, `realtime status`, `license system`, `axis list` or `axis status`; the device acknowledged a `call`, but its result cannot be shown; a part of the search of `discover` failed; `file find` could not list every directory; `registry export` left something out, or `registry import` stopped before its end; `snapshot save` could not save every variable, `snapshot inspect` left out values that were too long, or not everything of `snapshot restore` is written and verified; the file changed during `file read`; `watch --fail-on-overflow` lost a sample; or `watch --fail-on-gap` found that samples may be missing |
+| 7 | `partial` | The output is incomplete (`ExitPartial`): `read` got some of the symbols, not all; an item of `sum read` or `sum write`, or a member of `write --members`, failed; the device did not tell the size of every area of `memory`, or everything for `system info`, `realtime status`, `license system`, `axis list` or `axis status`; the device acknowledged a `call`, but its result cannot be shown; a part of the search of `discover` failed; `file find` could not list every directory; `registry export` left something out, or `registry import` stopped before its end; `project backup` could not read every file, or the files changed meanwhile; not everything of `project restore` is written and verified; `realtime reset-latency all` did not reset every core; `snapshot save` could not save every variable, `snapshot inspect` left out values that were too long, or not everything of `snapshot restore` is written and verified; the file changed during `file read`; `watch --fail-on-overflow` lost a sample; or `watch --fail-on-gap` found that samples may be missing |
 | 8 | `unsupported` | The device does not have the service, or adsctl does not support the type or size (`ExitUnsupported`) |
 | 9 | `permission` | The device denied access, or its router refused the certificate (`ExitPermission`) |
 | 10 | `internal` | The output could not be written, or a bug (`ExitInternal`). For a change, look at its [outcome](#did-the-write-happen) |
@@ -43,6 +43,8 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `method_not_found` | `protocol` | The device does not list this method for the type of the instance. Nothing was called |
 | `ads_error` | `protocol` | Any other ADS error; `adsError` has its number |
 | `invalid_answer` | `protocol` | |
+| `slaves_changed` | `protocol` | `ethercat slaves`: the slaves were not the same before and after the list. Run the command again |
+| `no_state` | `protocol` | `state --watch`: the device ended the subscription, so its state is not known |
 | `stale_types` | `protocol` | The PLC program changed after adsctl looked up the symbols or read the type table. Nothing was written. Not every device tells about an [online change](commands.md#online-changes) |
 | `unsupported` | `unsupported` | ADS error 0x701 |
 | `unsupported_type` | `unsupported` | |
@@ -77,7 +79,7 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 
 ## Did the write happen?
 
-A timeout or a lost connection does not prove that nothing was written. Every error of `write`, `sum write`, `call`, `control`, `route add`, `route remove`, `route enable`, `route disable`, `route add-with-password`, `file write`, `file append`, `file rename`, `file delete`, `snapshot restore` and `project restore` has an `outcome`, also on a line of its own in text. Only a command line that cannot be parsed has none: nothing was sent then.
+A timeout or a lost connection does not prove that nothing was written. Every error of a command that needs `--yes` has an `outcome`, also on a line of its own in text. Only a command line that cannot be parsed has none: nothing was sent then.
 
 | `outcome` | Meaning |
 |---|---|

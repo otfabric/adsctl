@@ -180,14 +180,15 @@ A command that can change a device sends nothing without `--yes`, and no passwor
 
 | Document | Contents |
 |---|---|
-| [docs/commands.md](docs/commands.md) | Every command and flag, with recipes |
+| [docs/commands.md](docs/commands.md) | Every command and flag, with recipes and a [table of where each command is shown](docs/commands.md#where-each-command-is-shown) |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | From "no answer" to a value, step by step |
 | [docs/serve.md](docs/serve.md) | The simulator and its configuration file |
 | [docs/exitcodes.md](docs/exitcodes.md) | Exit codes and errors |
 | [docs/json-output.md](docs/json-output.md) | JSON documents |
 | [docs/adstool.md](docs/adstool.md) | Each command of Beckhoff's adstool, and the one of adsctl |
 | [LIMITATIONS.md](LIMITATIONS.md) | What adsctl cannot do |
-| [TESTING.md](TESTING.md) | Tests, and the implementations adsctl is tested against |
+| [TESTING.md](TESTING.md) | Tests, what each kind shows, and the implementations adsctl is tested against |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How a command is built, and how a change gets its outcome |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [RELEASE.md](RELEASE.md) | |
 
 ## License
