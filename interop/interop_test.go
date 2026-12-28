@@ -27,15 +27,15 @@ const subnet = "10.215.0."
 // The adapters of ads-interop.
 var adapters = []string{"beckhoff-dotnet", "adslib", "ads-rs", "ads-client", "ads-async", "plc4x", "pyads"}
 
-// The images of ads-interop v0.10.0, from the manifest.json of its release.
+// The images of ads-interop v0.11.0, from the manifest.json of its release.
 var images = map[string]string{
-	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:e8aec70e3c64ac8d8f99809b1d33011d8859a0f0c8958d5af0d74f25e0af8353",
-	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:8b3e66101ec4921c38a5b439d68bb1b29a9bf901b48dcd16602f4e1b06414db8",
-	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:1d8807f7fc11f0c86fc23c5bc3d27fb5b3a2327d28b19ad69944776126ac959c",
-	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:9899b9b42ba60d35fe22c9e9fca0c7d278a0dbb3efb59aeee15a380bd9930bac",
-	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:f9bdb80f08e39db60b61bdc381d4e32192120f2271271aeb3e1449e3ee6df056",
-	"plc4x":           "ghcr.io/otfabric/ads-interop-plc4x@sha256:b865fd830c4b3cfc2d50731fcb4e128ecf10e3447eeb12c08a44a0e11ebb76b0",
-	"pyads":           "ghcr.io/otfabric/ads-interop-pyads@sha256:932c56c702a4b3d083c4eade859276893a5cd63f32ade45cb0a58b844e61fa20",
+	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:5b257f77b7ef6eebfbe873c2bdfc89169a37d8abcfbe189a339df65e2c6bf079",
+	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:6ada666bc9cd4b42a37c3b297a3fda3943de7990bb1347d51a0dd3c8c0b9af34",
+	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:443fefe0f4b683b4aba7581b9d9c5ad64e2aa43f84f0b1be439e909fbdc8ebd9",
+	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:08ec2b46d329d26b9f56dcf2b29bcada46c8d4630d7ed86118c90cb3972e4e04",
+	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:a12580e7036b38d362d8d0e74d1d09a7fecca98b5ab81083feb311a1efc93681",
+	"plc4x":           "ghcr.io/otfabric/ads-interop-plc4x@sha256:0dd9efc6ed201b9f49fd211ab10858ea709976050ea42b4bc81c4774cc706384",
+	"pyads":           "ghcr.io/otfabric/ads-interop-pyads@sha256:06476ae9f52420a22b4698060d046c0664b6ddcee7fe53f5babb5bec7a8fa42a",
 }
 
 // image returns the image of an adapter: the pinned one, unless
@@ -160,6 +160,9 @@ func testFiles(t *testing.T, net string) {
 		{step{0, "wrote", "4", []string{"file", "write", "b.bin", "-", "--yes", "--boot"}}, `\boot\b.bin`, "34"},
 		{step{0, "accepted to rename", "", []string{"file", "rename", `\data\a.bin`, `\data\c.bin`, "--yes"}}, `\data\c.bin`, "3233"},
 		{step{0, "c.bin", "", []string{"file", "list", `\data\*`}}, `\data\a.bin`, "error"},
+		{step{0, `\data\c.bin`, "", []string{"file", "find", `\data`}}, "", ""},
+		{step{0, `\boot\b.bin`, "", []string{"file", "find", `\`}}, "", ""},
+		{step{6, "", "", []string{"file", "find", `\nothing`}}, "", ""},
 		{step{0, "23", "", []string{"file", "read", `\data\c.bin`}}, "", ""},
 		{step{0, "accepted to delete", "", []string{"file", "delete", `\data\c.bin`, "--yes"}}, `\data\c.bin`, "error"},
 		{step{6, "hint: the device has no file", "", []string{"file", "read", `\data\c.bin`}}, "", ""},
@@ -223,6 +226,7 @@ func testClient(t *testing.T, net string) {
 		{0, "Main.scratchDint = -123456 (DINT)", []string{"read", "Main.scratchDint"}},
 		{0, "wrote", []string{"write", "Main.scratchString", "caf\u00e9", "--yes"}},
 		{0, "(DINT)", []string{"@read", "Main.scratchDint"}},
+		{0, " (4 bytes)", []string{"request", "-g", "0xF003", "-o", "0", "-l", "4", "--hex", "4d61696e2e7363726174636844696e7400", "--yes"}}, // a handle for Main.scratchDint
 		{7, `= "café"`, []string{"read", "Main.scratchString", "Main.nope"}},
 		{6, "symbol not found", []string{"read", "Main.nope"}},
 		{0, `Main.struct1 = {"flag": true, "count": 77, "ratio": -0.25} (ST_Sample)` + "\nMain.array1 = [1, -2, 300, -400, 32767] (ARRAY [0..4] OF INT)\nMain.enum1 = Green (E_Color)\nMain.alias1 = 1234 (T_Level)\n",
