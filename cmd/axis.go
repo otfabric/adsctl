@@ -268,8 +268,8 @@ With --count, the exit code is 5 when --duration ends before.`,
 }
 
 func newAxisResetCmd(a *app) *cobra.Command {
-	return a.axisFunction("reset", "Reset the error of an axis (experimental)", `Reset an axis, which ends its error when the cause is gone. **An error can be what keeps a
-machine still**: look at the machine first. The answer of the device says that it took the
+	return a.axisFunction("reset", "Reset the error of an axis (experimental)", `Reset an axis, which ends its error when the cause is gone. An error can be what keeps a
+machine still: look at the machine first. The answer of the device says that it took the
 request, and not that the axis is ready: read "axis status" after it.`, (*client.Axis).Reset)
 }
 
