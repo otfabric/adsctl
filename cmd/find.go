@@ -5,6 +5,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -45,7 +46,8 @@ func newFileFindCmd(a *app) *cobra.Command {
 		Short: "List a directory of a device with everything below it (experimental)",
 		Long: `List a file or directory, and everything below it, with whole paths. --max-depth 1 stops at
 what is directly in the directory, and --max-depth 0 only looks whether the path exists.
-End the path with a separator for the root of a drive, which has no entry itself.
+End the path with a separator for the root of a drive, which has no entry itself: adsctl
+cannot tell an empty one from one that does not exist, and fails for both.
 
 Each directory takes requests of its own, so this is no snapshot. adsctl stops at
 --max-entries files and directories, or at --max-bytes of answers, and goes down 64
@@ -72,8 +74,10 @@ is not missing.`,
 		if err := adscodec.CheckFilePath(args[0], false); err != nil {
 			return errs.Invalid("%w", err)
 		}
-		return f.connect(a, cmd.Context(), func(ctx context.Context, files *client.Files) error {
-			found, err := find(ctx, files, args[0], bounds{depth, cmd.Flags().Changed("max-depth"), int(limit), int(size)})
+		return a.connect(cmd.Context(), &f.target, func(ctx context.Context, c *client.Client, d *client.Device) error {
+			// Each answer has one entry at most, and the client counts also those before a failure.
+			received := func() uint64 { return c.Stats().Answers * adscodec.FileEntryLen }
+			found, err := find(ctx, f.of(c, d), received, args[0], bounds{depth, cmd.Flags().Changed("max-depth"), int(limit), uint64(size)})
 			if err != nil {
 				return errs.File(err)
 			}
@@ -100,7 +104,21 @@ type bounds struct {
 	depth   uint
 	chosen  bool // the user gave the depth, so nothing is missing below it
 	entries int
-	bytes   int
+	bytes   uint64
+}
+
+const tooManyBytes = "--max-bytes was reached"
+
+// noEntry reports whether a path without the separator at its end is one that no search
+// finds: the root of a drive or a share, "." and "..".
+func noEntry(path string) bool {
+	parts := strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' })
+	if len(parts) == 0 {
+		return true
+	}
+	last := parts[len(parts)-1]
+	share := strings.HasPrefix(path, `\\`) && len(parts) <= 2
+	return share || last == "." || last == ".." || strings.HasSuffix(last, ":")
 }
 
 // directory is one that find has yet to list.
@@ -111,9 +129,10 @@ type directory struct {
 
 // find goes through the directories. No loop of links can keep it: its depth is bounded, and each
 // directory that is listed is one of the entries, which are bounded too. Only the list of one
-// directory can go past a bound before it is noticed, and that has a limit in go-ads. An error is
-// one about path itself; for any other the result says what is missing.
-func find(ctx context.Context, files *client.Files, path string, most bounds) (*foundFiles, error) {
+// directory can go past a bound before it is noticed, and that has a limit in go-ads. received
+// says how many bytes came until now. An error is one about path itself; for any other the result
+// says what is missing.
+func find(ctx context.Context, files *client.Files, received func() uint64, path string, most bounds) (*foundFiles, error) {
 	separator := `\`
 	if strings.Contains(path, "/") && !strings.Contains(path, separator) {
 		separator = "/"
@@ -126,18 +145,38 @@ func find(ctx context.Context, files *client.Files, path string, most bounds) (*
 	missing := func(path string, err error) {
 		all.Incomplete = append(all.Incomplete, notListed{path, errs.Classify(errs.File(err))})
 	}
-	root := strings.HasSuffix(path, separator)
-	if !root {
-		e, err := files.Stat(ctx, path)
+	name := strings.TrimRight(path, separator)
+	inside := name != path // only what is in it is asked for
+	list := func(directory string) ([]adscodec.FileEntry, error) {
+		return files.List(ctx, strings.TrimSuffix(directory, separator)+separator+"*")
+	}
+	var first []adscodec.FileEntry // of a root, which is listed once
+	if noEntry(name) {
+		// There is no entry to look for, so its content has to prove that it exists.
+		var err error
+		first, err = list(path)
+		if err == nil && len(first) == 0 {
+			err = fmt.Errorf("%q is empty or does not exist, which the device does not tell apart: %w", path, adscodec.CodeNotFound)
+		}
 		if err != nil {
 			return nil, err
 		}
-		if add(path, e); !e.IsDir() {
+	} else {
+		e, err := files.Stat(ctx, name)
+		switch {
+		case err != nil:
+			return nil, err
+		case inside && !e.IsDir():
+			return nil, errs.Invalid("%q is a file: leave out the %q at its end", name, separator)
+		case !inside:
+			add(path, e)
+		}
+		if !e.IsDir() {
 			all.Complete = true
 			return all, nil
 		}
 	}
-	stopped, received := "", 0 // why, when it did
+	stopped := "" // why, when it did
 	for left := []directory{{path, most.depth}}; len(left) > 0; {
 		at := left[len(left)-1]
 		left = left[:len(left)-1]
@@ -156,30 +195,31 @@ func find(ctx context.Context, files *client.Files, path string, most bounds) (*
 			missing(at.path, errs.New(errs.Unsupported, "path", "not followed: %w", err))
 			continue
 		}
-		list, err := files.List(ctx, below+"*")
+		entries, err := first, error(nil)
+		if first = nil; entries == nil {
+			entries, err = list(at.path)
+		}
 		if err != nil {
-			if root && len(all.Files) == 0 && at.path == path {
-				return nil, err
-			}
 			missing(at.path, err)
 			// Without an answer to this one there is none to be expected for the others.
 			if errs.Changed(err).Outcome != errs.Refused && !errors.Is(err, client.ErrLimit) {
 				stopped = "the device did not answer"
+			} else if received() >= most.bytes {
+				stopped = tooManyBytes
 			}
 			continue
 		}
-		if room := most.entries - len(all.Files); len(list) > room {
+		if room := most.entries - len(all.Files); len(entries) > room {
 			missing(at.path, errs.New(errs.Unsupported, "limit", "stopped at %d files and directories, see --max-entries", most.entries))
-			list, stopped = list[:room], "--max-entries was reached"
+			entries, stopped = entries[:room], "--max-entries was reached"
 		}
-		// Each entry is an answer of the same size, also "." and "..".
-		if received += (len(list) + 2) * adscodec.FileEntryLen; received >= most.bytes && stopped == "" {
-			stopped = "--max-bytes was reached"
+		if received() >= most.bytes && stopped == "" {
+			stopped = tooManyBytes
 		}
-		for _, e := range list {
+		for _, e := range entries {
 			add(below+string(e.Name), e)
 		}
-		for _, e := range slices.Backward(list) { // so that the first one is next
+		for _, e := range slices.Backward(entries) { // so that the first one is next
 			if e.IsDir() && (at.depth > 1 || !most.chosen) {
 				left = append(left, directory{below + string(e.Name), at.depth - 1})
 			}

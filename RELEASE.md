@@ -2,6 +2,20 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.16.1
+
+**Date:** 2026-12-28
+**Previous release:** v0.16.0
+
+**The first release with the commands of [v0.16.0](#v0160)**: services of the TwinCAT system, `file find` and `request`. v0.16.0 has a tag and no files, because its release was stopped for these two faults.
+
+### Fixed
+
+- **`file find` with a separator at the end of the path** did not notice that the directory does not exist, and gave exit code 0 with an empty and complete result. It has exit code 6 now, and 3 for a file. A device does not tell an empty root of a drive from a missing one, so `file find` fails for both.
+- `file find --max-bytes` counts the answers of a directory whose list failed later.
+
+---
+
 ## v0.16.0
 
 **Date:** 2026-12-28

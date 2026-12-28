@@ -489,12 +489,14 @@ For every `file` command:
 
 ## file find
 
-`adsctl file find 'C:\TwinCAT\3.1\Boot'` lists a directory with everything below it, with whole paths. `--max-depth 1` stops at what is directly in it, and `--max-depth 0` only looks whether the path exists: exit code 6 when it does not. For the root of a drive, which has no entry itself, end the path with a separator: `C:\`.
+`adsctl file find 'C:\TwinCAT\3.1\Boot'` lists a directory with everything below it, with whole paths. `--max-depth 1` stops at what is directly in it, and `--max-depth 0` only looks whether the path exists: exit code 6 when it does not. With a separator at its end, the directory itself is not in the result, and it still has to exist.
+
+The root of a drive has no entry itself, so end its path with a separator: `C:\`. A device gives the same answer for an empty root and for one that does not exist, so adsctl fails with exit code 6 for both.
 
 The search always ends, also when links lead in a circle:
 
 - `--max-entries` files and directories: 100000 by default, 1000000 at most. No more are kept in memory.
-- `--max-bytes` of answers from the device: 64 MiB by default, 1 GiB at most.
+- `--max-bytes` of answers from the device: 64 MiB by default, 1 GiB at most. Answers of a directory whose list failed later count too.
 - 64 directories down, or as `--max-depth` says. A path has at most 255 bytes, so 127 is the most there can be.
 
 Entries and bytes are counted after each directory, and one directory with more than 100000 entries is reported as not listed. Each directory takes requests of its own, so the result is no snapshot.
