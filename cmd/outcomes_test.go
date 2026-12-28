@@ -28,7 +28,7 @@ import (
 // the code that they have now. All of them were exit code 6, protocol and
 // ads_error before.
 var remapped = map[uint32]string{
-	0x719: "5 timeout/device_timeout", 0x745: "5 timeout/device_timeout", 10060: "5 timeout/device_timeout",
+	0x719: "5 timeout/ads_timeout", 0x745: "5 timeout/ads_timeout", 10060: "5 timeout/ads_timeout",
 	0x1B: "4 transport/device_unreachable", 10053: "4 transport/device_unreachable", 10054: "4 transport/device_unreachable",
 	0x713: "8 unsupported/unsupported",
 	0x704: "6 protocol/ads_error", // not changed: the control of the table

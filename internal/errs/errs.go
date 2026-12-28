@@ -90,8 +90,9 @@ const (
 )
 
 // Codes with which a router or a device says that an answer did not arrive in
-// time or that a connection behind it broke. The request may have been carried
-// out.
+// time or that a connection behind it broke. A router on the way can be the one
+// that says so: the answer does not show that the target received the request,
+// and not that it did not carry it out.
 var noAnswer = map[adscodec.ReturnCode]bool{
 	adscodec.CodeDeviceTimeout: true, adscodec.CodeClientTimeoutElapsed: true,
 	codeConnectionAborted: true, codeConnectionReset: true, codeConnectionTimeout: true,
@@ -119,8 +120,8 @@ func (e *Error) Unwrap() error { return e.cause }
 func (e *Error) ExitCode() int { return exitCodes[e.Kind] }
 
 // Answered reports whether the error is an ADS error that a router or the
-// device sent: the request arrived somewhere, whatever the kind of the error
-// is. A timeout or a lost connection of adsctl itself is not answered.
+// device sent, whatever the kind of the error is. It does not tell which of
+// them sent it, nor that the target received the request. A timeout or a lost connection of adsctl itself is not answered.
 func (e *Error) Answered() bool { return e.ADSError != nil }
 
 // Unanswered reports whether adsctl got no answer at all: a timeout or a
@@ -153,7 +154,7 @@ var hints = map[adscodec.ReturnCode]string{
 	adscodec.CodeSymbolNotFound:        "adsctl symbols with a part of the name finds it; a program that is not loaded has no symbols",
 	adscodec.CodeSymbolVersionInvalid:  "the handle became invalid, as after a change of the PLC program: run the command again",
 	adscodec.CodeInvalidState:          "adsctl state shows the state of the device",
-	adscodec.CodeDeviceTimeout:         "the router answers, but the device behind it does not",
+	adscodec.CodeDeviceTimeout:         "a router or the device answered that it got no answer in time: often the device behind a router does not answer",
 }
 
 // WithOutcome returns err, classified, with the outcome of the change.
@@ -316,9 +317,10 @@ func Classify(err error) *Error {
 		case adscodec.CodeAccessDenied:
 			set(Permission, "access_denied")
 		case adscodec.CodeDeviceTimeout, adscodec.CodeClientTimeoutElapsed, codeConnectionTimeout:
-			// Somebody behind the router did not answer in time. The code is not
-			// "timeout": that one is for a request of adsctl without any answer.
-			set(Timeout, "device_timeout")
+			// An ADS answer, of the device or of a router on the way, says that a
+			// request of its own had no answer in time. The code is not "timeout":
+			// that one is for a request of adsctl without any answer.
+			set(Timeout, "ads_timeout")
 		case adscodec.CodeHostUnreachable, codeConnectionAborted, codeConnectionReset:
 			set(Transport, "device_unreachable") // the router has no connection to the device, or lost it
 		default:

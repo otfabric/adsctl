@@ -16,14 +16,14 @@ Scripts that look at exit codes, or at `kind` and `code` of a JSON error, need a
 | Case | Before | Now |
 |---|---|---|
 | The answer is no: `state --is` with another state, `snapshot diff` and `project diff` with a difference, `snapshot validate` and `project validate` when a restore is not possible | exit 11 | exit 1, kind `findings` |
-| A router or the device says that a request of its own had no answer in time: ADS errors 0x719 and 0x745, socket error 10060 | exit 6, `protocol`, `ads_error` | exit 5, `timeout`, `device_timeout` |
+| An ADS answer, from the device or from a router on the way, says that a request of its own had no answer in time: ADS errors 0x719 and 0x745, socket error 10060 | exit 6, `protocol`, `ads_error` | exit 5, `timeout`, `ads_timeout` |
 | A router says that it has no connection to the device, or lost it: ADS error 0x1B, socket errors 10053 and 10054 | exit 6, `protocol`, `ads_error` | exit 4, `transport`, `device_unreachable` |
 | The device has no such way to send notifications: ADS error 0x713 | exit 6, `protocol`, `ads_error` | exit 8, `unsupported`, `unsupported` |
 | `route add-with-password`: the device refuses the login with ADS error 0x704 | exit 6, `protocol`, `ads_error` | exit 9, `permission`, `login_refused` |
 
 - Exit code 11 is not used any more.
 - **The `outcome` of a change is what it was** for each of these answers: `not_sent`, `unknown`, `refused` or `accepted`, and the report about a file. The exit code says why a command failed, and the outcome what happened to the change. A test compares every command that changes a device, for every answer of the table, with v0.21.0.
-- Exit code 5 is now also a device or router that answers with a timeout of its own. `code` tells it from a request without any answer: `device_timeout` with `adsError`, or `timeout`. Both are `unknown` for a change.
+- Exit code 5 is now also an ADS answer, from the device or from a router on the way, that says that a request of its own had no answer in time. `code` tells it from a request without any answer: `ads_timeout` with `adsError`, or `timeout`. Such an answer does not show that the target received the request or carried it out, so both are `unknown` for a change.
 - `adsError` still has the number in each of these cases.
 - `call` is as before: an ADS error after a method call is exit 6, `ads_error`, whichever number it is, because it can come from the method.
 

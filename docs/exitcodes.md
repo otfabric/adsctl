@@ -7,7 +7,7 @@
 | 2 | `usage` | The command line is wrong, or `--yes` or `--insecure-send-password-in-clear` is missing (`ExitUsage`). Nothing was sent |
 | 3 | `invalid_input` | A value, an address or the configuration file is wrong (`ExitInvalidInput`) |
 | 4 | `transport` | No connection, or it was lost, also when a router says so about its connection to the device (`ExitTransport`) |
-| 5 | `timeout` | No answer in time (`ExitTimeout`). Two cases have this exit code, and `code` tells them apart. `timeout`: adsctl got no answer within `--timeout`, or fewer samples than `--count` within `--duration`; there is no `adsError`. `device_timeout`: a router or the device answered that a request of its own had no answer in time (ADS errors 0x719 and 0x745, socket error 10060); `adsError` has the number, so the request did arrive there. For a change the `outcome` is `unknown` in both cases. The exit code says why a command failed, and never what happened to a change: [the outcome](#did-the-write-happen) says that |
+| 5 | `timeout` | No answer in time (`ExitTimeout`). Two cases have this exit code, and `code` tells them apart. `timeout`: adsctl got no answer within `--timeout`, or fewer samples than `--count` within `--duration`; there is no `adsError`. `ads_timeout`: an ADS answer came, from the device or from a router on the way, which says that a request of its own had no answer in time (ADS errors 0x719 and 0x745, socket error 10060); `adsError` has the number. That answer can come from a router on the way, and does not show that the target received the request or carried it out. For a change the `outcome` is `unknown` in both cases. The exit code says why a command failed, and never what happened to a change: [the outcome](#did-the-write-happen) says that |
 | 6 | `protocol` | The device answered with an error, or with something that is not valid ADS (`ExitProtocol`) |
 | 7 | `partial` | The output is incomplete (`ExitPartial`): `read` got some of the symbols, not all; an item of `sum read` or `sum write`, or a member of `write --members`, failed; the device did not tell the size of every area of `memory`, or everything for `system info`, `realtime status`, `license system`, `axis list` or `axis status`; the device acknowledged a `call`, but its result cannot be shown; a part of the search of `discover` failed; `file find` could not list every directory; `registry export` left something out, or `registry import` stopped before its end; `project backup` could not read every file, or the files changed meanwhile; not everything of `project restore` is written and verified; `realtime reset-latency all` did not reset every core; `snapshot save` could not save every variable, `snapshot inspect` left out values that were too long, or not everything of `snapshot restore` is written and verified; the file changed during `file read`; `watch --fail-on-overflow` lost a sample; or `watch --fail-on-gap` found that samples may be missing |
 | 8 | `unsupported` | The device does not have the service, or adsctl does not support the type or size (`ExitUnsupported`) |
@@ -41,7 +41,7 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `login_refused` | `permission` | `route add-with-password`: the device answered the login with ADS error 0x704. The user name or the password is wrong, or the user may not add routes |
 | `tls_refused` | `permission` | Secure ADS: the router does not trust the certificate of adsctl, or has no route for it |
 | `timeout` | `timeout` | adsctl got no answer within `--timeout`. There is no `adsError` |
-| `device_timeout` | `timeout` | A router or the device answered that a request of its own had no answer in time: ADS errors 0x719 and 0x745, socket error 10060. `adsError` has the number. The request arrived at the one that answered |
+| `ads_timeout` | `timeout` | An ADS answer came, from the device or from a router on the way, which says that a request of its own had no answer in time: ADS errors 0x719 and 0x745, socket error 10060. `adsError` has the number. That answer can come from a router on the way, and does not show that the target received the request or carried it out |
 | `symbol_not_found` | `protocol` | ADS error 0x710 |
 | `method_not_found` | `protocol` | The device does not list this method for the type of the instance. Nothing was called |
 | `ads_error` | `protocol` | Any other ADS error; `adsError` has its number |
@@ -90,11 +90,11 @@ A timeout or a lost connection does not prove that nothing was written. Every er
 | `outcome` | Meaning |
 |---|---|
 | `not_sent` | The change was not transmitted: `--yes` is missing, a value is wrong, no password was given, there was no connection, or a request before the change failed, such as the one that looks up the symbol |
-| `unknown` | The device may have made the change. There was no valid answer, or the router or the device answered that its own request timed out or lost its connection (ADS errors 0x719 and 0x745, and the socket errors 10053, 10054 and 10060). Check before you repeat it |
+| `unknown` | The device may have made the change. There was no valid answer, or an ADS answer came, from the device or from a router on the way, which says that a request of its own timed out or lost its connection (ADS errors 0x719 and 0x745, and the socket errors 10053, 10054 and 10060). Such an answer does not show that the target received the request or carried it out, and not that it did not. Check before you repeat it |
 | `refused` | The device answered with another ADS error. ADS does not promise that a refused request had no effect at all |
 | `accepted` | The device answered with success. In an error, something after that failed: the output, or the result of a `call`. Do not repeat it |
 
-The outcome does not follow from the exit code, and the exit code does not change it. An ADS error with the exit code of a timeout (5, `device_timeout`) or of the transport (4, `device_unreachable`) has the outcome that this answer always had: `unknown` for 0x719, 0x745 and the socket errors 10053, 10054 and 10060, and `refused` for 0x1B. A script that decides whether to repeat a change reads `outcome`, not the exit code.
+The outcome does not follow from the exit code, and the exit code does not change it. An ADS error with the exit code of a timeout (5, `ads_timeout`) or of the transport (4, `device_unreachable`) has the outcome that this answer always had: `unknown` for 0x719, 0x745 and the socket errors 10053, 10054 and 10060, and `refused` for 0x1B. A script that decides whether to repeat a change reads `outcome`, not the exit code.
 
 A result has the `outcome` `accepted` too. It means that the device accepted the request. For `control` it does not mean that the device reached the state, and for a route it does not prove that the route is there or gone.
 
@@ -133,7 +133,7 @@ v0.22.0 moved adsctl to the exit codes that the other command line tools of OT F
 | Case | Until v0.21.0 | From v0.22.0 |
 |---|---|---|
 | The answer is no: `state --is` with another state, `snapshot diff` and `project diff` with a difference, `snapshot validate` and `project validate` when a restore is not possible | exit 11, no error | exit 1, no error |
-| A router or the device answers that a request of its own had no answer in time: ADS errors 0x719 and 0x745, socket error 10060 | exit 6, `protocol`, `ads_error` | exit 5, `timeout`, `device_timeout` |
+| An ADS answer, from the device or from a router on the way, says that a request of its own had no answer in time: ADS errors 0x719 and 0x745, socket error 10060 | exit 6, `protocol`, `ads_error` | exit 5, `timeout`, `ads_timeout` |
 | A router answers that it has no connection to the device, or lost it: ADS error 0x1B, socket errors 10053 and 10054 | exit 6, `protocol`, `ads_error` | exit 4, `transport`, `device_unreachable` |
 | The device has no such way to send notifications: ADS error 0x713 | exit 6, `protocol`, `ads_error` | exit 8, `unsupported`, `unsupported` |
 | `route add-with-password`: the device refuses the login with ADS error 0x704 | exit 6, `protocol`, `ads_error` | exit 9, `permission`, `login_refused` |
@@ -164,7 +164,7 @@ A test for an ADS error of the device:
 ```sh
 # until v0.21.0: 6 was every ADS error
 adsctl write Main.speed 5 --yes; [ $? -eq 6 ] && echo "the device refused"
-# from v0.22.0: 6 is still most of them. A device or router that says "timeout" is 5,
+# from v0.22.0: 6 is still most of them. An ADS answer that says "timeout" is 5,
 # one that says "no connection" is 4, and neither is a refusal: read the outcome
 out=$(adsctl write Main.speed 5 --yes --format json); code=$?
 [ $code -ne 0 ] && echo "$out" | jq -r '.error.outcome'    # not_sent, unknown, refused or accepted
@@ -174,11 +174,12 @@ A retry after a timeout:
 
 ```sh
 # until v0.21.0: 5 was only "adsctl got no answer"
-# from v0.22.0: 5 is also a device that answers with a timeout of its own. Tell them apart by the code
-echo "$out" | jq -r '.error.code'    # timeout, or device_timeout with adsError
+# from v0.22.0: 5 is also an ADS answer, of the device or of a router on the way, that says
+# that a request of its own had no answer in time. Tell them apart by the code
+echo "$out" | jq -r '.error.code'    # timeout, or ads_timeout with adsError
 ```
 
-Both have the outcome `unknown` for a change. Do not repeat a change because of exit code 5 or 4: look at the device first.
+Both have the outcome `unknown` for a change: neither shows whether the target received the request. Do not repeat a change because of exit code 5 or 4: look at the device first.
 
 A wrong password for a route:
 
