@@ -640,6 +640,9 @@ func (a *app) serveOn(ctx context.Context, r served, router *server.Router, as s
 		defer func() { _ = ln.Close() }()
 		tcp = ln.Addr().String()
 		where = append(where, "on "+tcp)
+		if at, _ := netip.ParseAddrPort(tcp); !at.Addr().IsLoopback() {
+			a.warn("%s is not a loopback address: other machines can reach this simulator", tcp)
+		}
 	}
 	var broker *mqttPlace
 	var events *brokerEvents

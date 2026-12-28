@@ -4,7 +4,7 @@
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--listen` | `127.0.0.1:48898`, or `127.0.0.1:8016` with `--tls-cert` | TCP address. Port 0 takes a free one, which the first line names. It replaces `listen` in the file |
+| `--listen` | `127.0.0.1:48898`, or `127.0.0.1:8016` with `--tls-cert` | TCP address. Port 0 takes a free one, which the first line names. It replaces `listen` in the file. An address that is not a loopback address, also one without a host such as `:48898`, gives a warning on stderr at the start, with `--format json` too: other machines can reach the simulator |
 | `--discovery` | off | UDP address at which it answers `adsctl discover`, such as `127.0.0.1:48899`. To be found by a broadcast, `:48899` |
 | `--address` | `127.0.0.1.1.1:851` | AMS address of the device |
 | `--name` | `adsctl` | Name of the device, at most 16 bytes |

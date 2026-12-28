@@ -531,7 +531,7 @@ Whoever has a route can read and change the device. `accepted` means that the de
 | `--temporary` | The route is gone after a restart of TwinCAT |
 
 - No flag and no environment variable takes the password itself: other users and programs of the machine could see it. `--password-file` and `ADSCTL_PASSWORD_FILE` name a file that has it. Give the file to your user only, as with `chmod 600`.
-- The flag wins over the variable. A file that cannot be read, or has no password of at most 255 bytes in its first line, is exit code 3, and nothing is sent. The message names the flag or the variable and the file, and never what is in it.
+- The flag wins over the variable. A file that cannot be read, or has no password of at most 1024 bytes in its first line, not counting the end of the line, is exit code 3, and nothing is sent. The message names the flag or the variable and the file, and never what is in it.
 - When stdin is a terminal, `--password-file -` asks there too, and does not show what you type.
 - `--password-stdin` is another way to write `--password-file -`. It is deprecated.
 - The password is sent once, to one device. adsctl refuses broadcast addresses.
@@ -1057,7 +1057,7 @@ With several of `--failed`, `--unanswered` and `--slower`, a request that fits o
 
 ## serve
 
-`adsctl serve` simulates a device, or several behind one address, with symbols of your own or [those of a TwinCAT project](serve.md#a-twincat-project). See [serve.md](serve.md).
+`adsctl serve` simulates a device, or several behind one address, with symbols of your own or [those of a TwinCAT project](serve.md#a-twincat-project). It listens on the loopback address, and warns on stderr at the start when `--listen` names another one: other machines can reach it then. See [serve.md](serve.md).
 
 ## version
 
@@ -1541,9 +1541,11 @@ adsctl watch Main.done --count 2 --duration 10m
 
 ```sh
 adsctl symbols 'Main.*.speed'
-adsctl symbols 'Main.*.speed' --format json | jq -r '.result.symbols[].name' | xargs adsctl sum read
+adsctl symbols 'Main.*.speed' --format json | jq -r '.result.symbols[].name' | tr '\n' '\0' | xargs -0 adsctl sum read --
 adsctl read 'Main.list[1..4]'
 ```
+
+The names come from the device. Behind `--` each is a name and never a flag, and `xargs -0` keeps a name with a space whole. Flags for the device, such as `-H`, go before the `--`.
 
 A sum command takes at most 500 items.
 

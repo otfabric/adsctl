@@ -34,10 +34,16 @@ Scripts that look at exit codes, or at `kind` and `code` of a JSON error, need a
 - No flag and no variable takes a password itself. An error about such a file names the flag or the variable and the file, and never what is in it.
 - **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** lists the modules in a binary with their licences.
 
+### Changed
+
+- `serve` prints a warning on stderr at the start when `--listen` or `listen` is not a loopback address, also with `--format json`.
+- The recipe that reads the symbols of a pattern gives the names to `sum read` behind `--`, with `xargs -0`: a name of a device is then never taken for a flag.
+
 ### Fixed
 
 - `request --length` takes at most 31 bits on every platform. A larger length is an input error, exit code 3, as for `read --length`. On a 32-bit platform it was refused later, with another message.
 - `serve --discovery` warns when its answers on UDP stop while it still runs. It said nothing before.
+- A password file whose first line has 1024 bytes, the most there can be, is read also when the line has an end. [docs/commands.md](docs/commands.md#route-add-with-password) said 255 bytes.
 - Text output escapes every byte of a name or text that is no UTF-8, such as `\x9b`, as it does for control characters. Names of registry keys, files and router ports are printed as the device sends them, and such bytes were written unchanged. JSON output is as before: it has U+FFFD for such a byte.
 - `registry import` reads a file in a time that grows with its size. A value on very many lines, a key of very many parts, or very many values of one long key took a time that grew with the square of the size. The file is still checked before adsctl asks for `--yes`, as [docs/commands.md](docs/commands.md#registry-import) says.
 - `serve` with a project or a configuration applies its limit of 100000 `VARIANT`s in structures and arrays to an array before it goes through its elements, and refuses a larger one with exit code 3. An array of structures whose only `VARIANT` is static or a property is not gone through at all. The start took a time that grew with the number of such elements.

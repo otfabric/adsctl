@@ -126,16 +126,17 @@ func (a *app) password(ctx context.Context, from *passwordFile, prompt string) (
 }
 
 func (a *app) passwordLine() (string, error) {
-	s, err := bufio.NewReader(io.LimitReader(a.in, maxPassword+1)).ReadString('\n')
+	line, err := bufio.NewReader(io.LimitReader(a.in, maxPassword+2)).ReadString('\n') // with the end of the line
+	s := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 	switch {
 	case len(s) > maxPassword:
 		return "", fmt.Errorf("the line on stdin has more than %d bytes", maxPassword)
-	case errors.Is(err, io.EOF) && s == "":
+	case errors.Is(err, io.EOF) && line == "":
 		return "", errors.New("stdin is empty")
 	case err != nil && !errors.Is(err, io.EOF):
 		return "", err
 	}
-	return strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r"), nil
+	return s, nil
 }
 
 // readPassword returns the first line of a file. flag is the flag or the
@@ -146,7 +147,7 @@ func readPassword(flag, name string) (string, error) {
 		return "", errs.Invalid("%s: %w", flag, err)
 	}
 	defer func() { _ = f.Close() }()
-	s, err := (&app{in: io.LimitReader(f, maxPassword+1)}).passwordLine()
+	s, err := (&app{in: f}).passwordLine()
 	if err != nil {
 		return "", errs.Invalid("%s %s: no password of at most %d bytes in its first line", flag, name, maxPassword)
 	}

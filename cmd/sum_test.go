@@ -138,3 +138,13 @@ func TestGroups(t *testing.T) {
 		}
 	}
 }
+
+// Behind -- every argument is a name, also one that looks like a flag: names of a device
+// that a pipe gives to adsctl cannot change the command.
+func TestSumReadNamesBehindDashes(t *testing.T) {
+	conn, _ := device(t)
+	code, out, errOut := run(t, append(append([]string{"sum", "read"}, conn...), "--", "Main.x", "--format=json", "-H")...)
+	if code != errs.ExitPartial || !strings.HasPrefix(out, "Main.x = 5 (INT)\n--format=json: symbol") || !strings.Contains(out, "\n-H: symbol") {
+		t.Errorf("exit %d, %s\n%s", code, out, errOut)
+	}
+}

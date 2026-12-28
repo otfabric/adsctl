@@ -3,7 +3,10 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
+	"context"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -197,5 +200,25 @@ func TestServeProjectArrayOfVariants(t *testing.T) {
 	file := arrayProject(t, 192, inside, largest+largest)
 	if code, _, errOut := run(t, "serve", "--listen", "127.0.0.1:0", "--insecure-allow-any-client", "--project", file); code != errs.ExitInvalidInput || !strings.Contains(errOut, `symbol "Main.out": more than 100000 VARIANTs`) {
 		t.Errorf("exit %d, %s", code, errOut)
+	}
+}
+
+// serve warns when machines other than this one can reach it, and not on the loopback address.
+func TestServeWarnsBeyondLoopback(t *testing.T) {
+	for listen, want := range map[string]string{":0": "is not a loopback address: other machines can reach this simulator\n", "127.0.0.1:0": ""} {
+		ctx, cancel := context.WithCancel(t.Context())
+		r, w := io.Pipe()
+		var errOut bytes.Buffer
+		exit := make(chan int, 1)
+		go func() {
+			exit <- Run(ctx, []string{"serve", "--listen", listen, "--route", route}, w, &errOut)
+			_ = w.Close()
+		}()
+		first, _ := bufio.NewReader(r).ReadString('\n')
+		cancel()
+		_, _ = io.Copy(io.Discard, r)
+		if code := <-exit; code != 0 || !strings.HasPrefix(first, "listening on ") || !strings.HasSuffix(errOut.String(), want) || (want == "") != (errOut.Len() == 0) {
+			t.Errorf("%s: exit %d, %q, %q", listen, code, first, errOut.String())
+		}
 	}
 }

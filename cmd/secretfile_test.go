@@ -238,3 +238,19 @@ func TestMQTTVariablesForFiles(t *testing.T) {
 		try(errs.ExitPermission, `"code": "broker_refused"`, "--format", "json")
 	})
 }
+
+// The most that a password can have does not count the end of its line.
+func TestPasswordLineLength(t *testing.T) {
+	longest := strings.Repeat("y", maxPassword)
+	for _, end := range []string{"", "\n", "\r\n", "\nnot this line\n"} {
+		if got, err := (&app{in: strings.NewReader(longest + end)}).passwordLine(); err != nil || got != longest {
+			t.Errorf("%q: %d bytes, %v", end, len(got), err)
+		}
+		if got, err := (&app{in: strings.NewReader(longest + "y" + end)}).passwordLine(); err == nil || got != "" {
+			t.Errorf("one more, %q: %d bytes, %v", end, len(got), err)
+		}
+		if got, err := readPassword("--password-file", writtenFile(t, longest+end)); err != nil || got != longest {
+			t.Errorf("a file, %q: %d bytes, %v", end, len(got), err)
+		}
+	}
+}
