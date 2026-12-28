@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -505,14 +506,17 @@ variable. Each of these needs a flag of its own:
                      work with half of them
   --allow-undetected-online-change
                      the device does not tell when its program changes
+  --allow-unverified-addresses
+                     the device gives no handles: write by index group and offset, which can
+                     be those of another variable after an online change
 
 There is no undo. adsctl saves the values that it replaces to a snapshot first, reads that
 file back, and writes nothing when that fails. Its name is that of <file> with the time, or
 --backup-file. Restore it to go back.
 
-This is not atomic. Before each command adsctl looks at the state of the PLC and the
-revision of its program, and stops when they changed. Nothing is sent twice. Then it reads
-every variable again. The exit code is 0 only when all are written and verified.`,
+This is not atomic. adsctl writes by handle. Before each request that writes it looks at the
+state of the PLC and the revision of its program, and stops when they changed. Nothing is
+sent twice. After each it reads those variables again. The exit code is 0 only when all are written and verified.`,
 		Example: `  adsctl snapshot restore before.json --yes -H 192.0.2.10 -t 192.0.2.10.1.1`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -576,6 +580,7 @@ every variable again. The exit code is 0 only when all are written and verified.
 	cmd.Flags().BoolVar(&o.OtherDevice, "other-device", false, "Restore also a snapshot of another AMS NetID or port")
 	cmd.Flags().BoolVar(&o.WhileRunning, "while-running", false, "Restore also while the PLC runs")
 	cmd.Flags().BoolVar(&o.UndetectedOnlineChange, "allow-undetected-online-change", false, "Restore also when the device has no counter of online changes: only while nobody changes the PLC program")
+	cmd.Flags().BoolVar(&o.ByAddress, "allow-unverified-addresses", false, "Write by index group and offset, for a device that gives no handles")
 	return cmd
 }
 
@@ -588,6 +593,11 @@ func (a *app) notRestored(err error) error {
 				break
 			}
 			a.warn("%s: %s %s", output.Safe(d.Name), d.Status, output.Safe(d.Detail))
+		}
+		if slices.ContainsFunc(e.Problems, func(d snapshot.Difference) bool { return d.Status == snapshot.NoHandle }) {
+			e := *errs.Classify(err)
+			e.Hint = "a device that gives no handles needs --allow-unverified-addresses, and --exclude leaves a variable out"
+			return &e
 		}
 	}
 	return snapshotError(err)

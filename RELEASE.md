@@ -12,7 +12,7 @@ On go-ads v0.22.0. Save the persistent variables of a PLC, see what changed, and
 ### Added
 
 - **`snapshot save`**, `inspect`, `diff` and `validate` keep persistent variables in a file and compare them. `inspect` and `diff` need no device.
-- **`snapshot restore`** writes back what differs. It checks everything first, saves the values that it replaces, writes, and reads them again. Another device, a PLC that runs and a device that does not tell about online changes need a flag each. Exit code 0 only when everything is written and verified.
+- **`snapshot restore`** writes back what differs. It checks everything first, saves the values that it replaces, writes by handle, and reads them again. Another device, a PLC that runs and a device that does not tell about online changes or gives no handles need a flag each. Exit code 0 only when everything is written and verified.
 
 These commands are experimental. They were tested with a simulated PLC and with Beckhoff's .NET server, and **not with a TwinCAT device**.
 

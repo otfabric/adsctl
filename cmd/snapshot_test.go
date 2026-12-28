@@ -5,7 +5,6 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -191,6 +190,23 @@ func TestSnapshotRefused(t *testing.T) {
 	})
 }
 
+// A device that gives no handles: adsctl writes to addresses only when it is told to.
+func TestSnapshotNoHandle(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "a.json")
+	s, address := kept(t, 851)
+	check(t, address, []textCase{{0, "saved 2", []string{"snapshot", "save", name}}})
+	if err := s.SetValue("Main.count", []byte{9, 0, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	noHandle := func() string { return newTap(t, address, swap(adscodec.GroupHandleByName, 0x7777)).address }
+	restore := []string{"snapshot", "restore", name, "--yes"}
+	check(t, noHandle(), []textCase{{errs.ExitInvalidInput, "Main.count: no handle", restore}})
+	check(t, noHandle(), []textCase{{errs.ExitInvalidInput, "needs --allow-unverified-addresses", restore}})
+	check(t, address, []textCase{{0, "= 9 ", []string{"read", "Main.count"}}})
+	check(t, noHandle(), []textCase{{0, "1 of 1 variables are written and verified", append(restore, "--allow-unverified-addresses")}})
+	check(t, address, []textCase{{0, "= 7 ", []string{"read", "Main.count"}}})
+}
+
 // A variable that cannot be read is named, and the exit code says that the file lacks it.
 func TestSnapshotIncomplete(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "a.json")
@@ -316,11 +332,10 @@ func TestSnapshotRestoreCut(t *testing.T) {
 		}
 		defer func() { _ = d.Close() }()
 		go func() { _, _ = io.Copy(c, d) }()
-		write := binary.LittleEndian.AppendUint32(nil, adscodec.GroupSumWrite)
 		b := make([]byte, 4096) // more than any request here
 		for {
 			n, err := c.Read(b)
-			if err != nil || bytes.Contains(b[:n], write) {
+			if err != nil || bytes.Contains(b[:n], le(adscodec.GroupSumWrite)) && bytes.Contains(b[:n], le(adscodec.GroupValueByHandle)) {
 				return
 			}
 			if _, err := d.Write(b[:n]); err != nil {

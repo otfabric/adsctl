@@ -613,7 +613,7 @@ After an error, look at [what is known about the file](exitcodes.md#what-happene
 
 `adsctl snapshot restore before.json --yes` writes what differs from the snapshot. **It changes a machine.** Without `--yes` it shows the list of `validate` and writes nothing.
 
-adsctl compares every variable first. When one is missing, read-only, of another type, or without a value in the snapshot, it writes nothing at all.
+adsctl compares every variable first, and opens those that differ. When one is missing, read-only, of another type, cannot be opened, or has no value in the snapshot, it writes nothing at all.
 
 | Flag | Meaning |
 |---|---|
@@ -621,10 +621,11 @@ adsctl compares every variable first. When one is missing, read-only, of another
 | `--other-device` | The snapshot is of another AMS NetID or port |
 | `--while-running` | The PLC runs. Its program can change a value again, or work with half of them |
 | `--allow-undetected-online-change` | The device has no counter of [online changes](#online-changes). Only while nobody changes the PLC program |
+| `--allow-unverified-addresses` | The device gives no handles. adsctl then writes by index group and offset, which can be those of another variable after an online change |
 | `--backup-file file` | Name of the backup. By default that of the snapshot, with `.before-` and the time |
 
 - **There is no undo.** adsctl saves the values that it replaces to a snapshot first and reads that file back. When that fails, it writes nothing. No flag turns this off. Restore the backup to go back.
-- It is not atomic. Before each command adsctl looks at the state of the PLC and the revision of its program, and stops when they changed. The device can still change between that look and the write.
+- It is not atomic. adsctl writes by handle. Before each request that writes, also with `--single-requests`, it looks at the state of the PLC and the revision of its program, and stops when they changed. The device can still change between that look and the write.
 - Nothing is sent twice. After a write without a valid answer, nothing more is sent.
 - Each variable is read again. An `accepted` write is one that the device acknowledged; `verified` says that the value was there afterwards. **The exit code is 0 only when all are both**, and 7 otherwise.
 - TwinCAT writes persistent data to disk when it stops, or when the program asks for it. A restore does not make the values outlive a power failure.
