@@ -121,6 +121,7 @@ func TestInterop(t *testing.T) {
 	t.Run("types", func(t *testing.T) { t.Parallel(); testTypes(t, net) })
 	t.Run("pyads", func(t *testing.T) { t.Parallel(); testPyads(t, net) })
 	t.Run("files", func(t *testing.T) { t.Parallel(); testFiles(t, net) })
+	t.Run("snapshot", func(t *testing.T) { t.Parallel(); testSnapshot(t, net) })
 	t.Run("local router", func(t *testing.T) { t.Parallel(); testLocalRouter(t, net) })
 	t.Run("secure client", func(t *testing.T) { t.Parallel(); testSecureClient(t, net) })
 	t.Run("secure server", func(t *testing.T) { t.Parallel(); testSecureServer(t, net) })
@@ -497,6 +498,34 @@ func (s step) check(t *testing.T, run func(string, ...string) (int, string)) {
 	t.Helper()
 	if code, out := run(s.stdin, s.args...); code != s.code || !strings.Contains(out, s.want) {
 		t.Errorf("%v: exit %d, want %d with %q:\n%s", s.args, code, s.code, s.want, out)
+	}
+}
+
+// testSnapshot saves, changes and restores variables of the .NET server, which has no sum
+// commands and no counter of online changes, and is always in Run.
+func testSnapshot(t *testing.T, net string) {
+	_, run := peer(t, net, "beckhoff-dotnet", 72)
+	dir := t.TempDir()
+	file, backup := filepath.Join(dir, "a.json"), filepath.Join(dir, "b.json")
+	const target = "--target=192.0.2.10.1.1:25000"
+	restore := []string{"snapshot", "restore", file, "--yes", "--single-requests", "--while-running", "--backup-file", backup}
+	for _, s := range []step{
+		{8, "hint: when the device has no sum commands", "", []string{"snapshot", "save", file, "Main.*"}},
+		{0, "saved ", "", []string{"snapshot", "save", file, "Main.*", "--single-requests"}},
+		{0, "all the same", "", []string{"snapshot", "validate", file, "--single-requests"}},
+		{0, "Main.dint1 = 5 ", "", []string{"write", "Main.dint1", "5", "--yes"}},
+		{0, "", "", []string{"write", "Main.string1", "changed", "--yes"}},
+		{0, "Main.dint1    differs", "", []string{"snapshot", "validate", file, "--single-requests"}},
+		{8, "outcome: not_sent", "", restore},
+		{0, "2 of 2 variables are written and verified", "", append(restore, "--allow-undetected-online-change")},
+		{0, "all the same", "", []string{"snapshot", "validate", file, "--single-requests"}},
+	} {
+		answers(t, run, target)
+		s.args = append(s.args, target)
+		s.check(t, run)
+	}
+	if out, err := os.ReadFile(backup); err != nil || !strings.Contains(string(out), `"changed"`) {
+		t.Errorf("the backup lacks the old value: %v", err)
 	}
 }
 

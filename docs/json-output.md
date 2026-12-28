@@ -49,6 +49,11 @@ A command that ends by itself writes one document:
 | `file read` | `path`, `localFile`, `bytes` |
 | `file write`, `file append` | `path`, `outcome`, and the [report](#files) |
 | `file rename`, `file delete` | `path`, `outcome`, and for a rename `to` |
+| `snapshot save` | `file`, the keys of `snapshot inspect` but for `list`, and `missing`: a list of `name` and `reason` |
+| `snapshot inspect` | `netId`, `port`, `deviceName`, `deviceVersion`, `begin`, `end`, `by`, `commands`, `changing` (names that changed while they were saved), `variables` (their number), `complete`, and `list`: the keys of a value in `read`, or `name`, `type` and `missing` |
+| `snapshot diff` | `counts`: how many variables have each [status](commands.md#snapshot-diff). `differences`: a list of `name`, `status`, `detail`, `old` and `new`, without those that are the same |
+| `snapshot validate` | The keys of `snapshot diff`, `adsStateName`, `sameAddress`, `onlineChangeDetection` and `restorable` |
+| `snapshot restore` | `complete`: whether everything is written and verified. `backupFile`. `writes`: a list of `name`, `outcome`, `verification` (`verified`, `differs_now` or `not_verified`), `error`, `old` and `new`. `covered`: names whose bytes a larger one in `writes` has. `error` when it stopped |
 | `system state` | The keys of `state`, `version` (of TwinCAT), `restartIndex`, `platform`, `os`, `flags`, and `flagNames`, of the flags that are known |
 | `system restart` | `device`, the keys of `state` and `restartIndex` after the restart, `seconds`, `outcome` |
 | `system description` | `description`: the XML text |
