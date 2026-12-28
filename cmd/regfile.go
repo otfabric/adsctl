@@ -270,8 +270,9 @@ func parseReg(b []byte) (all []regChange, empty []string, err error) {
 	if first != regANSI && first != regWide {
 		return nil, nil, errs.Invalid("the first line is %.50q: want %q or %q", first, regWide, regANSI)
 	}
-	var at *regChange         // the last key
-	made := map[string]bool{} // keys with a value, and those above them
+	var at *regChange   // the last key
+	var valued []string // keys with a value, in small letters
+	counted := false    // the last key is one of them
 	for {
 		if s.blank(true); s.rest == "" {
 			break
@@ -279,23 +280,33 @@ func parseReg(b []byte) (all []regChange, empty []string, err error) {
 		next := regChange{line: s.line}
 		if s.rest[0] == '[' {
 			if err = next.parseKey(s.toEnd()); err == nil {
-				if at = &next; next.remove {
+				if at, counted = &next, false; next.remove {
 					all = append(all, next)
 				} else {
 					empty = append(empty, next.key)
 				}
 			}
 		} else if err = next.parseValue(s, at, first == regWide); err == nil {
-			all = append(all, next)
-			for k := strings.ToLower(at.key); k != "" && !made[k]; k = k[:max(strings.LastIndexByte(k, '\\'), 0)] {
-				made[k] = true
+			if all = append(all, next); !counted {
+				valued, counted = append(valued, strings.ToLower(at.key)), true
 			}
 		}
 		if err != nil {
 			return nil, nil, errs.Invalid("line %d: %w", next.line, err)
 		}
 	}
-	return all, slices.DeleteFunc(empty, func(k string) bool { return made[strings.ToLower(k)] }), nil
+	// A key is made with the first value in it or below it. Each key is looked up in the
+	// sorted ones with a value, so that the work does not grow with the square of the file.
+	slices.Sort(valued)
+	made := func(k string) bool {
+		k = strings.ToLower(k)
+		if _, found := slices.BinarySearch(valued, k); found {
+			return true
+		}
+		i, _ := slices.BinarySearch(valued, k+`\`)
+		return i < len(valued) && strings.HasPrefix(valued[i], k+`\`)
+	}
+	return all, slices.DeleteFunc(empty, made), nil
 }
 
 func (c *regChange) parseKey(line string) (err error) {
@@ -342,9 +353,14 @@ func (c *regChange) parseValue(s *regScanner, at *regChange, wide bool) (err err
 		c.value.Type, c.value.Data = adscodec.RegistryString, append([]byte(text), 0)
 	} else {
 		line := s.toEnd()
-		for strings.HasSuffix(line, `\`) && s.rest != "" { // hex goes on in the next line
-			s.skip(1)
-			line = line[:len(line)-1] + s.toEnd()
+		if strings.HasSuffix(line, `\`) { // hex goes on in the next line
+			var whole strings.Builder
+			for ; strings.HasSuffix(line, `\`) && s.rest != ""; line = s.toEnd() {
+				whole.WriteString(line[:len(line)-1])
+				s.skip(1)
+			}
+			whole.WriteString(line)
+			line = whole.String()
 		}
 		if err := parseRegData(&c.value, line, wide); err != nil {
 			return err

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -245,5 +246,48 @@ func TestRegistryListNameNotUTF8(t *testing.T) {
 	code, out, errOut = run(t, append([]string{"registry", "list", `HKLM\SOFTWARE`, "--format", "json"}, conn...)...)
 	if code != 0 || !strings.Contains(out, "\"\ufffd2J\ufffd0;T\ufffd\ufffd\ufffd\"\n") || !utf8.ValidString(out) || !json.Valid([]byte(out)) {
 		t.Errorf("exit %d, %q\n%s", code, out, errOut)
+	}
+}
+
+// The time to read a file grows with its size and not with its square, whatever is in it.
+func TestParseRegTime(t *testing.T) {
+	const key = "REGEDIT4\n[HKEY_LOCAL_MACHINE\\A"
+	for name, file := range map[string]func(n int) string{
+		"a value on many lines":     func(n int) string { return key + "]\n\"v\"=hex:" + strings.Repeat("00,\\\n", n/4) + "00\n" },
+		"a key of many parts":       func(n int) string { return key + strings.Repeat(`\a`, n/2) + "]\n@=\"x\"\n" },
+		"many values of a long key": func(n int) string { return key + strings.Repeat("a", n/2) + "]" + strings.Repeat("\n@=\"x\"", n/12) },
+		"many keys below a key": func(n int) string {
+			return key + strings.Repeat("]\n[HKLM\\A]\n[HKLM\\A\\B]\n@=\"x\"\n[HKLM\\C", n/40) + "]\n@=\"x\""
+		},
+	} {
+		took := func(n int) time.Duration {
+			b, least := []byte(file(n)), time.Hour
+			for range 5 { // the machine has other work too
+				start := time.Now()
+				if all, _, err := parseReg(b); err != nil || len(all) == 0 {
+					t.Errorf("%s: %d changes, %v", name, len(all), err)
+					return 0
+				}
+				least = min(least, time.Since(start))
+			}
+			return least
+		}
+		if small, large := took(64<<10), took(512<<10); large > 24*small {
+			t.Errorf("%s: %v for 64 KiB and %v for 512 KiB", name, small, large)
+		}
+	}
+}
+
+// A file is checked before adsctl asks for --yes, as the local file of every other command.
+func TestRegistryImportChecksFirst(t *testing.T) {
+	d := newRegistryDevice(t, server.RegistryOptions{Write: true})
+	if code, _, errOut := d.run("REGEDIT4\n[HKLM\\A]\n\"a\"=x:1\n", "registry", "import", "-"); code != errs.ExitInvalidInput || !strings.Contains(errOut, "line 3: ") || !strings.Contains(errOut, "not_sent") {
+		t.Errorf("exit %d, %s", code, errOut)
+	}
+	if code, _, errOut := d.run("REGEDIT4\n[HKLM\\A]\n\"a\"=\"1\"\n", "registry", "import", "-"); code != errs.ExitUsage || !strings.Contains(errOut, "add --yes") || !strings.Contains(errOut, "not_sent") {
+		t.Errorf("exit %d, %s", code, errOut)
+	}
+	if code, out, errOut := d.run("", "registry", "list", `HKLM\A`); code != 0 || out != "NAME  TYPE  VALUE\n" {
+		t.Errorf("exit %d, %s\n%s", code, errOut, out)
 	}
 }
