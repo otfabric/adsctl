@@ -274,7 +274,7 @@ request, and not that the axis is ready: read "axis status" after it.`, (*client
 }
 
 func newAxisStopCmd(a *app) *cobra.Command {
-	return a.axisFunction("stop", "Stop an axis (experimental)", `Stop an axis, as the NC does it for a program. **This is no safety function**: it comes late,
+	return a.axisFunction("stop", "Stop an axis (experimental)", `Stop an axis, as the NC does it for a program. **This is no emergency stop and no safety function**: it comes late,
 or not at all when the connection fails. The answer of the device says that it took the
 request, and not that the axis stands still.`, (*client.Axis).Stop)
 }

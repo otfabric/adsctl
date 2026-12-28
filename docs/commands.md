@@ -1039,7 +1039,7 @@ With several of `--failed`, `--unanswered` and `--slower`, a request that fits o
 
 ## axis stop
 
-`adsctl axis stop 1 --yes` stops an axis, as the NC does it for a program. **This is no safety function**: it comes late, or not at all when the connection fails. The answer says that the NC took the request, and not that the axis stands still.
+`adsctl axis stop 1 --yes` stops an axis, as the NC does it for a program. **This is no emergency stop and no safety function**: it comes late, or not at all when the connection fails. The answer says that the NC took the request, and not that the axis stands still.
 
 ## request
 

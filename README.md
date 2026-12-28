@@ -164,7 +164,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl axis status id` | Position, velocity, flags and error of an axis (experimental) | no |
 | `adsctl axis watch id` | Its state as it changes over time (experimental) | no |
 | `adsctl axis reset id` | Resets the error of an axis (experimental) | **yes**, a machine can start again |
-| `adsctl axis stop id` | Stops an axis; no safety function (experimental) | **yes** |
+| `adsctl axis stop id` | Asks the NC to stop an axis; no emergency stop, no safety function (experimental) | **yes** |
 | `adsctl request` | One ADS ReadWrite request with your own bytes | **yes**, it depends on the index group |
 | `adsctl serve` | Simulates a device, or several behind one address, on TCP or at an MQTT broker, and passes requests on to real ones by rules | its own symbols, or those of a TwinCAT project |
 | `adsctl version` | Prints the version | |
