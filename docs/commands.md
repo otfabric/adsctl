@@ -26,6 +26,7 @@
 - [request](#request)
 - [serve](#serve)
 - [version](#version), [completion](#completion)
+- [Where each command is shown](#where-each-command-is-shown)
 - [Recipes](#recipes)
 
 ## Flags of every command
@@ -39,17 +40,16 @@
 
 ## Flags of the commands that connect
 
-All except `discover`, `doctor`, `route add-with-password`, `route add-secure`, `serve`, `version` and `completion`:
+Every command that connects to a device has these flags, with these exceptions. `discover`, `fingerprint`, `doctor`, `route add-with-password`, `route add-secure` and `serve` reach a device in their own way, as their sections say. `capture`, `snapshot inspect`, `snapshot diff`, `project inspect`, `project diff`, `version` and `completion` need no device.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `-H`, `--host` | `ADSCTL_HOST` | TCP address of the AMS router, port 48898 when it has none, or 8016 with [Secure ADS](#secure-ads) |
-| `-t`, `--target` | `ADSCTL_TARGET` | AMS address of the device, `NetID[:port]`, port 851 when it has none. The `route`, `file` and `system` commands always use port 10000, the system service |
+| `-t`, `--target` | `ADSCTL_TARGET` | AMS address of the device, `NetID[:port]`, port 851 when it has none. The commands for a service of the system do not use the port: `route`, `file`, `project`, `system`, `registry` and `diagnosis` go to port 10000, the system service, and those from [system info](#system-info) on to the port of their own service |
 | `--source` | `ADSCTL_SOURCE`, else the local IPv4 address with `.1.1` | AMS address of adsctl, port 33000 when it has none. Needed on an IPv6 connection |
 | `--local-router` | off | The [router of this machine](#on-the-machine-of-the-router) in place of `--host` and `--source` |
 | `--compat` | none | `dotnet-notification-length`: accept the notifications of the .NET server of Beckhoff, whose length field is 4 too small. Only `watch` needs it |
 | `--utf8-strings` | off | Take every `STRING` for UTF-8. For a PLC project with that setting on a device that does not say so: `adsctl info` shows what it says |
-
 | `--single-requests` | off | Send a request for each item in place of an ADS sum command: for `sum read`, `sum write`, `write --members` and `snapshot` on a device without sum commands. Never done without the flag |
 
 Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `010` is ten.
@@ -84,14 +84,14 @@ With `--tls-cert`, the same commands use ADS in TLS on port 8016. **This is expe
 - Say how to know the router: `--tls-fingerprint` or `--tls-ca`, one of them. Nothing turns the check off, and a certificate is never trusted because it is the first. Read the fingerprint on the device itself: `adsctl discover` shows one too, but anybody can answer that.
 - Each of these flags that you give, and each of these variables that is set, asks for TLS. Without `--tls-cert`, or with an empty value, such as a shell variable that is not set in `--tls-cert="$CERT"`, the command ends with exit code 2 and sends nothing. adsctl never goes back to ADS without TLS. To use ADS without it, leave them all out, and `unset` the variables.
 - The router also has to trust the certificate of adsctl, and to have a route for the AMS NetID in `--source`.
-- **A TwinCAT 3.1.4026 router with its default settings refuses the connection**: `tls_no_common_version`. Set it to TLS 1.3 in `StaticRoutes.xml`, as [go-ads](https://github.com/otfabric/go-ads/blob/main/LIMITATIONS.md#secure-ads) shows, and use `--tls13-only`.
+- **A TwinCAT 3.1.4026 router with its default settings is expected to refuse the connection**: `tls_no_common_version`. According to [Beckhoff](https://www.nuget.org/packages/Beckhoff.TwinCAT.Ads.TcpRouter/8.0.123), TwinCAT has TLS 1.2 by default and accepts only two cipher suites with it, which Go does not have. This was not tried with a TwinCAT router. Set it to TLS 1.3 in `StaticRoutes.xml`, as [go-ads](https://github.com/otfabric/go-ads/blob/main/LIMITATIONS.md#secure-ads) shows, and use `--tls13-only`.
 - `adsctl info` shows the version of TLS, and the NetID and the fingerprint of the router.
 - [`route add-secure`](#route-add-secure) adds the route for your certificate.
 - `discover` and `route add-with-password` use UDP, which has no TLS.
 
 ## ADS over MQTT
 
-With `--mqtt` and `--mqtt-network`, the same commands reach a device through an MQTT broker, as TwinCAT 3 can. **This is experimental**: it was tested with Mosquitto and the MQTT router of Beckhoff's .NET packages, and not with a TwinCAT device.
+With `--mqtt` and `--mqtt-network`, the same commands reach a device through an MQTT broker, as TwinCAT 3 can. **This is experimental**: it was tested with Mosquitto, the MQTT router of Beckhoff's .NET packages and the client aioads, and not with a TwinCAT device.
 
 ```sh
 adsctl read Main.speed --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.pem --source 192.0.2.30.1.1 -t 192.0.2.10.1.1
@@ -101,10 +101,10 @@ adsctl read Main.speed --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.p
 |---|---|---|
 | `--mqtt` | `ADSCTL_MQTT` | Address of the broker, port 8883 when it has none, or 1883 with `--mqtt-insecure-plain` |
 | `--mqtt-network` | `ADSCTL_MQTT_NETWORK` | Name of the network, with which all topics begin |
-| `--mqtt-ca` | | PEM file with the CA that signed the certificate of the broker. Those of the operating system are not used |
+| `--mqtt-ca` | `ADSCTL_MQTT_CA` | PEM file with the CA that signed the certificate of the broker. Those of the operating system are not used |
 | `--mqtt-name` | the name or address in `--mqtt` | The name that this certificate has to have |
-| `--mqtt-cert`, `--mqtt-key` | | PEM files with a certificate for the broker, when it wants one. The key can be in the first file |
-| `--mqtt-user`, `--mqtt-password-file` | | Login at the broker. The password is the first line of the file |
+| `--mqtt-cert`, `--mqtt-key` | `ADSCTL_MQTT_CERT`, `ADSCTL_MQTT_KEY` | PEM files with a certificate for the broker, when it wants one. The key can be in the first file |
+| `--mqtt-user`, `--mqtt-password-file` | `ADSCTL_MQTT_USER`, `ADSCTL_MQTT_PASSWORD_FILE` | Login at the broker. The password is the first line of the file |
 | `--mqtt-client-id` | random | MQTT client ID. A broker ends the connection of whoever has the same one |
 | `--mqtt-no-retain` | off | Leave no document at the broker that says that this station exists |
 | `--mqtt-insecure-plain` | off | No TLS: everybody on the way can read and change the login and all values |
@@ -112,6 +112,7 @@ adsctl read Main.speed --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.p
 - **The broker decides who is who.** A login or a certificate proves something to the broker only. Whoever may publish to the topics of the network can use any AMS NetID, also that of a device or yours. Give each station rights to its own topics only.
 - `--source` is needed, and has to be a NetID that nobody else on this network has. `--host`, `--local-router` and the flags of Secure ADS are other ways, so they do not go with `--mqtt`. On the command line, `--host` wins over the variables.
 - The device has to let your NetID in. For a new station, TwinCAT can take some seconds.
+- The variables are for the commands that reach a device, not for `discover` and `serve`. They count only when a broker is used, and a flag wins over its variable. No flag and no variable takes the password itself: `ADSCTL_MQTT_PASSWORD_FILE` names the file. A message about a file names the flag or the variable and the file, and never what is in it.
 - **MQTT does not confirm that a message arrived.** A request without an answer ends with `--timeout`, and a write then has the outcome `unknown`: look before you repeat it. adsctl repeats nothing.
 - adsctl says at the broker that it is there while it runs, and that it is gone at the end. Its name there is `adsctl`.
 - [`discover --mqtt`](#discover) lists the stations of a network. [`serve --mqtt`](serve.md#at-an-mqtt-broker) puts a simulated device there. `doctor`, `fingerprint` and the first `route` commands do not use a broker.
@@ -154,7 +155,7 @@ With `--watch` it prints the state of now and then each other one, with the time
 
 | Flag | Meaning |
 |---|---|
-| `--is` | Exit code 11 when the device has another state than this one: a name or a number, repeatable |
+| `--is` | Exit code 1 when the device has another state than this one: a name or a number, repeatable |
 | `--wait` | With `--is`, how long to wait for the state. Exit code 5 when the time is over |
 | `--watch` | Print each change of the state, until Ctrl-C |
 | `--count` | End after this many states |
@@ -496,13 +497,13 @@ Whoever has a route can read and change the device. `accepted` means that the de
 
 ## route remove
 
-`adsctl route remove name --yes` removes a route. Some devices were seen to accept that and keep the route: read `adsctl route list` afterwards.
+`adsctl route remove name --yes` removes a route. Another project, [go-ads of RuneRoven](https://github.com/RuneRoven/go-ads/blob/ee6f3a5741a1d0be88e6045dc3a90f2f2612356d/docs/PROTOCOL.md), reports firmware that answers with success and keeps the route. That was not seen here. Read `adsctl route list` afterwards.
 
 **Do not remove the route to your own machine** unless you mean to: adsctl does not reach the device without it. `adsctl info` shows its NetID as the source.
 
 ## route enable and route disable
 
-**Experimental**, and not tested with a TwinCAT device. `adsctl route disable broker.example --topic Line1 --yes` disables a route over MQTT that is in the configuration of a device, and `route enable` enables it again. Neither adds or removes one.
+**Experimental**, and not tested with a TwinCAT device. `adsctl route disable broker.example --topic Line1 --yes` disables a route over MQTT that is in the configuration of a device, and `adsctl route enable broker.example --topic Line1 --yes` enables it again. Neither adds or removes one.
 
 | Flag | Meaning |
 |---|---|
@@ -523,16 +524,19 @@ Whoever has a route can read and change the device. `accepted` means that the de
 | `--yes` | Agrees to the change |
 | `--insecure-send-password-in-clear` | Agrees to send the user name and password without encryption |
 | `-u`, `--user` | The user; required |
-| `--password-stdin` | Reads the password from the first line of stdin. Without it, adsctl asks for it on the terminal |
+| `--password-file` | File with the password in its first line, or `ADSCTL_PASSWORD_FILE`; `-` for stdin. Without it, adsctl asks for it on the terminal |
 | `--source` | NetID the route is for, or `ADSCTL_SOURCE`; the local IPv4 address with `.1.1` by default |
 | `--route-address` | IP address or host name the route is for; the local IPv4 address by default |
 | `--name` | Name of the route; the address by default |
 | `--temporary` | The route is gone after a restart of TwinCAT |
 
-- There is no flag or environment variable for the password: other users and programs of the machine could see it.
+- No flag and no environment variable takes the password itself: other users and programs of the machine could see it. `--password-file` and `ADSCTL_PASSWORD_FILE` name a file that has it. Give the file to your user only, as with `chmod 600`.
+- The flag wins over the variable. A file that cannot be read, or has no password of at most 1024 bytes in its first line, not counting the end of the line, is exit code 3, and nothing is sent. The message names the flag or the variable and the file, and never what is in it.
+- When stdin is a terminal, `--password-file -` asks there too, and does not show what you type.
+- `--password-stdin` is another way to write `--password-file -`. It is deprecated.
 - The password is sent once, to one device. adsctl refuses broadcast addresses.
-- When no valid answer comes, the outcome is `unknown`. Devices were seen to answer a wrong password that way. `adsctl info` shows whether the route works.
-- TwinCAT 3 was seen to store the address the request came from, not `--route-address`.
+- When no valid answer comes, the outcome is `unknown`. A wrong password can be answered that way: pyads and a recording of PLC4X have such an answer, as the [sources of go-ads](https://github.com/otfabric/go-ads/blob/main/docs/STANDARDS.md#discovery-and-routes) say. `adsctl info` shows whether the route works.
+- [go-ads of RuneRoven](https://github.com/RuneRoven/go-ads/blob/ee6f3a5741a1d0be88e6045dc3a90f2f2612356d/docs/PROTOCOL.md) reports that TwinCAT 3.1.4026 stores the address the request came from, not `--route-address`. That was not seen here.
 - Where a password in clear is not acceptable, use `route add-secure`, or add the route on the device itself.
 
 ## route add-secure
@@ -544,7 +548,7 @@ Whoever has a route can read and change the device. `accepted` means that the de
 | `--yes` | Agrees to the change |
 | `-u`, `--user` | A user of the device who may add routes; required |
 | `-t`, `--target` | NetID of the device, or `ADSCTL_TARGET`; required |
-| `--password-stdin` | Reads the password from the first line of stdin. Without it, adsctl asks for it on the terminal |
+| `--password-file` | File with the password in its first line, or `ADSCTL_PASSWORD_FILE`; `-` for stdin. Without it, adsctl asks for it on the terminal |
 | `--source` | NetID the route is for, or `ADSCTL_SOURCE`; the local IPv4 address with `.1.1` by default |
 
 - adsctl compares the fingerprint before it sends the user name and the password. Read it on the device itself: a wrong one sends them to somebody else. A CA is not enough here.
@@ -657,7 +661,7 @@ After an error, look at [what is known about the file](exitcodes.md#what-happene
 
 ## snapshot diff
 
-`adsctl snapshot diff before.json after.json` compares two snapshots by the names of their variables, with their whole types. It needs no device. The exit code is 11 when anything differs, and 0 when nothing does.
+`adsctl snapshot diff before.json after.json` compares two snapshots by the names of their variables, with their whole types. It needs no device. The exit code is 1 when anything differs, and 0 when nothing does.
 
 | `status` | Meaning |
 |---|---|
@@ -683,7 +687,7 @@ What it says about a restore are four things, and the JSON has a key for each:
 | `needsFlags` | The flags that a restore needs with this device, as it is now |
 | `notChecked` | What only the restore finds out, before it writes: `handles`, whether the device gives one for each variable, and `overlapping_variables`, whether variables that share bytes agree |
 
-The exit code is 11 when `compatible` or `stateSupported` is false, and 0 otherwise, also when values differ or flags are needed. 0 is no promise that a restore works.
+The exit code is 1 when `compatible` or `stateSupported` is false, and 0 otherwise, also when values differ or flags are needed. 0 is no promise that a restore works.
 
 ## snapshot restore
 
@@ -727,7 +731,7 @@ adsctl compares every variable first, and opens those that differ. When one is m
 
 ## project diff
 
-`adsctl project diff before.zip after.zip` compares two archives by the content of their files. It needs no device. The exit code is 11 when anything differs, and 0 when nothing does.
+`adsctl project diff before.zip after.zip` compares two archives by the content of their files. It needs no device. The exit code is 1 when anything differs, and 0 when nothing does.
 
 | `status` | Meaning |
 |---|---|
@@ -744,7 +748,7 @@ adsctl compares every variable first, and opens those that differ. When one is m
 
 `adsctl project validate machine.zip` compares every file of an archive with a device by its content, writes nothing, and says what a restore would write. `OLD` is the archive and `NEW` the device. In the JSON, `compatible` says whether no file stops a restore, and `needsFlags` which flags one needs with this device, as it is now.
 
-The exit code is 11 when a file stops a restore, and 0 otherwise, also when files differ or flags are needed.
+The exit code is 1 when a file stops a restore, and 0 otherwise, also when files differ or flags are needed.
 
 ## project restore
 
@@ -844,7 +848,7 @@ This command and those below, up to [`request`](#request), are **experimental**.
 
 `adsctl registry export 'HKLM\SOFTWARE\Example' > example.reg` prints a key with all its values and keys, in the form of the registry editor of Windows with the first line `REGEDIT4`. regedit reads the file: that was tested on Windows Server 2025. A text with control characters, such as an end of line, is in there as `hex(1)`.
 
-A key or value whose name is not printable ASCII is left out, and so is a text that is not ASCII, because how the device encodes it is not known. A warning names each, `complete` in the JSON is false, and the exit code is 7. Each key and value takes a request, so this is no snapshot. More than 16 MiB is refused with exit code 8.
+A key or value whose name is not printable ASCII is left out, and so is a text that is not ASCII, because how the device encodes it is not known. A warning names each of the first ten, with the end of a long key, and one more says how many others there are. `complete` in the JSON is false, and the exit code is 7. Each key and value takes a request, so this is no snapshot. More than 16 MiB is refused with exit code 8: of text, or of names of keys that adsctl has still to read, which it keeps with their whole path.
 
 ## registry import
 
@@ -1053,7 +1057,7 @@ With several of `--failed`, `--unanswered` and `--slower`, a request that fits o
 
 ## serve
 
-`adsctl serve` simulates a device, or several behind one address, with symbols of your own or [those of a TwinCAT project](serve.md#a-twincat-project). See [serve.md](serve.md).
+`adsctl serve` simulates a device, or several behind one address, with symbols of your own or [those of a TwinCAT project](serve.md#a-twincat-project). It listens on the loopback address, and warns on stderr at the start when `--listen` names another one: other machines can reach it then. See [serve.md](serve.md).
 
 ## version
 
@@ -1062,6 +1066,108 @@ With several of `--failed`, `--unanswered` and `--slower`, a request that fits o
 ## completion
 
 `adsctl completion bash|zsh|fish|powershell` prints a completion script; the [README](../README.md#shell-completion) says where to put it.
+
+## Where each command is shown
+
+Every command, the section that has an example of it, and the recipes that use it. `cmd/commands_shown_test.go` fails when a command is missing here, when a link leads nowhere, or when the section has no example. For a command that changes a device, the example has `--yes`, and the section says what it changes.
+
+| Command | Its section | Recipes |
+|---|---|---|
+| `axis list` | [axis list](#axis-list) | [Find out why an axis stands still](#find-out-why-an-axis-stands-still) |
+| `axis reset` | [axis reset](#axis-reset) | [Find out why an axis stands still](#find-out-why-an-axis-stands-still) |
+| `axis status` | [axis status](#axis-status) | [Find out why an axis stands still](#find-out-why-an-axis-stands-still) |
+| `axis stop` | [axis stop](#axis-stop) |  |
+| `axis watch` | [axis watch](#axis-watch) | [Find out why an axis stands still](#find-out-why-an-axis-stands-still) |
+| `call` | [call](#call) | [Call a method and look at what it returned](#call-a-method-and-look-at-what-it-returned) |
+| `capture list` | [capture list](#capture-list) | [Find out what goes wrong between two computers](#find-out-what-goes-wrong-between-two-computers) |
+| `capture summary` | [capture summary](#capture-summary) | [Find out what goes wrong between two computers](#find-out-what-goes-wrong-between-two-computers) |
+| `completion` | [completion](#completion) |  |
+| `control` | [control](#control) | [Restart the PLC program](#restart-the-plc-program) |
+| `diagnosis list` | [diagnosis list](#diagnosis-list) |  |
+| `diagnosis read` | [diagnosis read](#diagnosis-read) |  |
+| `diagnosis write` | [diagnosis write](#diagnosis-write) |  |
+| `discover` | [discover](#discover) | [Reach a device through an MQTT broker](#reach-a-device-through-an-mqtt-broker), [Try sum commands and discovery without a device](#try-sum-commands-and-discovery-without-a-device), [Reach a device for the first time](#reach-a-device-for-the-first-time) |
+| `doctor` | [doctor](#doctor) | [Find out why a device does not answer](#find-out-why-a-device-does-not-answer) |
+| `ethercat clocks` | [ethercat clocks](#ethercat-clocks) |  |
+| `ethercat clocks clear` | [ethercat clocks](#ethercat-clocks) |  |
+| `ethercat clocks start` | [ethercat clocks](#ethercat-clocks) |  |
+| `ethercat clocks stop` | [ethercat clocks](#ethercat-clocks) |  |
+| `ethercat coe list` | [ethercat coe list](#ethercat-coe-list) |  |
+| `ethercat coe read` | [ethercat coe read](#ethercat-coe-read) | [Find an EtherCAT slave with a problem](#find-an-ethercat-slave-with-a-problem) |
+| `ethercat coe write` | [ethercat coe write](#ethercat-coe-write) |  |
+| `ethercat datagram` | [ethercat datagram](#ethercat-datagram) |  |
+| `ethercat errors` | [ethercat errors](#ethercat-errors) | [Find an EtherCAT slave with a problem](#find-an-ethercat-slave-with-a-problem) |
+| `ethercat frames` | [ethercat frames](#ethercat-frames) | [Find an EtherCAT slave with a problem](#find-an-ethercat-slave-with-a-problem) |
+| `ethercat frames reset` | [ethercat frames](#ethercat-frames) |  |
+| `ethercat masters` | [ethercat masters](#ethercat-masters) | [Find an EtherCAT slave with a problem](#find-an-ethercat-slave-with-a-problem) |
+| `ethercat set-state` | [ethercat set-state](#ethercat-set-state) |  |
+| `ethercat slaves` | [ethercat slaves](#ethercat-slaves) | [Find an EtherCAT slave with a problem](#find-an-ethercat-slave-with-a-problem) |
+| `ethercat soe read` | [ethercat soe read](#ethercat-soe-read) |  |
+| `ethercat soe write` | [ethercat soe write](#ethercat-soe-write) |  |
+| `ethercat state` | [ethercat state](#ethercat-state) |  |
+| `file append` | [file append](#file-append) |  |
+| `file delete` | [file delete](#file-delete) |  |
+| `file find` | [file find](#file-find) |  |
+| `file list` | [file list](#file-list) | [Exchange a recipe, and keep the old one](#exchange-a-recipe-and-keep-the-old-one) |
+| `file read` | [file read](#file-read) | [Exchange a recipe, and keep the old one](#exchange-a-recipe-and-keep-the-old-one) |
+| `file rename` | [file rename](#file-rename) |  |
+| `file write` | [file write](#file-write) | [Exchange a recipe, and keep the old one](#exchange-a-recipe-and-keep-the-old-one) |
+| `fingerprint` | [fingerprint](#fingerprint) |  |
+| `info` | [info](#info) | [Use Secure ADS](#use-secure-ads), [Reach a device over a serial line](#reach-a-device-over-a-serial-line), [Add the first route with Secure ADS](#add-the-first-route-with-secure-ads), [Reach a device for the first time](#reach-a-device-for-the-first-time) |
+| `license list` | [license list](#license-list) | [Look at the health of a device](#look-at-the-health-of-a-device) |
+| `license system` | [license system](#license-system) |  |
+| `log watch` | [log watch](#log-watch) | [Look at the health of a device](#look-at-the-health-of-a-device) |
+| `log write` | [log write](#log-write) |  |
+| `memory` | [memory](#memory) | [Look at the process image](#look-at-the-process-image) |
+| `methods` | [methods](#methods) | [Call a method and look at what it returned](#call-a-method-and-look-at-what-it-returned) |
+| `project backup` | [project backup](#project-backup) | [Keep the boot project of a machine](#keep-the-boot-project-of-a-machine) |
+| `project diff` | [project diff](#project-diff) | [Keep the boot project of a machine](#keep-the-boot-project-of-a-machine) |
+| `project inspect` | [project inspect](#project-inspect) |  |
+| `project restore` | [project restore](#project-restore) | [Keep the boot project of a machine](#keep-the-boot-project-of-a-machine) |
+| `project validate` | [project validate](#project-validate) | [Keep the boot project of a machine](#keep-the-boot-project-of-a-machine) |
+| `read` | [read](#read) | [Try it without a device](#try-it-without-a-device), [Reach a device through an MQTT broker](#reach-a-device-through-an-mqtt-broker), [Reach a device over a serial line](#reach-a-device-over-a-serial-line), [Let an HMI look at a PLC, and not change it](#let-an-hmi-look-at-a-plc-and-not-change-it), [Simulate two PLCs behind one address](#simulate-two-plcs-behind-one-address), [Find members by a pattern and read them](#find-members-by-a-pattern-and-read-them), [Read a symbol by its address](#read-a-symbol-by-its-address), [Look at the process image](#look-at-the-process-image), [Use a VARIANT](#use-a-variant), [Read and change a structure](#read-and-change-a-structure), [Save a recipe and restore it](#save-a-recipe-and-restore-it) |
+| `realtime reset-exceeded` | [realtime reset-exceeded](#realtime-reset-exceeded) |  |
+| `realtime reset-latency` | [realtime reset-latency](#realtime-reset-latency) |  |
+| `realtime status` | [realtime status](#realtime-status) | [Look at the health of a device](#look-at-the-health-of-a-device) |
+| `realtime task` | [realtime task](#realtime-task) | [Look at the health of a device](#look-at-the-health-of-a-device) |
+| `registry delete` | [registry delete](#registry-delete) |  |
+| `registry export` | [registry export](#registry-export) | [Back up a key of the registry, and put it back](#back-up-a-key-of-the-registry-and-put-it-back) |
+| `registry import` | [registry import](#registry-import) | [Back up a key of the registry, and put it back](#back-up-a-key-of-the-registry-and-put-it-back) |
+| `registry list` | [registry list](#registry-list) | [Change a value of the registry, and keep the old one](#change-a-value-of-the-registry-and-keep-the-old-one) |
+| `registry read` | [registry read](#registry-read) |  |
+| `registry write` | [registry write](#registry-write) | [Change a value of the registry, and keep the old one](#change-a-value-of-the-registry-and-keep-the-old-one) |
+| `request` | [request](#request) |  |
+| `route add` | [route add](#route-add) | [Let another machine in, and out again](#let-another-machine-in-and-out-again) |
+| `route add-secure` | [route add-secure](#route-add-secure) | [Add the first route with Secure ADS](#add-the-first-route-with-secure-ads) |
+| `route add-with-password` | [route add-with-password](#route-add-with-password) | [Reach a device for the first time](#reach-a-device-for-the-first-time) |
+| `route disable` | [route enable and route disable](#route-enable-and-route-disable) |  |
+| `route enable` | [route enable and route disable](#route-enable-and-route-disable) |  |
+| `route list` | [route list](#route-list) | [Let another machine in, and out again](#let-another-machine-in-and-out-again) |
+| `route remove` | [route remove](#route-remove) | [Let another machine in, and out again](#let-another-machine-in-and-out-again) |
+| `router pci` | [router pci](#router-pci) |  |
+| `router ports` | [router ports](#router-ports) |  |
+| `router status` | [router status](#router-status) | [Look at the health of a device](#look-at-the-health-of-a-device) |
+| `serve` | [serve](#serve) | [Try it without a device](#try-it-without-a-device), [Try it with your own project](#try-it-with-your-own-project), [Use Secure ADS](#use-secure-ads), [Reach a device through an MQTT broker](#reach-a-device-through-an-mqtt-broker), [Let an HMI look at a PLC, and not change it](#let-an-hmi-look-at-a-plc-and-not-change-it), [Try sum commands and discovery without a device](#try-sum-commands-and-discovery-without-a-device), [Call a method and look at what it returned](#call-a-method-and-look-at-what-it-returned), [Simulate two PLCs behind one address](#simulate-two-plcs-behind-one-address) |
+| `snapshot diff` | [snapshot diff](#snapshot-diff) |  |
+| `snapshot inspect` | [snapshot inspect](#snapshot-inspect) |  |
+| `snapshot restore` | [snapshot restore](#snapshot-restore) | [Keep persistent variables over a download](#keep-persistent-variables-over-a-download) |
+| `snapshot save` | [snapshot save](#snapshot-save) | [Keep persistent variables over a download](#keep-persistent-variables-over-a-download) |
+| `snapshot validate` | [snapshot validate](#snapshot-validate) | [Keep persistent variables over a download](#keep-persistent-variables-over-a-download) |
+| `state` | [state](#state) | [Restart TwinCAT and go on when it runs](#restart-twincat-and-go-on-when-it-runs), [Is the PLC running?](#is-the-plc-running), [Write down each stop of the PLC](#write-down-each-stop-of-the-plc), [Restart the PLC program](#restart-the-plc-program) |
+| `sum read` | [sum read](#sum-read) | [Try sum commands and discovery without a device](#try-sum-commands-and-discovery-without-a-device), [Find members by a pattern and read them](#find-members-by-a-pattern-and-read-them), [Read several values from a device without sum commands](#read-several-values-from-a-device-without-sum-commands) |
+| `sum write` | [sum write](#sum-write) | [Try sum commands and discovery without a device](#try-sum-commands-and-discovery-without-a-device), [Find the items of a sum write that failed](#find-the-items-of-a-sum-write-that-failed), [See how a sum write reached the variables](#see-how-a-sum-write-reached-the-variables) |
+| `symbols` | [symbols](#symbols) | [Try it without a device](#try-it-without-a-device), [Use the router of this machine](#use-the-router-of-this-machine), [Find members by a pattern and read them](#find-members-by-a-pattern-and-read-them), [Read a symbol by its address](#read-a-symbol-by-its-address) |
+| `system description` | [system description](#system-description) |  |
+| `system info` | [system info](#system-info) | [Look at the health of a device](#look-at-the-health-of-a-device) |
+| `system restart` | [system restart](#system-restart) | [Restart TwinCAT and go on when it runs](#restart-twincat-and-go-on-when-it-runs) |
+| `system set-time` | [system set-time](#system-set-time) |  |
+| `system shared-cores` | [system shared-cores](#system-shared-cores) |  |
+| `system shutdown` | [system shutdown](#system-shutdown) |  |
+| `system start-program` | [system start-program](#system-start-program) |  |
+| `system state` | [system state](#system-state) |  |
+| `version` | [version](#version) |  |
+| `watch` | [watch](#watch) | [Record a variable for a minute](#record-a-variable-for-a-minute), [Watch for days, through restarts of the PLC](#watch-for-days-through-restarts-of-the-plc), [Record without a gap, or fail](#record-without-a-gap-or-fail), [Wait for the next change](#wait-for-the-next-change), [Look at the process image](#look-at-the-process-image) |
+| `write` | [write](#write) | [Try it without a device](#try-it-without-a-device), [Write only when an online change would be noticed](#write-only-when-an-online-change-would-be-noticed), [Look at the process image](#look-at-the-process-image), [Change some members, and leave the rest to the PLC](#change-some-members-and-leave-the-rest-to-the-plc), [Use a VARIANT](#use-a-variant), [Read and change a structure](#read-and-change-a-structure), [Save a recipe and restore it](#save-a-recipe-and-restore-it) |
 
 ## Recipes
 
@@ -1179,6 +1285,14 @@ adsctl discover --mqtt "$ADSCTL_MQTT" --mqtt-network "$ADSCTL_MQTT_NETWORK" --mq
 adsctl read Main.speed -t 192.0.2.10.1.1 --mqtt-ca ca.pem
 ```
 
+With a broker that wants a login, the variables name the files. The password is the first line of a file only you can read:
+
+```sh
+chmod 600 ~/.mqtt-password
+export ADSCTL_MQTT_CA=ca.pem ADSCTL_MQTT_USER=line1 ADSCTL_MQTT_PASSWORD_FILE=~/.mqtt-password
+adsctl read Main.speed -t 192.0.2.10.1.1
+```
+
 Without a device, with a broker on this machine that needs no login:
 
 ```sh
@@ -1275,6 +1389,8 @@ adsctl route add-secure 192.0.2.10 -t 192.0.2.10.1.1 --user Administrator --yes
 adsctl info -H 192.0.2.10 -t 192.0.2.10.1.1
 ```
 
+The first command asks for the password on the terminal. In a script, add `--password-file ~/.ads-password`, or `--password-file -` to read it from stdin.
+
 ### Restart TwinCAT and go on when it runs
 
 ```sh
@@ -1291,10 +1407,18 @@ adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-p
 adsctl info -H 192.0.2.10 -t 192.0.2.10.1.1
 ```
 
-In a script, the password comes from stdin, here from a file only you can read:
+In a script, the password comes from a file only you can read. The variable names the file, not the password:
 
 ```sh
-adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-password-in-clear --yes --password-stdin < ~/.ads-password
+chmod 600 ~/.ads-password
+adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-password-in-clear --yes --password-file ~/.ads-password
+ADSCTL_PASSWORD_FILE=~/.ads-password adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-password-in-clear --yes
+```
+
+From a program that keeps passwords, it comes on stdin, and is in no file:
+
+```sh
+pass show plant/line1 | adsctl route add-with-password 192.0.2.10 --user Administrator --insecure-send-password-in-clear --yes --password-file -
 ```
 
 ### Let another machine in, and out again
@@ -1417,9 +1541,11 @@ adsctl watch Main.done --count 2 --duration 10m
 
 ```sh
 adsctl symbols 'Main.*.speed'
-adsctl symbols 'Main.*.speed' --format json | jq -r '.result.symbols[].name' | xargs adsctl sum read
+adsctl symbols 'Main.*.speed' --format json | jq -r '.result.symbols[].name' | tr '\n' '\0' | xargs -0 adsctl sum read --
 adsctl read 'Main.list[1..4]'
 ```
+
+The names come from the device. Behind `--` each is a name and never a flag, and `xargs -0` keeps a name with a space whole. Flags for the device, such as `-H`, go before the `--`.
 
 A sum command takes at most 500 items.
 

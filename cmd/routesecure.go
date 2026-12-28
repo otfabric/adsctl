@@ -16,7 +16,8 @@ import (
 
 func newRouteAddSecureCmd(a *app) *cobra.Command {
 	var target, source, user string
-	var yes, fromStdin bool
+	var yes bool
+	var secret passwordFile
 	var secured clientTLS
 	cmd := &cobra.Command{
 		Use:   "add-secure <device>",
@@ -30,8 +31,9 @@ name and the password, which are encrypted then: read the fingerprint on the dev
 itself, and not from adsctl discover, because nothing proves who answers that. --tls-ca
 is not enough for this command.
 
-adsctl asks for the password on the terminal, or reads it from the first line of stdin
-with --password-stdin. It takes no password as an argument.
+adsctl asks for the password on the terminal, or reads it from the first line of the
+file in --password-file or ADSCTL_PASSWORD_FILE, or of stdin with --password-file -.
+It takes no password as an argument or in a variable.
 
 The request is sent once. When no answer comes, the device may have the route: try
 adsctl info with the same certificate.`,
@@ -64,7 +66,7 @@ adsctl info with the same certificate.`,
 				if err := confirmed(yes, "route add-secure"); err != nil {
 					return err
 				}
-				password, err := a.password(cmd.Context(), fromStdin, fmt.Sprintf("Password of %s on %s: ", user, args[0]))
+				password, err := a.password(cmd.Context(), &secret, fmt.Sprintf("Password of %s on %s: ", user, args[0]))
 				if err != nil {
 					return err
 				}
@@ -85,7 +87,7 @@ adsctl info with the same certificate.`,
 	f.StringVarP(&user, "user", "u", "", "User `name` of the device, such as Administrator")
 	f.StringVarP(&target, "target", "t", env("ADSCTL_TARGET", ""), "AMS `address` of the device, NetID; a port is not used (env ADSCTL_TARGET)")
 	f.StringVar(&source, "source", env("ADSCTL_SOURCE", ""), "AMS `address` the route is for, NetID[:port]; the local IPv4 address with .1.1 by default (env ADSCTL_SOURCE)")
-	f.BoolVar(&fromStdin, "password-stdin", false, "Read the password from the first line of stdin, unless stdin is a terminal")
+	secret.flags(cmd)
 	yesFlag(cmd, &yes)
 	secured.flags(cmd)
 	for _, n := range []string{"user", "target", "source"} {

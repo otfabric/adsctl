@@ -35,7 +35,7 @@ For a request that only reads or only writes, use adsctl read and adsctl write w
 				if err != nil {
 					return err
 				}
-				n, err := parseUint("--length", length, 32)
+				n, err := parseLength("--length", length)
 				if err != nil {
 					return err
 				}

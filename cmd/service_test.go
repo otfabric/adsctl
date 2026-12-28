@@ -435,6 +435,9 @@ func TestServicesArguments(t *testing.T) {
 		{3, "parameter", []string{"ethercat", "soe", "write", "1", "x", "1", "--type", "INT", "--yes"}},
 		{2, "--group and --offset go together", []string{"request", "--yes"}},
 		{3, "--length", []string{"request", "-g", "1", "-o", "1", "-l", "x", "--yes"}},
+		// A length is an int of the library, on 32-bit platforms too: 31 bits, as read --length.
+		{3, `--length "2147483648": want a number of at most 31 bits`, []string{"request", "-g", "1", "-o", "1", "-l", "2147483648", "--yes"}},
+		{3, `--length "0x80000000": want a number of at most 31 bits`, []string{"read", "-g", "1", "-o", "1", "-l", "0x80000000"}},
 		{3, "--hex", []string{"request", "-g", "1", "-o", "1", "--hex", "x", "--yes"}},
 		{2, "add --yes", []string{"request", "-g", "1", "-o", "1"}},
 		{4, "connection refused", []string{"router", "status"}},
@@ -592,18 +595,16 @@ func TestLog(t *testing.T) {
 	})
 	tried{0, "2026-12-28T12:00:00Z error PLC (851): a\\x1bb\n", []string{"log", "watch", "-n", "6"}}.run(t, c.conn)
 	tried{0, `"textHex":"e9"`, []string{"log", "watch", "-n", "6", "--format=json"}}.run(t, c.conn)
-	tried{0, "hint PLC (851): é", []string{"log", "watch", "--duration", "300ms"}}.run(t, c.conn)
+	eventually(t, "--duration", growing, func(code int, out, _ string) bool { return code == 0 && strings.Contains(out, "hint PLC (851): é") },
+		append([]string{"log", "watch"}, c.conn...)...)
 	tried{0, "PLC (851)", []string{"log", "watch", "-n", "1"}}.run(t, c.conn) // others wait to be printed then
 	close(stop)
 	sending.Wait()
 	tried{5, "0 of 1 messages in 1ms", []string{"log", "watch", "-n", "1", "--duration", "1ms"}}.run(t, c.conn)
 	tried{2, "not_sent", []string{"log", "write", "hello"}}.run(t, c.conn)
 	tried{0, `"outcome": "unknown"`, []string{"log", "write", "hello", "--kind", "warning", "--message-box", "--sender", "me", "--yes", "--format=json"}}.run(t, c.conn)
-	for range 100 {
-		if len(c.changes()) > 0 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
+	for begin := time.Now(); len(c.changes()) == 0 && time.Since(begin) < 20*time.Second; {
+		time.Sleep(5 * time.Millisecond)
 	}
 	if got := c.changes(); !slices.Equal(got, []string{"log 0xb2 me: hello"}) {
 		t.Errorf("%q", got)

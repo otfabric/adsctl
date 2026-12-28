@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"os"
@@ -11,8 +12,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/server"
@@ -148,7 +152,7 @@ func TestRegLine(t *testing.T) {
 	}
 	var text strings.Builder
 	var errOut bytes.Buffer
-	written := (&app{errOut: &errOut}).exportValues(&text, "K", []adscodec.RegistryValue{
+	written := (&omissions{a: &app{errOut: &errOut}}).exportValues(&text, "K", []adscodec.RegistryValue{
 		{Name: "a", Type: adscodec.RegistryString, Data: []byte("caf\xe9\x00")},
 		{Name: "b", Type: adscodec.RegistryMultiString, Data: []byte("caf\xe9\x00\x00")},
 		{Name: "c", Type: adscodec.RegistryExpandString, Data: []byte("a")},
@@ -217,5 +221,143 @@ func TestRegistryExportFails(t *testing.T) {
 	for n := 1; n <= 3; n++ { // the value, that there is no other, and the first key
 		conn := append([]string{"--timeout", "300ms"}, to(newTap(t, d.conn[1], dropNth(adscodec.RegistryLocalMachine.Group(), n)).address)...)
 		tried{5, "timeout", []string{"registry", "export", `HKLM\A`}}.run(t, conn)
+	}
+}
+
+// A name of a device with bytes that are no UTF-8 is escaped in text, and JSON stays valid.
+func TestRegistryListNameNotUTF8(t *testing.T) {
+	t.Parallel()
+	name := []byte{0x9b, '2', 'J', 0x9d, '0', ';', 'T', 0x9c, 0xe2, 0x82}
+	keys := func(_ context.Context, q server.Request) ([]byte, error) {
+		if q.Offset == adscodec.OffsetRegistryKeys {
+			return append(bytes.Clone(name), 0), nil
+		}
+		return nil, adscodec.CodeNotFound
+	}
+	conn := systemDevice(t, func(s *server.Server) error {
+		if err := s.HandleRead(adscodec.RegistryLocalMachine.Group(), keys); err != nil {
+			return err
+		}
+		return s.HandleChange(adscodec.RegistryLocalMachine.Group(), keys)
+	})
+	code, out, errOut := run(t, append([]string{"registry", "list", `HKLM\SOFTWARE`}, conn...)...)
+	if code != 0 || !strings.Contains(out, `\x9b2J\x9d0;T\x9c\xe2\x82  key`+"\n") || !utf8.ValidString(out) {
+		t.Errorf("exit %d, %q\n%s", code, out, errOut)
+	}
+	code, out, errOut = run(t, append([]string{"registry", "list", `HKLM\SOFTWARE`, "--format", "json"}, conn...)...)
+	// The encoder may write the replacement character itself or its escape: decoded, it is the same.
+	var got struct {
+		Result struct {
+			Keys []string `json:"keys"`
+		} `json:"result"`
+	}
+	err := json.Unmarshal([]byte(out), &got)
+	if code != 0 || err != nil || !utf8.ValidString(out) || !slices.Equal(got.Result.Keys, []string{"\ufffd2J\ufffd0;T\ufffd\ufffd\ufffd"}) {
+		t.Errorf("exit %d, %v, %q\n%s", code, err, out, errOut)
+	}
+}
+
+// The time to read a file grows with its size and not with its square, whatever is in it.
+func TestParseRegTime(t *testing.T) {
+	const key = "REGEDIT4\n[HKEY_LOCAL_MACHINE\\A"
+	for name, file := range map[string]func(n int) string{
+		"a value on many lines":     func(n int) string { return key + "]\n\"v\"=hex:" + strings.Repeat("00,\\\n", n/4) + "00\n" },
+		"a key of many parts":       func(n int) string { return key + strings.Repeat(`\a`, n/2) + "]\n@=\"x\"\n" },
+		"many values of a long key": func(n int) string { return key + strings.Repeat("a", n/2) + "]" + strings.Repeat("\n@=\"x\"", n/12) },
+		"many keys below a key": func(n int) string {
+			return key + strings.Repeat("]\n[HKLM\\A]\n[HKLM\\A\\B]\n@=\"x\"\n[HKLM\\C", n/40) + "]\n@=\"x\""
+		},
+	} {
+		took := func(n int) time.Duration {
+			b, least := []byte(file(n)), time.Hour
+			for range 5 { // the machine has other work too
+				start := time.Now()
+				if all, _, err := parseReg(b); err != nil || len(all) == 0 {
+					t.Errorf("%s: %d changes, %v", name, len(all), err)
+					return 0
+				}
+				least = min(least, time.Since(start))
+			}
+			return least
+		}
+		if small, large := took(64<<10), took(512<<10); large > 24*small {
+			t.Errorf("%s: %v for 64 KiB and %v for 512 KiB", name, small, large)
+		}
+	}
+}
+
+// A file is checked before adsctl asks for --yes, as the local file of every other command.
+func TestRegistryImportChecksFirst(t *testing.T) {
+	d := newRegistryDevice(t, server.RegistryOptions{Write: true})
+	if code, _, errOut := d.run("REGEDIT4\n[HKLM\\A]\n\"a\"=x:1\n", "registry", "import", "-"); code != errs.ExitInvalidInput || !strings.Contains(errOut, "line 3: ") || !strings.Contains(errOut, "not_sent") {
+		t.Errorf("exit %d, %s", code, errOut)
+	}
+	if code, _, errOut := d.run("REGEDIT4\n[HKLM\\A]\n\"a\"=\"1\"\n", "registry", "import", "-"); code != errs.ExitUsage || !strings.Contains(errOut, "add --yes") || !strings.Contains(errOut, "not_sent") {
+		t.Errorf("exit %d, %s", code, errOut)
+	}
+	if code, out, errOut := d.run("", "registry", "list", `HKLM\A`); code != 0 || out != "NAME  TYPE  VALUE\n" {
+		t.Errorf("exit %d, %s\n%s", code, errOut, out)
+	}
+}
+
+// wideRegistry is a device with a chain of keys with long names, and many keys below the
+// last of them. It counts the requests for those.
+func wideRegistry(t *testing.T, depth, width int, leaf string) (conn []string, asked *atomic.Int64) {
+	t.Helper()
+	long := strings.Repeat("k", 1000)
+	asked = new(atomic.Int64)
+	answer := func(_ context.Context, q server.Request) ([]byte, error) {
+		path := string(bytes.TrimSuffix(q.Data, []byte{0}))
+		switch parts := strings.Count(path, long); {
+		case strings.HasSuffix(path, leaf):
+			asked.Add(1)
+		case q.Offset >= adscodec.OffsetRegistryValues:
+		case parts < depth && q.Offset == 0:
+			return append([]byte(long), 0), nil
+		case parts == depth && int(q.Offset) < width:
+			return append([]byte(leaf), 0), nil
+		}
+		return nil, adscodec.CodeNotFound
+	}
+	return systemDevice(t, func(s *server.Server) error {
+		if err := s.HandleRead(adscodec.RegistryLocalMachine.Group(), answer); err != nil {
+			return err
+		}
+		return s.HandleChange(adscodec.RegistryLocalMachine.Group(), answer)
+	}), asked
+}
+
+// An export does not keep more names of keys than its limit, and names only the first of
+// what it leaves out.
+func TestRegistryExportManyKeys(t *testing.T) {
+	t.Parallel()
+	conn, asked := wideRegistry(t, 20, 2000, "z") // 2000 paths of 20 kB each
+	code, out, errOut := run(t, append([]string{"registry", "export", `HKLM\S`}, conn...)...)
+	if code != errs.ExitUnsupported || out != "" || !strings.Contains(errOut, "more than 16 MiB of names of keys") || asked.Load() != 0 {
+		t.Errorf("exit %d, %d requests for the keys, %d bytes: %.300s", code, asked.Load(), len(out), errOut)
+	}
+	conn, asked = wideRegistry(t, 20, 500, "z")
+	if code, out, errOut := run(t, append([]string{"registry", "export", `HKLM\S`}, conn...)...); code != 0 || strings.Count(out, `\z]`) != 500 || errOut != "" || asked.Load() != 1000 {
+		t.Errorf("exit %d, %d requests for the keys, %d bytes: %.300s", code, asked.Load(), len(out), errOut)
+	}
+	conn, asked = wideRegistry(t, 20, 2000, "\x80")
+	code, out, errOut = run(t, append([]string{"registry", "export", `HKLM\S`}, conn...)...)
+	if code != errs.ExitPartial || strings.Count(out, "\n[") != 21 || asked.Load() != 0 ||
+		strings.Count(errOut, "warning: left out the key ") != 10 || !strings.Contains(errOut, `kkk\\\x80": its name`) ||
+		!strings.Contains(errOut, "warning: left out 1990 more keys and values\n") || len(errOut) > 4000 {
+		t.Errorf("exit %d, %d requests for the keys, %d bytes, and %d of warnings: %.600s", code, asked.Load(), len(out), len(errOut), errOut)
+	}
+}
+
+// The values that an export leaves out are counted with the keys.
+func TestRegistryExportManyValues(t *testing.T) {
+	t.Parallel()
+	d := newRegistryDevice(t, writes)
+	for i := range 50 {
+		d.set("A", adscodec.RegistryValue{Name: "a\n" + strconv.Itoa(i), Type: adscodec.RegistryBinary})
+	}
+	code, out, errOut := d.run("", "registry", "export", `HKLM\A`)
+	if code != errs.ExitPartial || out != "REGEDIT4\n\n[HKEY_LOCAL_MACHINE\\A]\n" || strings.Count(errOut, "warning: left out the value ") != 10 || !strings.Contains(errOut, "warning: left out 40 more keys and values\n") {
+		t.Errorf("exit %d, %s\n%s", code, errOut, out)
 	}
 }

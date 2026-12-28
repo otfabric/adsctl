@@ -12,7 +12,6 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -143,7 +142,7 @@ func (s serveSymbol) symbol(types *adscodec.Types) (server.Symbol, error) {
 }
 
 func readConfig(name string) (c serveConfig, err error) {
-	f, err := os.Open(name)
+	f, err := openNamed(name)
 	if err != nil {
 		return c, errs.Invalid("--config: %w", err)
 	}
@@ -365,8 +364,8 @@ structures and enumerations, and several devices behind one address (docs/serve.
 }
 
 // device makes one of the devices, and returns how many symbols it has.
-func (a *app) device(d serveDevice, opts []server.Option, control bool) (*server.Server, int, error) {
-	s, p, err := d.server(opts, control)
+func (a *app) device(ctx context.Context, d serveDevice, opts []server.Option, control bool) (*server.Server, int, error) {
+	s, p, err := d.server(ctx, opts, control)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -385,8 +384,8 @@ func (a *app) device(d serveDevice, opts []server.Option, control bool) (*server
 	return s, n, nil
 }
 
-func (d serveDevice) server(opts []server.Option, control bool) (*server.Server, *project, error) {
-	s, p, err := d.described(opts)
+func (d serveDevice) server(ctx context.Context, opts []server.Option, control bool) (*server.Server, *project, error) {
+	s, p, err := d.described(ctx, opts)
 	if err == nil && control {
 		s.HandleControl(func(_ context.Context, r server.Request) ([]byte, error) {
 			s.SetState(adscodec.DeviceState{ADS: r.ADSState, Device: r.DeviceState})
@@ -397,7 +396,7 @@ func (d serveDevice) server(opts []server.Option, control bool) (*server.Server,
 }
 
 // described makes the device with its types, symbols and areas.
-func (d serveDevice) described(opts []server.Option) (*server.Server, *project, error) {
+func (d serveDevice) described(ctx context.Context, opts []server.Option) (*server.Server, *project, error) {
 	addr, err := parseAddr("address", d.Address, plcPort)
 	if err != nil {
 		return nil, nil, err
@@ -467,7 +466,7 @@ func (d serveDevice) described(opts []server.Option) (*server.Server, *project, 
 			return nil, nil, errs.Invalid("%w", err)
 		}
 	}
-	if err := emptyVariants(s, whole, entries, types); err != nil {
+	if err := emptyVariants(ctx, s, whole, types); err != nil {
 		return nil, nil, err
 	}
 	for _, sym := range members {
@@ -592,7 +591,7 @@ func (a *app) serve(ctx context.Context, r served) error {
 		if d.Address == "" { // --address is the default of a single one
 			return errs.Invalid("device %d of the file has no address", i+1)
 		}
-		s, n, err := a.device(d, r.opts, r.control)
+		s, n, err := a.device(ctx, d, r.opts, r.control)
 		if err == nil {
 			err = router.Add(s)
 		}
@@ -641,6 +640,9 @@ func (a *app) serveOn(ctx context.Context, r served, router *server.Router, as s
 		defer func() { _ = ln.Close() }()
 		tcp = ln.Addr().String()
 		where = append(where, "on "+tcp)
+		if at, _ := netip.ParseAddrPort(tcp); !at.Addr().IsLoopback() {
+			a.warn("%s is not a loopback address: other machines can reach this simulator", tcp)
+		}
 	}
 	var broker *mqttPlace
 	var events *brokerEvents
@@ -680,7 +682,7 @@ func (a *app) serveOn(ctx context.Context, r served, router *server.Router, as s
 			return err
 		}
 		done := make(chan struct{})
-		go func() { defer close(done); _ = answers.Serve(conn) }()
+		go func() { defer close(done); a.discoveryEnded(answers.Serve(conn)) }()
 		defer func() { _ = answers.Close(); <-done }()
 		udp = conn.LocalAddr().String()
 		text += ", discovery on " + udp
@@ -746,6 +748,14 @@ type servedForward struct {
 	Target  string `json:"target"`
 	Address string `json:"address"`
 	Source  string `json:"source"`
+}
+
+// discoveryEnded warns when the answers to a search ended and the simulator
+// goes on: only Close, at the end of serve, is the usual end.
+func (a *app) discoveryEnded(err error) {
+	if !errors.Is(err, discovery.ErrClosed) {
+		a.logger.Warn("serve: discovery ended, and no search finds the simulator any more", "error", err)
+	}
 }
 
 // responder answers discovery requests for the device. It refuses requests for

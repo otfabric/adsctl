@@ -9,10 +9,16 @@ linters:
     - errcheck      # unchecked errors
     - govet         # vet analyzers
     - ineffassign   # ineffectual assignments
-    - staticcheck   # includes gosimple and unused
+    - staticcheck   # includes gosimple
+    - unused        # dead code: its own linter since golangci-lint v2
     - misspell
     - nilerr        # returns nil when err != nil
     - errorlint     # errors.Is/As and %w
+  settings:
+    misspell:
+      # The MQTT broker of the interoperability tests, not the insect.
+      ignore-rules:
+        - mosquitto
   exclusions:
     rules:
       # Tests close resources in defers whose errors do not matter.
@@ -30,3 +36,6 @@ issues:
 
 run:
   timeout: 5m
+  # The interoperability tests are behind this tag, and are linted too.
+  build-tags:
+    - interop

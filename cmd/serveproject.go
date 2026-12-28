@@ -5,7 +5,6 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/otfabric/go-ads/adscodec"
@@ -33,7 +32,7 @@ type project struct {
 }
 
 func readProject(name string) (*project, error) {
-	f, err := os.Open(name)
+	f, err := openNamed(name)
 	if err != nil {
 		return nil, errs.Invalid("project: %w", err)
 	}

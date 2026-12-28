@@ -129,6 +129,11 @@ func (b *broker) serve(c net.Conn) {
 			b.subscribe(m, p)
 		case *packets.PublishPacket:
 			b.publish(p)
+			if p.Qos == 1 { // as a broker does: the last word of a station waits for it
+				ack := packets.NewControlPacket(packets.Puback).(*packets.PubackPacket)
+				ack.MessageID = p.MessageID
+				m.send(ack)
+			}
 		case *packets.PingreqPacket:
 			m.send(packets.NewControlPacket(packets.Pingresp))
 		case *packets.DisconnectPacket:
@@ -184,18 +189,6 @@ func (b *broker) publish(p *packets.PublishPacket) {
 	}
 }
 
-// all returns the messages so far whose topic ends so.
-func (b *broker) all(suffix string) (all []packets.PublishPacket) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, p := range b.seen {
-		if strings.HasSuffix(p.TopicName, suffix) {
-			all = append(all, p)
-		}
-	}
-	return all
-}
-
 func (m *member) send(p packets.ControlPacket) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -219,4 +212,13 @@ func topicMatches(filter, topic string) bool {
 		}
 	}
 	return len(f) == len(t)
+}
+
+// drop ends the connection of one client, and leaves the others.
+func (b *broker) drop(clientID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if m := b.members[clientID]; m != nil {
+		_ = m.conn.Close()
+	}
 }

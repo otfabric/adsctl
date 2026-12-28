@@ -31,11 +31,11 @@ are those that Beckhoff documents; no device was tested.`, "  adsctl axis list -
 }
 
 func parseAxis(s string) (uint32, error) {
-	n, err := parseUint("axis", s, 32)
+	n, err := parseUint32("axis", s)
 	if err == nil && (n == 0 || n > adscodec.MaxAxisID) {
 		err = errs.New(errs.Usage, "usage", "axis %d: the ID is from 1 to %d", n, adscodec.MaxAxisID)
 	}
-	return uint32(n), err
+	return n, err
 }
 
 type axisInfo struct {
@@ -268,13 +268,13 @@ With --count, the exit code is 5 when --duration ends before.`,
 }
 
 func newAxisResetCmd(a *app) *cobra.Command {
-	return a.axisFunction("reset", "Reset the error of an axis (experimental)", `Reset an axis, which ends its error when the cause is gone. **An error can be what keeps a
-machine still**: look at the machine first. The answer of the device says that it took the
+	return a.axisFunction("reset", "Reset the error of an axis (experimental)", `Reset an axis, which ends its error when the cause is gone. An error can be what keeps a
+machine still: look at the machine first. The answer of the device says that it took the
 request, and not that the axis is ready: read "axis status" after it.`, (*client.Axis).Reset)
 }
 
 func newAxisStopCmd(a *app) *cobra.Command {
-	return a.axisFunction("stop", "Stop an axis (experimental)", `Stop an axis, as the NC does it for a program. **This is no emergency stop and no safety function**: it comes late,
+	return a.axisFunction("stop", "Stop an axis (experimental)", `Stop an axis, as the NC does it for a program. This is no emergency stop and no safety function: it comes late,
 or not at all when the connection fails. The answer of the device says that it took the
 request, and not that the axis stands still.`, (*client.Axis).Stop)
 }

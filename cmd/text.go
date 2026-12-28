@@ -123,8 +123,7 @@ func (t *typeTable) toShowText(ctx context.Context, b []byte, decode func(*adsco
 		}
 		text, err := t.ask(ctx)
 		if err != nil {
-			switch errs.Classify(err).Kind {
-			case errs.Transport, errs.Timeout, errs.Interrupted:
+			if e := errs.Classify(err); e.Unanswered() || e.Kind == errs.Interrupted {
 				return nil, err
 			}
 			if programChanged(err) {

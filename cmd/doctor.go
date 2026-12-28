@@ -291,7 +291,7 @@ func (a *app) diagnosis(err error, id ams.NetID, device string, secured bool) er
 		e.Hint = "the router took the certificate and did not answer: does it have a Secure ADS route to the AMS NetID of this machine?"
 	case errors.Is(err, connect.ErrRouteMissing):
 		e.Hint = fmt.Sprintf("the router of %s took the connection and did not answer: most likely it has no route to this machine. Add one on the device, or with adsctl route add-with-password %s. When it has one, compare its AMS NetID with --source, and its address with that of this machine", id, output.Safe(device))
-	case e.Hint == "" && (e.Kind == errs.Timeout || e.Kind == errs.Transport):
+	case e.Hint == "" && e.Unanswered():
 		e.Hint = "the AMS router takes no connection: check a firewall on TCP port 48898, or 8016 with Secure ADS, and that TwinCAT runs"
 	}
 	return &e

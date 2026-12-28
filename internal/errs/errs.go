@@ -26,6 +26,7 @@ import (
 // Process exit codes (docs/exitcodes.md).
 const (
 	ExitOK           = 0
+	ExitFindings     = 1
 	ExitUsage        = 2
 	ExitInvalidInput = 3
 	ExitTransport    = 4
@@ -35,7 +36,6 @@ const (
 	ExitUnsupported  = 8
 	ExitPermission   = 9
 	ExitInternal     = 10
-	ExitOther        = 11
 	ExitInterrupted  = 130
 )
 
@@ -44,6 +44,7 @@ type Kind string
 
 // Kinds.
 const (
+	Findings     Kind = "findings"
 	Usage        Kind = "usage"
 	InvalidInput Kind = "invalid_input"
 	Transport    Kind = "transport"
@@ -57,15 +58,18 @@ const (
 )
 
 var exitCodes = map[Kind]int{
-	Usage: ExitUsage, InvalidInput: ExitInvalidInput, Transport: ExitTransport, Timeout: ExitTimeout, Protocol: ExitProtocol,
+	Findings: ExitFindings,
+	Usage:    ExitUsage, InvalidInput: ExitInvalidInput, Transport: ExitTransport, Timeout: ExitTimeout, Protocol: ExitProtocol,
 	Partial: ExitPartial, Unsupported: ExitUnsupported, Permission: ExitPermission, Internal: ExitInternal, Interrupted: ExitInterrupted,
 }
 
 // ErrPartial ends a command that wrote a result in which some items failed.
 var ErrPartial = errors.New("some items failed")
 
-// ErrOther ends a command that wrote a state, which is not the one that was asked for.
-var ErrOther = errors.New("another state")
+// ErrFindings ends a command that wrote its result, and the result reports a
+// problem: another state than the one asked for, a difference, something that
+// stops a restore. Its kind is [Findings].
+var ErrFindings = errors.New("the result reports a problem")
 
 // ErrStopped is ErrPartial when a signal ended the command before all items were sent.
 var ErrStopped = fmt.Errorf("%w: interrupted", ErrPartial)
@@ -78,12 +82,20 @@ const (
 	Accepted = "accepted" // the device answered with success
 )
 
+// The Windows socket errors that TwinCAT passes on as ADS errors.
+const (
+	codeConnectionAborted adscodec.ReturnCode = 10053
+	codeConnectionReset   adscodec.ReturnCode = 10054
+	codeConnectionTimeout adscodec.ReturnCode = 10060
+)
+
 // Codes with which a router or a device says that an answer did not arrive in
-// time or that a connection behind it broke. The request may have been carried
-// out. The last three are the Windows socket errors that TwinCAT passes on.
+// time or that a connection behind it broke. A router on the way can be the one
+// that says so: the answer does not show that the target received the request,
+// and not that it did not carry it out.
 var noAnswer = map[adscodec.ReturnCode]bool{
 	adscodec.CodeDeviceTimeout: true, adscodec.CodeClientTimeoutElapsed: true,
-	10053: true, 10054: true, 10060: true,
+	codeConnectionAborted: true, codeConnectionReset: true, codeConnectionTimeout: true,
 }
 
 // Error is a failure as adsctl reports it.
@@ -106,6 +118,17 @@ func (e *Error) Unwrap() error { return e.cause }
 
 // ExitCode returns the exit code of the process for e.
 func (e *Error) ExitCode() int { return exitCodes[e.Kind] }
+
+// Answered reports whether the error is an ADS error that a router or the
+// device sent, whatever the kind of the error is. It does not tell which of
+// them sent it, nor that the target received the request. A timeout or a lost connection of adsctl itself is not answered.
+func (e *Error) Answered() bool { return e.ADSError != nil }
+
+// Unanswered reports whether adsctl got no answer at all: a timeout or a
+// failure of the transport that is not an ADS error of a router or the device.
+func (e *Error) Unanswered() bool {
+	return !e.Answered() && (e.Kind == Timeout || e.Kind == Transport)
+}
 
 // New returns an error of a kind.
 func New(kind Kind, code, format string, args ...any) *Error {
@@ -131,7 +154,7 @@ var hints = map[adscodec.ReturnCode]string{
 	adscodec.CodeSymbolNotFound:        "adsctl symbols with a part of the name finds it; a program that is not loaded has no symbols",
 	adscodec.CodeSymbolVersionInvalid:  "the handle became invalid, as after a change of the PLC program: run the command again",
 	adscodec.CodeInvalidState:          "adsctl state shows the state of the device",
-	adscodec.CodeDeviceTimeout:         "the router answers, but the device behind it does not",
+	adscodec.CodeDeviceTimeout:         "a router or the device answered that it got no answer in time: often the device behind a router does not answer",
 }
 
 // WithOutcome returns err, classified, with the outcome of the change.
@@ -289,10 +312,17 @@ func Classify(err error) *Error {
 		switch code {
 		case adscodec.CodeSymbolNotFound:
 			set(Protocol, "symbol_not_found")
-		case adscodec.CodeServiceNotSupported:
+		case adscodec.CodeServiceNotSupported, adscodec.CodeTransModeNotSupported:
 			set(Unsupported, "unsupported")
 		case adscodec.CodeAccessDenied:
 			set(Permission, "access_denied")
+		case adscodec.CodeDeviceTimeout, adscodec.CodeClientTimeoutElapsed, codeConnectionTimeout:
+			// An ADS answer, of the device or of a router on the way, says that a
+			// request of its own had no answer in time. The code is not "timeout":
+			// that one is for a request of adsctl without any answer.
+			set(Timeout, "ads_timeout")
+		case adscodec.CodeHostUnreachable, codeConnectionAborted, codeConnectionReset:
+			set(Transport, "device_unreachable") // the router has no connection to the device, or lost it
 		default:
 			set(Protocol, "ads_error")
 		}

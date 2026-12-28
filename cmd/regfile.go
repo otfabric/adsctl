@@ -92,15 +92,50 @@ func regLine(v adscodec.RegistryValue) (line string, ok bool) {
 	return b.String(), true
 }
 
+// maxOmissions is how many keys and values that an export leaves out get a warning of their
+// own, and maxOmitted how much of the name of a key such a warning has.
+const (
+	maxOmissions = 10
+	maxOmitted   = 200
+)
+
+// omissions warns about what an export leaves out: the first ones by name, the others as a
+// number, because a device can have any number of them.
+type omissions struct {
+	a *app
+	n int
+}
+
+func (o *omissions) add(format string, args ...any) {
+	if o.n++; o.n <= maxOmissions {
+		o.a.warn(format, args...)
+	}
+}
+
+// rest tells how many had no warning of their own.
+func (o *omissions) rest() {
+	if o.n > maxOmissions {
+		o.a.warn("left out %d more keys and values", o.n-maxOmissions)
+	}
+}
+
+// keyEnd returns the end of a long key, which is where its own name is.
+func keyEnd(key string) string {
+	if len(key) <= maxOmitted {
+		return key
+	}
+	return "..." + key[len(key)-maxOmitted:]
+}
+
 // exportValues writes a key with its values, and returns those that can be in a file.
-func (a *app) exportValues(text *strings.Builder, key string, values []adscodec.RegistryValue) []registryValue {
+func (o *omissions) exportValues(text *strings.Builder, key string, values []adscodec.RegistryValue) []registryValue {
 	_, _ = fmt.Fprintf(text, "\n[%s]\n", key)
 	written := []registryValue{}
 	for _, v := range values {
 		if line, ok := regLine(v); !plain(v.Name) {
-			a.warn("left out the value %q of %s: its name is not printable ASCII", v.Name, key)
+			o.add("left out the value %q of %s: its name is not printable ASCII", v.Name, keyEnd(key))
 		} else if !ok {
-			a.warn("left out the value %q of %s: its text is not ASCII, or has no end", v.Name, key)
+			o.add("left out the value %q of %s: its text is not ASCII, or has no end", v.Name, keyEnd(key))
 		} else {
 			text.WriteString(line + "\n")
 			written = append(written, newRegistryValue(v))
@@ -123,7 +158,7 @@ with the first line REGEDIT4. adsctl registry import reads it, and so does Windo
 
 Each key and value takes a request, so this is no snapshot. A key or value whose name is not
 printable ASCII is left out, and so is a text that is not ASCII, because how the device encodes
-it is not known: a warning names it, and the exit code is 7.`,
+it is not known: a warning names each of the first ten, and the exit code is 7.`,
 		Example: `  adsctl registry export 'HKLM\SOFTWARE\Beckhoff\TwinCAT3' -H 192.0.2.10 -t 192.0.2.10.1.1 > twincat3.reg`,
 		Args:    cobra.ExactArgs(1),
 	}, atRegistry, func(args []string) (asked, error) {
@@ -133,16 +168,28 @@ it is not known: a warning names it, and the exit code is 7.`,
 			var text strings.Builder
 			text.WriteString(regANSI + "\n")
 			all := []registryKeyValues{}
-			var partial error
-			for left := []string{key}; len(left) > 0; {
-				at := left[len(left)-1]
-				left = left[:len(left)-1]
-				full := strings.TrimSuffix(rootNames[root]+`\`+at, `\`)
-				if !plain(at) {
-					a.warn("left out the key %q: its name is not printable ASCII", full)
-					partial = errs.ErrPartial
-					continue
+			left := omissions{a: a}
+			defer left.rest()
+			// The keys that are still to be read wait with their whole path. A device can
+			// name many below a long one, so they count for the limit as the text does.
+			waiting, queued := []string{}, 0
+			queue := func(at string, names []string) error {
+				for _, name := range slices.Backward(names) { // so that the first one is next
+					if next := strings.TrimPrefix(at+`\`+name, `\`); !plain(name) {
+						left.add("left out the key %q: its name is not printable ASCII", keyEnd(rootNames[root]+`\`+next))
+					} else if queued += len(next) + 16; queued > maxRegFile {
+						return errs.New(errs.Unsupported, "limit", "more than %d MiB of names of keys: export the keys below it one by one", maxRegFile>>20)
+					} else {
+						waiting = append(waiting, next)
+					}
 				}
+				return nil
+			}
+			_ = queue("", []string{key}) // one name is within the limit
+			for len(waiting) > 0 {
+				at := waiting[len(waiting)-1]
+				waiting, queued = waiting[:len(waiting)-1], queued-len(at)-16
+				full := strings.TrimSuffix(rootNames[root]+`\`+at, `\`)
 				values, err := r.Values(ctx, root, at)
 				if err != nil {
 					return "", nil, err
@@ -151,17 +198,17 @@ it is not known: a warning names it, and the exit code is 7.`,
 				if err != nil {
 					return "", nil, err
 				}
-				entry := registryKeyValues{full, a.exportValues(&text, full, values)}
-				if len(entry.Values) < len(values) {
-					partial = errs.ErrPartial
-				}
+				all = append(all, registryKeyValues{full, left.exportValues(&text, full, values)})
 				if text.Len() > maxRegFile {
 					return "", nil, errs.New(errs.Unsupported, "limit", "more than %d MiB: export the keys below it one by one", maxRegFile>>20)
 				}
-				all = append(all, entry)
-				for i := len(keys) - 1; i >= 0; i-- { // so that the first one is next
-					left = append(left, strings.TrimPrefix(at+`\`+keys[i], `\`))
+				if err := queue(at, keys); err != nil {
+					return "", nil, err
 				}
+			}
+			var partial error
+			if left.n > 0 {
+				partial = errs.ErrPartial
 			}
 			return strings.TrimSuffix(text.String(), "\n"), struct {
 				Keys     []registryKeyValues `json:"keys"`
@@ -270,8 +317,9 @@ func parseReg(b []byte) (all []regChange, empty []string, err error) {
 	if first != regANSI && first != regWide {
 		return nil, nil, errs.Invalid("the first line is %.50q: want %q or %q", first, regWide, regANSI)
 	}
-	var at *regChange         // the last key
-	made := map[string]bool{} // keys with a value, and those above them
+	var at *regChange   // the last key
+	var valued []string // keys with a value, in small letters
+	counted := false    // the last key is one of them
 	for {
 		if s.blank(true); s.rest == "" {
 			break
@@ -279,23 +327,33 @@ func parseReg(b []byte) (all []regChange, empty []string, err error) {
 		next := regChange{line: s.line}
 		if s.rest[0] == '[' {
 			if err = next.parseKey(s.toEnd()); err == nil {
-				if at = &next; next.remove {
+				if at, counted = &next, false; next.remove {
 					all = append(all, next)
 				} else {
 					empty = append(empty, next.key)
 				}
 			}
 		} else if err = next.parseValue(s, at, first == regWide); err == nil {
-			all = append(all, next)
-			for k := strings.ToLower(at.key); k != "" && !made[k]; k = k[:max(strings.LastIndexByte(k, '\\'), 0)] {
-				made[k] = true
+			if all = append(all, next); !counted {
+				valued, counted = append(valued, strings.ToLower(at.key)), true
 			}
 		}
 		if err != nil {
 			return nil, nil, errs.Invalid("line %d: %w", next.line, err)
 		}
 	}
-	return all, slices.DeleteFunc(empty, func(k string) bool { return made[strings.ToLower(k)] }), nil
+	// A key is made with the first value in it or below it. Each key is looked up in the
+	// sorted ones with a value, so that the work does not grow with the square of the file.
+	slices.Sort(valued)
+	made := func(k string) bool {
+		k = strings.ToLower(k)
+		if _, found := slices.BinarySearch(valued, k); found {
+			return true
+		}
+		i, _ := slices.BinarySearch(valued, k+`\`)
+		return i < len(valued) && strings.HasPrefix(valued[i], k+`\`)
+	}
+	return all, slices.DeleteFunc(empty, made), nil
 }
 
 func (c *regChange) parseKey(line string) (err error) {
@@ -342,9 +400,14 @@ func (c *regChange) parseValue(s *regScanner, at *regChange, wide bool) (err err
 		c.value.Type, c.value.Data = adscodec.RegistryString, append([]byte(text), 0)
 	} else {
 		line := s.toEnd()
-		for strings.HasSuffix(line, `\`) && s.rest != "" { // hex goes on in the next line
-			s.skip(1)
-			line = line[:len(line)-1] + s.toEnd()
+		if strings.HasSuffix(line, `\`) { // hex goes on in the next line
+			var whole strings.Builder
+			for ; strings.HasSuffix(line, `\`) && s.rest != ""; line = s.toEnd() {
+				whole.WriteString(line[:len(line)-1])
+				s.skip(1)
+			}
+			whole.WriteString(line)
+			line = whole.String()
 		}
 		if err := parseRegData(&c.value, line, wide); err != nil {
 			return err

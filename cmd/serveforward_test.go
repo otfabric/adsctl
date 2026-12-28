@@ -166,9 +166,10 @@ func TestVariantsInside(t *testing.T) {
 		t.Errorf("one with a value of its own: %d %s%s", code, out, stderr)
 	}
 	for text, want := range map[string]string{
-		`{"types": [{"name": "ST", "members": [{"name": "v", "type": "VARIANT"}]}], "symbols": [{"name": "Main.a", "type": "ARRAY [0..100000] OF ST"}]}`: "more than 100000 VARIANTs",
-		`{"symbols": [{"name": "Main.v", "variantType": "INT", "value": 1}]}`:                                                                            "no VARIANT with that name",
-		`{"symbols": [{"name": "Main.v", "variantType": "INT"}]}`:                                                                                        "an entry without a type",
+		`{"types": [{"name": "ST", "members": [{"name": "v", "type": "VARIANT"}]}], "symbols": [{"name": "Main.a", "type": "ARRAY [0..100000] OF ST"}]}`:                "more than 100000 VARIANTs",
+		`{"types": [{"name": "ST", "members": [{"name": "v", "type": "ARRAY [0..20000] OF VARIANT"}]}], "symbols": [{"name": "Main.a", "type": "ARRAY [0..4] OF ST"}]}`: "more than 100000 VARIANTs",
+		`{"symbols": [{"name": "Main.v", "variantType": "INT", "value": 1}]}`:                                                                                           "no VARIANT with that name",
+		`{"symbols": [{"name": "Main.v", "variantType": "INT"}]}`:                                                                                                       "an entry without a type",
 	} {
 		if code, _, stderr := run(t, "serve", "--listen", "127.0.0.1:0", "--route", route, "--config", configFile(t, text)); code != 3 || !strings.Contains(stderr, want) {
 			t.Errorf("%s: %d %s", text, code, stderr)
@@ -205,10 +206,14 @@ func TestVariantOfProperty(t *testing.T) {
 	if err = errors.Join(err, s.AddTypes(entries...), s.AddSymbol(server.Symbol{Name: "Main.fb", Type: "FB"})); err != nil {
 		t.Fatal(err)
 	}
-	if err := emptyVariants(s, []adscodec.Symbol{{Name: "Main.fb", Type: "FB"}}, entries, types); err != nil {
+	if err := emptyVariants(t.Context(), s, []adscodec.Symbol{{Name: "Main.fb", Type: "FB"}}, types); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Variant("Main.fb.own"); err != nil {
+		t.Error(err)
+	}
+	// A symbol that the device does not have.
+	if err := emptyVariants(t.Context(), s, []adscodec.Symbol{{Name: "Main.other", Type: "FB"}}, types); err == nil || !strings.Contains(err.Error(), `symbol "Main.other": `) || errs.Classify(err).ExitCode() != errs.ExitInvalidInput {
 		t.Error(err)
 	}
 	if _, err := s.Variant("Main.fb.value"); err == nil {

@@ -56,7 +56,7 @@ func snapshotError(err error) error {
 
 // openSnapshot reads a file.
 func openSnapshot(name string) (*snapshot.Snapshot, error) {
-	f, err := os.Open(name)
+	f, err := openNamed(name)
 	if err != nil {
 		return nil, localError(err)
 	}
@@ -94,7 +94,7 @@ func keep(s lasting, name string, overwrite bool) error {
 // syncDir makes the names in a directory last. Windows has nothing for that, and some file
 // systems do not either: they say so, and that is no error. Any other failure is one.
 func syncDir(name string, sync func(*os.File) error) error {
-	dir, err := os.Open(name)
+	dir, err := openNamed(name)
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func syncDir(name string, sync func(*os.File) error) error {
 }
 
 func readBack(name string, want []byte) error {
-	got, err := os.ReadFile(name)
+	got, err := readNamed(name)
 	if err == nil && !bytes.Equal(got, want) {
 		err = errors.New("it has something else")
 	}
@@ -422,7 +422,7 @@ func newSnapshotDiffCmd(a *app) *cobra.Command {
 		Use:   "diff <old-file> <new-file>",
 		Short: "Compare two snapshots (experimental)",
 		Long: `Compare two snapshots by the names of their variables, with their whole types. It needs no
-device. The exit code is 11 when anything differs, and 0 when nothing does.`,
+device. The exit code is 1 when anything differs, and 0 when nothing does.`,
 		Example: `  adsctl snapshot diff before.json after.json`,
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -439,7 +439,7 @@ device. The exit code is 11 when anything differs, and 0 when nothing does.`,
 			if err := a.result("snapshot diff", text, diff); err != nil || len(diff.Differences) == 0 {
 				return err
 			}
-			return errs.ErrOther
+			return errs.ErrFindings
 		},
 	}
 }
@@ -500,7 +500,7 @@ func newSnapshotValidateCmd(a *app) *cobra.Command {
 		Long: `Compare every variable of a snapshot with the device, and tell which ones a restore would
 write, and what it needs. Nothing is written.
 
-The exit code is 11 when a restore is not possible now: a variable is missing, read-only, has
+The exit code is 1 when a restore is not possible now: a variable is missing, read-only, has
 another type, or has no value in the snapshot, or the PLC is neither in Stop nor in Run. It is
 0 otherwise, also when values differ or a restore needs flags. That is no promise: whether the
 device gives handles is found out by the restore, before it writes.`,
@@ -520,7 +520,7 @@ device gives handles is found out by the restore, before it writes.`,
 				if err := a.result("snapshot validate", text, c); err != nil || c.Compatible && c.StateSupported {
 					return err
 				}
-				return errs.ErrOther
+				return errs.ErrFindings
 			})
 		},
 	}

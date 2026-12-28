@@ -8,6 +8,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -132,11 +134,14 @@ func TestDiscover(t *testing.T) {
 	t.Parallel()
 	b := newBox(t)
 	want := "ADDRESS          NETID          VERSION   OS  NAME\n" + b.udp + "  127.0.0.1.1.1  3.1.4026  -   BOX\n"
-	for _, args := range [][]string{{b.udp}, {"--broadcast", b.udp, "--timeout", "300ms"}} {
-		if code, out, errOut := run(t, append([]string{"discover"}, args...)...); code != 0 || strings.Join(strings.Fields(out), " ") != strings.Join(strings.Fields(want), " ") {
-			t.Errorf("%v: exit %d, %q, %q", args, code, out, errOut)
-		}
+	same := func(code int, out, _ string) bool {
+		return code == 0 && strings.Join(strings.Fields(out), " ") == strings.Join(strings.Fields(want), " ")
 	}
+	if code, out, errOut := run(t, "discover", b.udp); !same(code, out, errOut) {
+		t.Errorf("exit %d, %q, %q", code, out, errOut)
+	}
+	// A search by broadcast listens for as long as --timeout says.
+	eventually(t, "--timeout", growing, same, "discover", "--broadcast", b.udp)
 	_, out, _ := run(t, "discover", b.udp, "--format=json")
 	var doc struct {
 		Command string
@@ -198,7 +203,7 @@ func TestServeDiscovery(t *testing.T) {
 	if code, out, errOut := run(t, "discover", udp); code != 0 || !strings.Contains(out, "sim") {
 		t.Errorf("exit %d, %q, %q", code, out, errOut)
 	}
-	args := []string{"route", "add-with-password", udp, "--user", "u", "--yes", "--" + optIn, "--password-stdin"}
+	args := []string{"route", "add-with-password", udp, "--user", "u", "--yes", "--" + optIn, "--password-file", "-"}
 	var out, errOut bytes.Buffer
 	if code := runWith(t.Context(), args, strings.NewReader("x\n"), nil, &out, &errOut); code != errs.ExitUnsupported || !strings.Contains(errOut.String(), "outcome: refused") {
 		t.Errorf("a route from the simulator: exit %d, %q", code, &errOut)
@@ -259,7 +264,7 @@ func (f *fakeTerminal) restore()                      { f.restored.Store(true) }
 func TestAddWithPassword(t *testing.T) {
 	b := newBox(t)
 	base := []string{"route", "add-with-password", b.udp, "--user", "admin"}
-	all := []string{"--yes", "--" + optIn, "--password-stdin"}
+	all := []string{"--yes", "--" + optIn, "--password-file", "-"}
 	typed := func(s string, err error) terminal {
 		return &fakeTerminal{read: func() (string, error) { return s, err }}
 	}
@@ -274,15 +279,15 @@ func TestAddWithPassword(t *testing.T) {
 		args     []string
 	}{
 		{"nothing agreed to", 2, "confirmation_required", "not_sent", 0, nil, secret, nil},
-		{"--yes alone", 2, "password_in_clear", "not_sent", 0, nil, secret, []string{"--yes", "--password-stdin"}},
-		{"the opt-in alone", 2, "confirmation_required", "not_sent", 0, nil, secret, []string{"--" + optIn, "--password-stdin"}},
+		{"--yes alone", 2, "password_in_clear", "not_sent", 0, nil, secret, []string{"--yes", "--password-file", "-"}},
+		{"the opt-in alone", 2, "confirmation_required", "not_sent", 0, nil, secret, []string{"--" + optIn, "--password-file", "-"}},
 		{"no terminal", 2, "usage", "not_sent", 0, nil, secret, all[:2]},
 		{"stdin is empty", 3, "invalid_value", "not_sent", 0, nil, "", all},
 		{"a long line", 3, "invalid_value", "not_sent", 0, nil, strings.Repeat("x", maxPassword+1), all},
 		{"not ASCII", 3, "invalid_value", "not_sent", 0, nil, secret + "\u00e9", all},
 		{"the terminal fails", 3, "invalid_value", "not_sent", 0, typed("", errors.New("EOF")), "", all[:2]},
-		{"wrong", 6, "ads_error", "refused", 1, nil, secret + "x\n", all},
-		{"an empty line", 6, "ads_error", "refused", 1, nil, "\n", all},
+		{"wrong", 9, "login_refused", "refused", 1, nil, secret + "x\n", all},
+		{"an empty line", 9, "login_refused", "refused", 1, nil, "\n", all},
 		{"stdin", 0, "", "accepted", 1, nil, secret + "\r\nmore", all},
 		{"stdin without a line end", 0, "", "accepted", 1, nil, secret, all},
 		{"terminal", 0, "", "accepted", 1, typed(secret, nil), "", all[:2]},
@@ -314,7 +319,7 @@ func TestAddWithPassword(t *testing.T) {
 				if doc.Error.Code != c.code || doc.Error.Outcome+doc.Result.Outcome != c.outcome || c.exit == 0 && (doc.Result.NetID != "127.0.0.1.1.1" || doc.Result.Name != "127.0.0.1") {
 					t.Errorf("%s", &out)
 				}
-				if c.exit == 6 && !strings.Contains(doc.Error.Hint, "password is wrong") {
+				if c.exit == errs.ExitPermission && (!strings.Contains(doc.Error.Hint, "password is wrong") || doc.Error.Kind != "permission" || doc.Error.ADSError != 0x704) {
 					t.Errorf("hint %q", doc.Error.Hint)
 				}
 				if n := b.requests.Load(); n != c.sent {
@@ -410,12 +415,28 @@ func TestAddWithPasswordUnknown(t *testing.T) {
 	} {
 		udp, got := answering(t, c.do)
 		var out, errOut bytes.Buffer
-		args := []string{"route", "add-with-password", udp, "--user", "admin", "--yes", "--" + optIn, "--password-stdin", "--timeout", "200ms", "--format=json"}
+		args := []string{"route", "add-with-password", udp, "--user", "admin", "--yes", "--" + optIn, "--password-file", "-", "--timeout", "200ms", "--format=json"}
 		exit := runWith(t.Context(), args, strings.NewReader(secret), nil, &out, &errOut)
 		var doc failure
 		decode(t, out.String(), &doc)
 		if exit != c.exit || doc.Error.Outcome != errs.Unknown || !strings.Contains(doc.Error.Hint, c.hint) || got.Load() != 1 {
 			t.Errorf("exit %d, %d datagrams, %s", exit, got.Load(), &out)
 		}
+	}
+}
+
+// The answers to a search end with the simulator, without a word. Any other
+// end is a warning on stderr, also without --verbose.
+func TestDiscoveryEnded(t *testing.T) {
+	var errOut bytes.Buffer
+	a := &app{logger: slog.New(slog.NewTextHandler(&errOut, &slog.HandlerOptions{Level: slog.LevelWarn}))}
+	a.discoveryEnded(discovery.ErrClosed)
+	a.discoveryEnded(fmt.Errorf("x: %w", discovery.ErrClosed))
+	if errOut.Len() != 0 {
+		t.Errorf("the usual end: %q", &errOut)
+	}
+	a.discoveryEnded(fmt.Errorf("ads: read: %w", net.ErrClosed))
+	if got := errOut.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, "discovery ended") || !strings.Contains(got, `error="ads: read: use of closed network connection"`) {
+		t.Errorf("%q", got)
 	}
 }

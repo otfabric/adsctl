@@ -148,9 +148,11 @@ func Table(rows [][]string) string {
 	return b.String()
 }
 
-// Safe escapes what a device could use to control a terminal.
+// Safe escapes what a device could use to control a terminal: control characters, those
+// that change the direction of a text or have no width, and every byte that is no UTF-8,
+// which a terminal with another character set could take for one of them.
 func Safe(s string) string {
-	if strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) < 0 {
+	if utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) < 0 {
 		return s
 	}
 	q := strconv.Quote(s)

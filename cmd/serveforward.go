@@ -100,11 +100,11 @@ func (r serveForwardRule) rule() (out server.ForwardRule, err error) {
 		out.Clients = append(out.Clients, id)
 	}
 	for _, g := range r.Groups {
-		n, err := parseUint("groups", g, 32)
+		n, err := parseUint32("groups", g)
 		if err != nil {
 			return out, err
 		}
-		out.Groups = append(out.Groups, uint32(n))
+		out.Groups = append(out.Groups, n)
 	}
 	return out, nil
 }

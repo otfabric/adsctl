@@ -26,7 +26,7 @@ func parseState(s string) (adscodec.State, error) {
 			return n, nil
 		}
 	}
-	n, err := parseUint("state", s, 16)
+	n, err := parseUint16("state", s)
 	if err != nil {
 		return 0, errs.Invalid("state %q: want a name such as run or config, or a number of at most 16 bits", s)
 	}
@@ -99,7 +99,7 @@ func pause(ctx context.Context) error {
 // comesBack reports whether an error is one that a device gives while it starts.
 func comesBack(err error) bool {
 	e := errs.Classify(err)
-	return e.Kind == errs.Timeout || e.Kind == errs.Transport && !strings.HasPrefix(e.Code, "tls_") ||
+	return e.Unanswered() && !strings.HasPrefix(e.Code, "tls_") ||
 		errors.Is(err, adscodec.CodeTargetPortNotFound) || errors.Is(err, adscodec.CodeTargetMachineNotFound) || errors.Is(err, adscodec.CodeNotReady)
 }
 

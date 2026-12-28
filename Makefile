@@ -37,9 +37,11 @@ fmt: ## gofmt
 	@gofmt -w .
 fmt-check: ## Fail if gofmt would change a file
 	@out="$$(gofmt -l .)"; [ -z "$$out" ] || { echo "$$out"; exit 1; }
-vet: ## go vet
+vet: ## go vet, also for a 32-bit platform and for Windows
 	@go vet ./...
 	@go vet -tags interop ./interop
+	@GOOS=linux GOARCH=arm go vet ./...
+	@GOOS=windows go vet ./...
 lint: lint-ci ## Alias
 lint-ci: ## golangci-lint
 	@golangci-lint run ./...
@@ -71,6 +73,8 @@ coverage: ## Coverage over ./... with COVER_MIN gate
 clean: ## Remove build output
 	@rm -rf $(BIN_DIR) $(RELEASE_DIR) coverage.out
 
-# The documents against the code (DOC-008): docsync, as docs-check.yml runs it.
-docs-check: ## Check that the documents agree with the code (docsync)
+# The documents against the code (DOC-008): docsync, as docs-check.yml runs it, and the
+# table "Where each command is shown" of docs/commands.md, which `make test` checks too.
+docs-check: ## Check that the documents agree with the code (docsync, and the table of commands)
 	@go run github.com/otfabric/docsync@$(DOCSYNC_VERSION) check .
+	@go test -count=1 -run '^TestCommandsShown$$' ./cmd

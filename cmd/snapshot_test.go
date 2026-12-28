@@ -83,7 +83,7 @@ func TestSnapshot(t *testing.T) {
 		{errs.ExitInvalidInput, "no such variable", []string{"inspect", at("a.json"), "Main.axis.offset"}},
 		{errs.ExitInvalidInput, "open", []string{"inspect", at("none")}},
 		{0, "all the same", []string{"diff", at("a.json"), at("a.json")}},
-		{errs.ExitOther, "missing: left out", []string{"diff", at("a.json"), at("part.json")}},
+		{errs.ExitFindings, "missing: left out", []string{"diff", at("a.json"), at("part.json")}},
 		{errs.ExitInvalidInput, "open", []string{"diff", at("none"), at("a.json")}},
 		{errs.ExitInvalidInput, "open", []string{"diff", at("a.json"), at("none")}},
 		{errs.ExitInvalidInput, "open", []string{"validate", at("none"), "-H", address, "-t", target851}},
@@ -152,8 +152,8 @@ func TestSnapshot(t *testing.T) {
 	// In no other state is a restore possible, whatever the flags.
 	s.SetState(adscodec.DeviceState{ADS: adscodec.StateConfig})
 	check(t, address, []textCase{
-		{errs.ExitOther, "NOT possible in this state", []string{"snapshot", "validate", at("a.json")}},
-		{errs.ExitOther, "\"compatible\": true,\n    \"stateSupported\": false,\n    \"needsFlags\": [],", []string{"snapshot", "validate", at("a.json"), "--format", "json"}},
+		{errs.ExitFindings, "NOT possible in this state", []string{"snapshot", "validate", at("a.json")}},
+		{errs.ExitFindings, "\"compatible\": true,\n    \"stateSupported\": false,\n    \"needsFlags\": [],", []string{"snapshot", "validate", at("a.json"), "--format", "json"}},
 		{errs.ExitUsage, "NOT possible in this state", []string{"snapshot", "restore", at("a.json")}},
 		{errs.ExitUsage, "it is in Config", restore},
 	})
@@ -172,8 +172,8 @@ func TestSnapshotRefused(t *testing.T) {
 	_, other := kept(t, 852)
 	to := []string{"-H", other, "-t", "127.0.0.1.1.1:852"}
 	for _, c := range []textCase{
-		{errs.ExitOther, "1 variables stop a restore", []string{"validate", at("a.json")}},
-		{errs.ExitOther, "needs --other-device", []string{"validate", at("a.json")}},
+		{errs.ExitFindings, "1 variables stop a restore", []string{"validate", at("a.json")}},
+		{errs.ExitFindings, "needs --other-device", []string{"validate", at("a.json")}},
 		{errs.ExitUsage, "snapshot_other_device", []string{"restore", at("a.json"), "--yes", "--format", "json"}},
 		{errs.ExitInvalidInput, "Main.gone: missing", []string{"restore", at("a.json"), "--yes", "--other-device"}},
 		{errs.ExitInvalidInput, "not_restorable", []string{"restore", at("a.json"), "--yes", "--other-device", "--format", "json"}},

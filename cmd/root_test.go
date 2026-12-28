@@ -89,6 +89,25 @@ func serveWith(t *testing.T, args ...string) (string, func() string) {
 
 const route = "127.0.0.1.1.1=127.0.0.1"
 
+// eventually runs a command until its output is what the test waits for: for
+// what another process or goroutine does in its own time. limits are the
+// values of --timeout or --duration to try, each longer than the one before,
+// so that a machine that is slow gets its time and one that is not loses none.
+func eventually(t *testing.T, flag string, limits []string, good func(code int, stdout, stderr string) bool, args ...string) {
+	t.Helper()
+	var code int
+	var out, errOut string
+	for _, limit := range limits {
+		if code, out, errOut = run(t, append(append([]string{}, args...), flag, limit)...); good(code, out, errOut) {
+			return
+		}
+	}
+	t.Errorf("%v with %s up to %s: exit %d, %q, stderr %q", args, flag, limits[len(limits)-1], code, out, errOut)
+}
+
+// growing are time limits for eventually.
+var growing = []string{"200ms", "1s", "5s", "15s"}
+
 // device serves symbols of several types and returns the flags to reach it.
 func device(t *testing.T, args ...string) (conn []string, stop func() string) {
 	t.Helper()
@@ -261,4 +280,88 @@ func TestCommandsAreDocumented(t *testing.T) {
 			t.Errorf("README.md does not have %s", c.CommandPath())
 		}
 	}
+}
+
+// The table of the README says of every command whether it can change a
+// device, and that is so exactly for the commands that want --yes. SECURITY.md
+// points to this table.
+func TestReadmeMarksChanges(t *testing.T) {
+	readme, err := os.ReadFile(filepath.Join("..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What the rows say, by a command with its arguments as the table has them.
+	rows := map[string]bool{}
+	for line := range strings.Lines(string(readme)) {
+		cells := strings.Split(strings.ReplaceAll(line, `\|`, "\x00"), "|")
+		if len(cells) < 5 {
+			continue
+		}
+		answer := cells[3]
+		_, only, some := strings.Cut(answer, "**yes** for ") // of the commands of the row
+		spans := strings.Split(cells[1], "`")
+		for i := 1; i < len(spans); i += 2 {
+			code, ok := strings.CutPrefix(spans[i], "adsctl ")
+			if !ok {
+				continue
+			}
+			paths := []string{"adsctl"}
+			for _, word := range strings.Fields(code) {
+				var longer []string
+				for _, p := range paths {
+					for alternative := range strings.SplitSeq(word, "\x00") {
+						longer = append(longer, p+" "+alternative)
+					}
+				}
+				paths = longer
+			}
+			for _, p := range paths {
+				last := p[strings.LastIndexByte(p, ' ')+1:]
+				rows[p] = strings.Contains(answer, "**yes**") && (!some || strings.Contains(only, "`"+last+"`"))
+			}
+		}
+	}
+	var all []*cobra.Command
+	var add func(c *cobra.Command)
+	add = func(c *cobra.Command) {
+		all = append(all, c)
+		for _, sub := range c.Commands() {
+			add(sub)
+		}
+	}
+	add(newRootCmd())
+	changing := 0
+	for _, c := range all {
+		if c.Name() == "help" || !c.Runnable() || c.Parent() == nil {
+			continue
+		}
+		yes := c.Flags().Lookup("yes") != nil
+		if yes {
+			changing++
+		}
+		// The row of a command has its path, and then arguments: not the name of
+		// one of its own commands, which has a row for itself.
+		found := false
+		for row, says := range rows {
+			rest, ok := strings.CutPrefix(row, c.CommandPath())
+			if !ok || rest != "" && rest[0] != ' ' {
+				continue
+			}
+			next, _, _ := strings.Cut(strings.TrimPrefix(rest, " "), " ")
+			if sub, _, _ := c.Find([]string{next}); next != "" && sub != c {
+				continue
+			}
+			found = true
+			if says != yes {
+				t.Errorf("%s: the table says %v in the row of %q, and --yes is there: %v", c.CommandPath(), says, row, yes)
+			}
+		}
+		if !found && (yes || !c.HasSubCommands()) { // a group of commands needs none
+			t.Errorf("no row of the table is for %s", c.CommandPath())
+		}
+	}
+	if changing == 0 || changing == len(all) {
+		t.Errorf("%d of %d commands with --yes", changing, len(all))
+	}
+	t.Logf("%d commands want --yes", changing)
 }

@@ -2,6 +2,66 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.22.0
+
+**Date:** 2026-12-29
+**Previous release:** v0.21.0
+
+On go-ads v0.26.0. Exit codes as the other tools of OT Fabric have them, passwords from files, and tests that look at what a device has afterwards. No new command.
+
+### Breaking
+
+Scripts that look at exit codes, or at `kind` and `code` of a JSON error, need a look. The table of [docs/exitcodes.md](docs/exitcodes.md) is now the one of the organisation, and [Changes in v0.22.0](docs/exitcodes.md#changes-in-v0220) says what a script has to change, with examples.
+
+| Case | Before | Now |
+|---|---|---|
+| The answer is no: `state --is` with another state, `snapshot diff` and `project diff` with a difference, `snapshot validate` and `project validate` when a restore is not possible | exit 11 | exit 1, kind `findings` |
+| An ADS answer, from the device or from a router on the way, says that a request of its own had no answer in time: ADS errors 0x719 and 0x745, socket error 10060 | exit 6, `protocol`, `ads_error` | exit 5, `timeout`, `ads_timeout` |
+| A router says that it has no connection to the device, or lost it: ADS error 0x1B, socket errors 10053 and 10054 | exit 6, `protocol`, `ads_error` | exit 4, `transport`, `device_unreachable` |
+| The device has no such way to send notifications: ADS error 0x713 | exit 6, `protocol`, `ads_error` | exit 8, `unsupported`, `unsupported` |
+| `route add-with-password`: the device refuses the login with ADS error 0x704 | exit 6, `protocol`, `ads_error` | exit 9, `permission`, `login_refused` |
+
+- Exit code 11 is not used any more.
+- **The `outcome` of a change is what it was** for each of these answers: `not_sent`, `unknown`, `refused` or `accepted`, and the report about a file. The exit code says why a command failed, and the outcome what happened to the change. A test compares every command that changes a device, for every answer of the table, with v0.21.0.
+- Exit code 5 is now also an ADS answer, from the device or from a router on the way, that says that a request of its own had no answer in time. `code` tells it from a request without any answer: `ads_timeout` with `adsError`, or `timeout`. Such an answer does not show that the target received the request or carried it out, so both are `unknown` for a change.
+- `adsError` still has the number in each of these cases.
+- `call` is as before: an ADS error after a method call is exit 6, `ads_error`, whichever number it is, because it can come from the method.
+
+### Added
+
+- **`--password-file`** for `route add-with-password` and `route add-secure`: a file with the password in its first line, or `-` for stdin. `ADSCTL_PASSWORD_FILE` names the file when the flag is not given. `--password-stdin` still works, as another way to write `--password-file -`, and is deprecated.
+- **Variables for a broker**: `ADSCTL_MQTT_CA`, `ADSCTL_MQTT_CERT`, `ADSCTL_MQTT_KEY`, `ADSCTL_MQTT_USER` and `ADSCTL_MQTT_PASSWORD_FILE`, for the commands that reach a device. A flag wins over its variable. `discover` and `serve` do not read them.
+- No flag and no variable takes a password itself. An error about such a file names the flag or the variable and the file, and never what is in it.
+- **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** lists the modules in a binary with their licences.
+
+### Changed
+
+- `serve` prints a warning on stderr at the start when `--listen` or `listen` is not a loopback address, also with `--format json`.
+- The recipe that reads the symbols of a pattern gives the names to `sum read` behind `--`, with `xargs -0`: a name of a device is then never taken for a flag.
+
+### Fixed
+
+- `request --length` takes at most 31 bits on every platform. A larger length is an input error, exit code 3, as for `read --length`. On a 32-bit platform it was refused later, with another message.
+- `serve --discovery` warns when its answers on UDP stop while it still runs. It said nothing before.
+- A password file whose first line has 1024 bytes, the most there can be, is read also when the line has an end. [docs/commands.md](docs/commands.md#route-add-with-password) said 255 bytes.
+- Text output escapes every byte of a name or text that is no UTF-8, such as `\x9b`, as it does for control characters. Names of registry keys, files and router ports are printed as the device sends them, and such bytes were written unchanged. JSON output is as before: it has U+FFFD for such a byte.
+- `registry import` reads a file in a time that grows with its size. A value on very many lines, a key of very many parts, or very many values of one long key took a time that grew with the square of the size. The file is still checked before adsctl asks for `--yes`, as [docs/commands.md](docs/commands.md#registry-import) says.
+- `serve` with a project or a configuration counts the `VARIANT`s in structures and arrays from the types before it gives any of them a value: more than 100000, or more than 1000000 members and elements in the structures and arrays that have one, is refused with exit code 3. Arrays in arrays and types that are arrays count with all their elements. An array whose elements have no `VARIANT` with bytes of its own, such as a static one or a property, is not gone through at all. The start took a time that grew with the number of such elements, and did not end with the context.
+- `serve` gives a `VARIANT` that a structure has from the type that it extends its empty value, as the other ones: a client could not read such a structure.
+- `registry export` counts the names of the keys that it has still to read against its limit of 16 MiB, and ends with exit code 8 when they take more. Only the text of the file was counted. It warns about the first ten keys and values that it leaves out, with the end of a long key, and then says how many others there are: there was a warning with the whole key for each. The exit code is 7 as before.
+
+### Tests
+
+- The tests of the binary run with the race detector, with several processes against one `adsctl serve`, with Secure ADS through a forwarding router, and with a signal in the middle of a request. They compare the values at the device and the exact events of `serve`.
+- `read`, `write`, `state` and `watch` run with `--serial` over a pseudo-terminal on Linux and macOS.
+- `watch --reconnect` is cut once with Secure ADS, at an MQTT broker and at the router of the machine: one gap, and no lost sample.
+- No goroutine of adsctl or go-ads is left when a command returns. [ARCHITECTURE.md](ARCHITECTURE.md#goroutines) names the two that end only with the process.
+- A workflow fuzzes every night, `make vet` also runs for 32-bit Linux and for Windows, and Codecov wants 90 % of the lines of a change.
+
+All of this was tested with simulated devices, and **nothing with a TwinCAT device**. The interop suite ran against ads-interop v0.13.0 references and passed.
+
+---
+
 ## v0.21.0
 
 **Date:** 2026-12-28

@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"runtime"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -42,4 +44,58 @@ func TestBounded(t *testing.T) {
 		}
 		_ = r.Close()
 	})
+}
+
+// writing counts the goroutines in which a Bounded writes.
+func writing() int {
+	buf := make([]byte, 1<<20)
+	return strings.Count(string(buf[:runtime.Stack(buf, true)]), "output.(*Bounded).Write.func")
+}
+
+// held is a writer that takes nothing until it is released.
+type held struct{ release chan struct{} }
+
+func (h held) Write(b []byte) (int, error) {
+	<-h.release
+	return len(b), nil
+}
+
+// The goroutine of a write ends with the write. Only one that nobody reads
+// stays, until the reader takes it or the process ends.
+func TestBoundedGoroutines(t *testing.T) {
+	gone := func(what string) {
+		t.Helper()
+		for begin := time.Now(); writing() != 0; time.Sleep(time.Millisecond) {
+			if time.Since(begin) > 10*time.Second {
+				t.Fatalf("%s: %d goroutines of Bounded are left", what, writing())
+			}
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	var out bytes.Buffer
+	o := NewBounded(ctx, &out, time.Millisecond)
+	for range 100 {
+		if _, err := o.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone("writes that were taken")
+	if out.Len() != 100 {
+		t.Errorf("%d bytes", out.Len())
+	}
+
+	h := held{make(chan struct{})}
+	o = NewBounded(ctx, h, time.Millisecond)
+	cancel()
+	if _, err := o.Write([]byte("x")); !errors.Is(err, ErrBlocked) {
+		t.Fatal(err)
+	}
+	if _, err := o.Write([]byte("y")); !errors.Is(err, ErrBlocked) { // and it starts no other
+		t.Fatal(err)
+	}
+	if n := writing(); n != 1 {
+		t.Errorf("%d goroutines wait for the reader, want the one of the write that was blocked", n)
+	}
+	close(h.release)
+	gone("a write that the reader took in the end")
 }

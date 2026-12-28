@@ -39,7 +39,7 @@ adsctl asks for `--yes` before every change, never repeats a request, and has `-
 | `startprocess` | `system start-program` | Same |
 | `state` | `state`, `system state` | Same |
 | `state <value>` | `control` | adsctl sends the device state 0, or that of `--device-state`. adstool reads it first and sends it back. adstool also takes the error 1861, no answer, for a success; for adsctl the outcome is `unknown` |
-| `state --compare` | `state --is` | Same, with exit code 11 for another state instead of 1 |
+| `state --compare` | `state --is` | Same, with exit code 1 for another state |
 | `sysserv reconfig` | `system restart --config` | Same. Both wait until it is done |
 | `var` | `read`, `write` | Same. adsctl takes the type from the device |
 

@@ -151,7 +151,7 @@ func (a *app) identify(ctx context.Context, device string) (discovery.Device, er
 	d, err := discovery.Identify(ctx, device, discovery.WithTimeout(a.timeout))
 	if err != nil {
 		e := *errs.Classify(err)
-		if e.Kind == errs.Timeout || e.Kind == errs.Transport {
+		if e.Unanswered() {
 			e.Hint = "no answer on UDP: check the address, and a firewall on UDP port 48899"
 		}
 		return d, &e

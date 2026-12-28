@@ -49,9 +49,15 @@ func TestClassify(t *testing.T) {
 		{adscodec.CodeServiceNotSupported, 8, "unsupported", Refused},
 		{adscodec.CodeAccessDenied, 9, "access_denied", Refused},
 		{adscodec.CodeInvalidData, 6, "ads_error", Refused},
-		{fmt.Errorf("x: %w", adscodec.CodeDeviceTimeout), 6, "ads_error", Unknown},
-		{adscodec.CodeClientTimeoutElapsed, 6, "ads_error", Unknown},
-		{adscodec.ReturnCode(10060), 6, "ads_error", Unknown},
+		{adscodec.CodeTransModeNotSupported, 8, "unsupported", Refused},
+		// A router or a device that says that somebody behind it did not answer in time.
+		{fmt.Errorf("x: %w", adscodec.CodeDeviceTimeout), 5, "ads_timeout", Unknown},
+		{adscodec.CodeClientTimeoutElapsed, 5, "ads_timeout", Unknown},
+		{adscodec.ReturnCode(10060), 5, "ads_timeout", Unknown},
+		// A router that has no connection to the device, or lost it.
+		{adscodec.CodeHostUnreachable, 4, "device_unreachable", Refused},
+		{adscodec.ReturnCode(10053), 4, "device_unreachable", Unknown},
+		{adscodec.ReturnCode(10054), 4, "device_unreachable", Unknown},
 		{&net.OpError{Op: "dial", Err: errors.New("refused")}, 4, "network", Unknown},
 		{&net.OpError{Op: "dial", Err: os.ErrDeadlineExceeded}, 5, "timeout", Unknown},
 	} {
@@ -134,5 +140,11 @@ func TestFile(t *testing.T) {
 		if f := e.File; (f == nil) != (c.outcome == "") || f != nil && (f.Sent != 3 || f.Temporary != "t" || f.SHA256 != "" || f.Verification != "none") {
 			t.Errorf("%v: %+v", c.err, f)
 		}
+	}
+}
+
+func TestFindings(t *testing.T) {
+	if e := (&Error{Kind: Findings}); e.ExitCode() != ExitFindings || ExitFindings != 1 {
+		t.Errorf("exit %d", e.ExitCode())
 	}
 }

@@ -137,11 +137,11 @@ slaves are not the same before and after, adsctl ends with an error.`,
 }
 
 func slaveAddress(s string) (uint16, error) {
-	n, err := parseUint("address", s, 16)
+	n, err := parseUint16("address", s)
 	if err == nil && n == 0 {
 		err = errs.Invalid("address 0: want that of a slave, such as 1001")
 	}
-	return uint16(n), err
+	return n, err
 }
 
 func newEtherCATStateCmd(a *app) *cobra.Command {
@@ -341,15 +341,15 @@ For a logical address, position is its lower half and register its upper half.`,
 		if d.Type.OnlyReads() == (len(args) == 4) {
 			return nil, errs.New(errs.Usage, "usage", "%s: a type that writes takes 4 bytes in hex, and one that reads takes none", name)
 		}
-		position, err := parseUint("position", args[1], 16)
+		position, err := parseUint16("position", args[1])
 		if err != nil {
 			return nil, err
 		}
-		register, err := parseUint("register", args[2], 16)
+		register, err := parseUint16("register", args[2])
 		if err != nil {
 			return nil, err
 		}
-		d.Position, d.Offset = uint16(position), uint16(register)
+		d.Position, d.Offset = position, register
 		if len(args) == 4 {
 			b, err := parseHex("bytes", args[3])
 			if err == nil && len(b) != len(d.Data) {
@@ -470,15 +470,14 @@ func (p *driveParameter) flags(cmd *cobra.Command, write bool) {
 func parseIDN(s string) (uint16, error) {
 	parts := strings.Split(strings.ToUpper(s), "-")
 	if len(parts) != 3 || parts[0] != "S" && parts[0] != "P" {
-		n, err := parseUint("parameter", s, 16)
-		return uint16(n), err
+		return parseUint16("parameter", s)
 	}
 	set, err := strconv.ParseUint(parts[1], 10, 3)
 	n, err2 := strconv.ParseUint(parts[2], 10, 12)
 	if err != nil || err2 != nil {
 		return 0, errs.Invalid("parameter %q: want one from S-0-0000 to P-7-4095", s)
 	}
-	idn := uint16(set<<12 | n)
+	idn := uint16(set)<<12 | uint16(n)
 	if parts[0] == "P" {
 		idn |= 1 << 15
 	}

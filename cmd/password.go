@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"golang.org/x/term"
 
 	"github.com/otfabric/adsctl/internal/errs"
@@ -52,18 +54,53 @@ func newTerminal(in io.Reader) terminal {
 	return stdinTerminal{fd, state}
 }
 
-// password asks for a password on the terminal, or reads the first line of
-// stdin when fromStdin is set. It is no argument and no environment variable:
+// passwordFileVariable names the file with the password of a device.
+const passwordFileVariable = "ADSCTL_PASSWORD_FILE"
+
+// passwordFile is where the password of a device comes from: --password-file,
+// or the variable when the flag is not given.
+type passwordFile struct {
+	name  string
+	stdin bool // --password-stdin, the older way to write --password-file -
+	set   *pflag.FlagSet
+}
+
+func (f *passwordFile) flags(cmd *cobra.Command) {
+	f.set = cmd.Flags()
+	f.set.StringVar(&f.name, "password-file", env(passwordFileVariable, ""), "`File` with the password in its first line, - for stdin (env "+passwordFileVariable+")")
+	f.set.BoolVar(&f.stdin, "password-stdin", false, "Deprecated: the same as --password-file -")
+}
+
+// named is what the user calls the place that the name of the file is from.
+func (f *passwordFile) named() string {
+	if f.set.Changed("password-file") {
+		return "--password-file"
+	}
+	return passwordFileVariable
+}
+
+// password returns the password of a device: the first line of the file, or of
+// stdin for the name "-", and without a file the answer to a question on the
+// terminal. It is no argument and not the value of an environment variable:
 // other users of the machine can see the one, and child processes the other.
-func (a *app) password(ctx context.Context, fromStdin bool, prompt string) (string, error) {
+// A terminal as stdin is asked also with "-", and does not show the answer.
+func (a *app) password(ctx context.Context, from *passwordFile, prompt string) (string, error) {
 	t, read := a.terminal, a.passwordLine
+	if from.stdin { // also before the variable: it is on the command line
+		if from.set.Changed("password-file") {
+			return "", errs.New(errs.Usage, "usage", "--password-stdin and --password-file are two places for the password: want one")
+		}
+		from.name = "-"
+	}
 	switch {
+	case from.name != "" && from.name != "-":
+		return readPassword(from.named(), from.name)
 	case t != nil:
 		_, _ = fmt.Fprint(a.prompt, output.Safe(prompt))
 		defer func() { _, _ = fmt.Fprintln(a.prompt) }()
 		read = t.readPassword
-	case !fromStdin:
-		return "", errs.New(errs.Usage, "usage", "stdin is no terminal to ask for the password: use --password-stdin")
+	case from.name == "":
+		return "", errs.New(errs.Usage, "usage", "stdin is no terminal to ask for the password: use --password-file, with - for stdin")
 	}
 	type answer struct {
 		text string
@@ -89,14 +126,30 @@ func (a *app) password(ctx context.Context, fromStdin bool, prompt string) (stri
 }
 
 func (a *app) passwordLine() (string, error) {
-	s, err := bufio.NewReader(io.LimitReader(a.in, maxPassword+1)).ReadString('\n')
+	line, err := bufio.NewReader(io.LimitReader(a.in, maxPassword+2)).ReadString('\n') // with the end of the line
+	s := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 	switch {
 	case len(s) > maxPassword:
 		return "", fmt.Errorf("the line on stdin has more than %d bytes", maxPassword)
-	case errors.Is(err, io.EOF) && s == "":
+	case errors.Is(err, io.EOF) && line == "":
 		return "", errors.New("stdin is empty")
 	case err != nil && !errors.Is(err, io.EOF):
 		return "", err
 	}
-	return strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r"), nil
+	return s, nil
+}
+
+// readPassword returns the first line of a file. flag is the flag or the
+// variable that named it.
+func readPassword(flag, name string) (string, error) {
+	f, err := openNamed(name)
+	if err != nil {
+		return "", errs.Invalid("%s: %w", flag, err)
+	}
+	defer func() { _ = f.Close() }()
+	s, err := (&app{in: f}).passwordLine()
+	if err != nil {
+		return "", errs.Invalid("%s %s: no password of at most %d bytes in its first line", flag, name, maxPassword)
+	}
+	return s, nil
 }

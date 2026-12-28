@@ -44,16 +44,16 @@ type sumItem struct {
 // colon.
 func (i *sumItem) place() (last string, err error) {
 	p := strings.SplitN(i.text, ":", 3)
-	g, err := parseUint("index group", p[0], 32)
+	g, err := parseUint32("index group", p[0])
 	if err != nil {
 		return "", err
 	}
-	o, err := parseUint("index offset", p[1], 32)
+	o, err := parseUint32("index offset", p[1])
 	if err != nil {
 		return "", err
 	}
 	i.placed = true
-	i.symbol = adscodec.Symbol{Name: fmt.Sprintf("%#x:%#x", g, o), Group: uint32(g), Offset: uint32(o)}
+	i.symbol = adscodec.Symbol{Name: fmt.Sprintf("%#x:%#x", g, o), Group: g, Offset: o}
 	if len(p) == 3 {
 		last = p[2]
 	}
@@ -79,18 +79,18 @@ func parseSumRead(arg string) (sumItem, error) {
 		return i, errs.New(errs.Usage, "usage", "%s: want group:offset:type or group:offset:length", arg)
 	}
 	if last[0] >= '0' && last[0] <= '9' {
-		n, err := parseUint("length", last, 31)
+		n, err := parseLength("length", last)
 		if err == nil && n == 0 {
 			err = errs.Invalid("%s: the length is 0", arg)
 		}
-		i.symbol.Size = uint32(n)
+		i.symbol.Size = n
 		return i, err
 	}
 	n, err := adscodec.SizeOf(last)
 	if err != nil {
 		return i, errs.New(errs.Unsupported, "unsupported_type", "%s: %w: give the length in bytes", arg, err)
 	}
-	i.symbol.Type, i.symbol.Size = last, uint32(n)
+	i.symbol.Type, i.symbol.Size = last, byteSize(n)
 	return i, nil
 }
 

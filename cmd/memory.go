@@ -43,7 +43,7 @@ func parseAddress(s string) (adscodec.Symbol, error) {
 	if n != p.Size {
 		return adscodec.Symbol{}, errs.New(errs.Usage, "usage", "%s: %s has %d bytes, the address has %d", s, typ, n, p.Size)
 	}
-	return adscodec.Symbol{Name: strings.ToUpper(text), Group: p.Group, Offset: p.Offset, Size: uint32(p.Size), Type: typ}, nil
+	return adscodec.Symbol{Name: strings.ToUpper(text), Group: p.Group, Offset: p.Offset, Size: byteSize(n), Type: typ}, nil
 }
 
 // readAddress reads what is at an address.

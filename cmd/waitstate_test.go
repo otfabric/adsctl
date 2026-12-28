@@ -27,8 +27,8 @@ func TestCompareState(t *testing.T) {
 		{0, "Run", []string{"state", "--is", "5"}},
 		{0, "Run", []string{"state", "--is", "config,RUN"}},
 		{0, "Run", []string{"state", "--is", "stop", "--is", "run", "--wait", "5s"}},
-		{errs.ExitOther, "Run (device state 0)\n", []string{"state", "--is", "stop"}},
-		{errs.ExitOther, `"adsStateName": "Run"`, []string{"state", "--is", "99", "--format", "json"}},
+		{errs.ExitFindings, "Run (device state 0)\n", []string{"state", "--is", "stop"}},
+		{errs.ExitFindings, `"adsStateName": "Run"`, []string{"state", "--is", "99", "--format", "json"}},
 		{errs.ExitTimeout, "not Stop or State(99) within 50ms: the last state was Run", []string{"state", "--is", "stop,99", "--wait", "50ms"}},
 		{2, "needs --is", []string{"state", "--wait", "1s"}},
 		{2, "negative", []string{"state", "--is", "run", "--wait", "-1s"}},
@@ -77,7 +77,10 @@ func TestWaitForRestart(t *testing.T) {
 			return
 		}
 		go func() { _ = r.Serve(ln) }()
-		time.Sleep(600 * time.Millisecond)
+		// The PLC comes once the router has answered that it has none.
+		for begin := time.Now(); r.Stats().Requests == 0 && time.Since(begin) < 20*time.Second; {
+			time.Sleep(5 * time.Millisecond)
+		}
 		s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
 		if err == nil {
 			err = r.Add(s)

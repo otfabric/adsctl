@@ -137,7 +137,7 @@ In `value`, an enumeration is always its number, also inside a structure, so tha
 
 ## Streams
 
-`watch`, `state --watch`, `log watch` and `serve` write one document on each line (JSON Lines), with a `type` and a `record`:
+`watch`, `state --watch`, `log watch`, `axis watch`, `capture list` and `serve` write one document on each line (JSON Lines), with a `type` and a `record`:
 
 ```json
 {"schemaVersion":"1.0","type":"sample","record":{"time":"2026-12-24T17:20:52.393635Z","name":"Main.x","type":"INT","value":1,"hex":"0100"}}

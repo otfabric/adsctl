@@ -213,7 +213,7 @@ func (t *target) notConnected(err error) error {
 	}
 	e := *errs.Classify(err)
 	switch {
-	case e.Hint != "" || e.Kind != errs.Timeout && e.Kind != errs.Transport:
+	case e.Hint != "" || !e.Unanswered():
 	case t.set.Changed("local-router"):
 		e.Hint = "no AMS router at " + t.host + " of this machine: is TwinCAT started? For a router somewhere else, use --host, or --local-router=ADDRESS for another place on this machine"
 	case t.tls.cert != "":
@@ -227,7 +227,7 @@ func (t *target) notConnected(err error) error {
 // notAnswered adds a hint to an error when the first connection had no answer.
 func (t *target) notAnswered(err error, c *client.Client) error {
 	if err != nil && c != nil && c.Stats().Answers == 0 {
-		if e := errs.Classify(err); e.Kind == errs.Timeout || e.Kind == errs.Transport {
+		if e := errs.Classify(err); e.Unanswered() {
 			hinted := *e
 			if t.set.Changed("local-router") {
 				hinted.Hint = "the router of this machine gave adsctl an address, and there was no answer at all: does --target exist, and is there a route to it?"
@@ -367,7 +367,7 @@ A PLC runtime sends its state. The system service of TwinCAT, a router and an Et
 master do not. The device looks every 100 ms, so a state that ends sooner can be missed,
 and a lost connection ends the command.
 
-With --is, the exit code is 11 when the state is another one. With --wait too, adsctl
+With --is, the exit code is 1 when the state is another one. With --wait too, adsctl
 asks twice a second until the device has the state, and connects again as often as it has
 to: a device that restarts does not answer for a while. The exit code is 5 when the time
 is over. Nothing is changed by asking.`,
@@ -398,7 +398,7 @@ is over. Nothing is changed by asking.`,
 				if err := a.showState(s); err != nil || ok {
 					return err
 				}
-				return errs.ErrOther
+				return errs.ErrFindings
 			}
 			if watch {
 				a.stream = true
@@ -416,7 +416,7 @@ is over. Nothing is changed by asking.`,
 		},
 	}
 	t.flags(cmd)
-	cmd.Flags().StringSliceVar(&is, "is", nil, "Exit code 11 unless the device has this `state`, a name or a number; repeatable")
+	cmd.Flags().StringSliceVar(&is, "is", nil, "Exit code 1 unless the device has this `state`, a name or a number; repeatable")
 	cmd.Flags().DurationVar(&wait, "wait", 0, "With --is, how long to wait for the state")
 	_ = cmd.RegisterFlagCompletionFunc("is", cobra.FixedCompletions([]string{"run", "stop", "config"}, cobra.ShellCompDirectiveNoFileComp))
 	cmd.Flags().BoolVar(&watch, "watch", false, "Print each change of the state")
@@ -436,7 +436,7 @@ func controlled(name string) (adscodec.State, error) {
 			return s, nil
 		}
 	}
-	n, err := parseUint("state", name, 16)
+	n, err := parseUint16("state", name)
 	if err != nil {
 		return 0, errs.New(errs.Usage, "usage", "state %q: want run, stop, reset, config or reconfig, or a number of at most 16 bits", name)
 	}
@@ -586,12 +586,11 @@ func (l *location) parse() (group, offset uint32, err error) {
 	if l.group == "" || l.offset == "" {
 		return 0, 0, errs.New(errs.Usage, "usage", "--group and --offset go together")
 	}
-	g, err := parseUint("--group", l.group, 32)
-	if err != nil {
+	if group, err = parseUint32("--group", l.group); err != nil {
 		return 0, 0, err
 	}
-	o, err := parseUint("--offset", l.offset, 32)
-	return uint32(g), uint32(o), err
+	offset, err = parseUint32("--offset", l.offset)
+	return group, offset, err
 }
 
 // located is the value at an index group and offset.
@@ -615,7 +614,7 @@ func (a *app) readLocation(cmd *cobra.Command, t *target, l *location, length st
 			return errs.New(errs.Unsupported, "unsupported_type", "%w: read the bytes with --length", err)
 		}
 	} else {
-		u, err := parseUint("--length", length, 31)
+		u, err := parseLength("--length", length)
 		if err != nil {
 			return err
 		}
