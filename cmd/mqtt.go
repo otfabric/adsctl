@@ -167,7 +167,7 @@ func (f *mqttFlags) tls(c *adsmqtt.Config) error {
 
 // readPassword returns the first line of a file.
 func readPassword(name string) (string, error) {
-	f, err := os.Open(name)
+	f, err := openNamed(name)
 	if err != nil {
 		return "", errs.Invalid("--mqtt-password-file: %w", err)
 	}

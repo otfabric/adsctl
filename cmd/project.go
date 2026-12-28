@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -41,7 +40,7 @@ secrets of a plant: adsctl makes it readable only for you, and does not encrypt 
 }
 
 func openProject(name string) (*bootproject.Archive, error) {
-	b, err := os.ReadFile(name)
+	b, err := readNamed(name)
 	if err != nil {
 		return nil, localError(err)
 	}

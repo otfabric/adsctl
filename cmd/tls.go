@@ -115,7 +115,7 @@ func (f *tlsFlags) load() (own tls.Certificate, roots *x509.CertPool, err error)
 }
 
 func readPEM(flag, name string) ([]byte, error) {
-	f, err := os.Open(name)
+	f, err := openNamed(name)
 	if err != nil {
 		return nil, errs.Invalid("%s: %w", flag, err)
 	}

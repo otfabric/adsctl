@@ -250,6 +250,21 @@ func localExists(name string) error {
 
 func localError(err error) error { return errs.New(errs.InvalidInput, "local_file", "%w", err) }
 
+// openNamed opens a file or a directory of this computer that the operator names, in an
+// argument, a flag or the configuration: to read it with the rights of the operator is what
+// the name is for. Every such name goes through here.
+func openNamed(name string) (*os.File, error) { return os.Open(name) }
+
+// readNamed reads such a file whole.
+func readNamed(name string) ([]byte, error) {
+	f, err := openNamed(name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(f)
+}
+
 // finish gives the file its name. Without overwrite that is a link, because it
 // fails when another program has made the file since, and a rename does not. With
 // it, adsctl looks once more what has the name. Another program can still change
@@ -286,7 +301,7 @@ func (a *app) source(name string) (io.ReadCloser, error) {
 	if name == "-" {
 		return io.NopCloser(localReader{a.in}), nil
 	}
-	f, err := os.Open(name)
+	f, err := openNamed(name)
 	if err != nil {
 		return nil, localError(err)
 	}

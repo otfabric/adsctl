@@ -12,7 +12,6 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -143,7 +142,7 @@ func (s serveSymbol) symbol(types *adscodec.Types) (server.Symbol, error) {
 }
 
 func readConfig(name string) (c serveConfig, err error) {
-	f, err := os.Open(name)
+	f, err := openNamed(name)
 	if err != nil {
 		return c, errs.Invalid("--config: %w", err)
 	}

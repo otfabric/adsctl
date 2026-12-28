@@ -77,6 +77,8 @@ func TestProject(t *testing.T) {
 		textCase{errs.ExitInvalidInput, "no_match", []string{"backup", at("x.zip"), "--exclude", "nobody", "--format", "json"}},
 		textCase{0, "not complete", []string{"backup", at("part.zip"), "--exclude", "Plc/Port_851.app"}},
 		textCase{0, "Plc/Port_851.app", []string{"inspect", at("a.zip")}},
+		textCase{errs.ExitInvalidInput, "is a directory", []string{"inspect", dir}},
+		textCase{errs.ExitInvalidInput, "no such file", []string{"inspect", at("none.zip")}},
 		textCase{0, `"sha256": "`, []string{"inspect", at("a.zip"), "--format", "json"}},
 		textCase{0, "(missing: left out)", []string{"inspect", at("part.zip")}},
 		textCase{errs.ExitInvalidInput, "no such file", []string{"inspect", at("none")}},

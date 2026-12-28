@@ -56,7 +56,7 @@ func snapshotError(err error) error {
 
 // openSnapshot reads a file.
 func openSnapshot(name string) (*snapshot.Snapshot, error) {
-	f, err := os.Open(name)
+	f, err := openNamed(name)
 	if err != nil {
 		return nil, localError(err)
 	}
@@ -94,7 +94,7 @@ func keep(s lasting, name string, overwrite bool) error {
 // syncDir makes the names in a directory last. Windows has nothing for that, and some file
 // systems do not either: they say so, and that is no error. Any other failure is one.
 func syncDir(name string, sync func(*os.File) error) error {
-	dir, err := os.Open(name)
+	dir, err := openNamed(name)
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func syncDir(name string, sync func(*os.File) error) error {
 }
 
 func readBack(name string, want []byte) error {
-	got, err := os.ReadFile(name)
+	got, err := readNamed(name)
 	if err == nil && !bytes.Equal(got, want) {
 		err = errors.New("it has something else")
 	}
