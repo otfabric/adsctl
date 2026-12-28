@@ -12,7 +12,7 @@
 | 8 | `unsupported` | The device does not have the service, or adsctl does not support the type or size (`ExitUnsupported`) |
 | 9 | `permission` | The device denied access, or its router refused the certificate (`ExitPermission`) |
 | 10 | `internal` | The output could not be written, or a bug (`ExitInternal`). For a change, look at its [outcome](#did-the-write-happen) |
-| 11 | | The answer is no, and the output is the usual one (`ExitOther`). `state --is`: the device has another state. `snapshot diff`: something differs. `snapshot validate`: a variable stops a restore, or the PLC is in a state in which none is possible |
+| 11 | | The answer is no, and the output is the usual one (`ExitOther`). `state --is`: the device has another state. `snapshot diff`: something differs. `snapshot validate`: a variable stops a restore, or the PLC is in a state in which none is possible. `project diff`: something differs. `project validate`: a file stops a restore |
 | 130 | `interrupted` | Ctrl-C or SIGTERM ended the command before it was done (`ExitInterrupted`). For `watch` without `--count`, and `serve`, that is the normal end: 0. A write with `--single-requests` still prints the outcome of each item |
 
 An error is an `error:` line on stderr, and often a `hint:` line with the usual cause ([troubleshooting.md](troubleshooting.md)). With `--format json` it is a document on stdout ([json-output.md](json-output.md#errors)).
@@ -57,13 +57,16 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `file_content` | `protocol` | `file write`, `file append`: the device does not have the content that was sent |
 | `file_changed` | `partial` | `file read`: the size or the time of the file changed meanwhile |
 | `snapshot_file` | `invalid_input` | `snapshot`: the file is no snapshot, or was damaged or changed |
-| `no_match` | `invalid_input` | `snapshot`: a pattern matches no variable |
-| `not_restorable` | `invalid_input` | `snapshot restore`: some variables cannot be restored, and nothing was written. `snapshot validate` shows them |
+| `project_file` | `invalid_input` | `project`: the file is no archive, or was damaged or changed |
+| `no_match` | `invalid_input` | `snapshot`: a pattern matches no variable. `project`: there is no file with the path of `--exclude` |
+| `not_restorable` | `invalid_input` | `snapshot restore`: some variables cannot be restored, and nothing was written. `snapshot validate` shows them. `project restore`: the same for files |
 | `snapshot_overlap` | `invalid_input` | `snapshot restore`: two variables share bytes and contradict each other. Nothing was written |
 | `snapshot_other_device` | `usage` | `snapshot restore`: `--other-device` is missing |
+| `project_other_device` | `usage` | `project restore`: `--other-device` is missing |
+| `system_state` | `usage` | `project restore`: TwinCAT is not in Config, does not tell about its starts, or changed meanwhile |
 | `plc_state` | `usage` | `snapshot restore`: the PLC is not in Stop, and `--while-running` is missing or does not fit |
-| `local_file` | `invalid_input` | `file`, `snapshot`: the local file cannot be read or made |
-| `local_file_exists` | `invalid_input` | `file read`, `snapshot save`: the local file exists, and `--overwrite` was not given. `snapshot restore`: the backup file exists |
+| `local_file` | `invalid_input` | `file`, `snapshot`, `project`: the local file cannot be read or made |
+| `local_file_exists` | `invalid_input` | `file read`, `snapshot save`: the local file exists, and `--overwrite` was not given. `project backup`: the same. `snapshot restore`, `project restore`: the backup file exists |
 | `overflow` | `partial` | `watch --fail-on-overflow` lost a sample |
 | `gap` | `partial` | `watch --fail-on-gap`: the connection was lost, or the device ended a subscription |
 | `invalidated` | `protocol` | The device ended a subscription, as after a download of the PLC program. It is the `reason` of a gap |
@@ -74,7 +77,7 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 
 ## Did the write happen?
 
-A timeout or a lost connection does not prove that nothing was written. Every error of `write`, `sum write`, `call`, `control`, `route add`, `route remove`, `route add-with-password`, `file write`, `file append`, `file rename`, `file delete` and `snapshot restore` has an `outcome`, also on a line of its own in text. Only a command line that cannot be parsed has none: nothing was sent then.
+A timeout or a lost connection does not prove that nothing was written. Every error of `write`, `sum write`, `call`, `control`, `route add`, `route remove`, `route enable`, `route disable`, `route add-with-password`, `file write`, `file append`, `file rename`, `file delete`, `snapshot restore` and `project restore` has an `outcome`, also on a line of its own in text. Only a command line that cannot be parsed has none: nothing was sent then.
 
 | `outcome` | Meaning |
 |---|---|
@@ -85,7 +88,7 @@ A timeout or a lost connection does not prove that nothing was written. Every er
 
 A result has the `outcome` `accepted` too. It means that the device accepted the request. For `control` it does not mean that the device reached the state, and for a route it does not prove that the route is there or gone.
 
-In a result of `sum write` each item has an outcome of its own, and so has each member of `write --members` and each variable of `snapshot restore`. An error of the whole command is about all items: with `unknown`, the device may have written all of them, some or none. When the output failed after items had different outcomes, it is `unknown` too.
+In a result of `sum write` each item has an outcome of its own, and so has each member of `write --members`, each variable of `snapshot restore`, and each file of `project restore`. An error of the whole command is about all items: with `unknown`, the device may have written all of them, some or none. When the output failed after items had different outcomes, it is `unknown` too.
 
 ### Did the method run?
 

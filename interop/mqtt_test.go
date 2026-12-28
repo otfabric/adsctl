@@ -17,8 +17,8 @@ import (
 
 // What only the tests of ADS over MQTT and of forward need.
 func init() {
-	images["beckhoff-dotnet-mqtt"] = "ghcr.io/otfabric/ads-interop-beckhoff-dotnet-mqtt@sha256:d4e5380f9186bf24034c6f3ebfd92cf765754d4a1470e7171ff5f5ca97def00e"
-	images["aioads"] = "ghcr.io/otfabric/ads-interop-aioads@sha256:8764f079a37e889c1605ba9f035d52b4fe4ac69993e5da4a1c7c376f537433ed"
+	images["beckhoff-dotnet-mqtt"] = "ghcr.io/otfabric/ads-interop-beckhoff-dotnet-mqtt@sha256:3e4212fd5994f47b90526a22c58abe93c9edb58500cc6c441074afbeae95a2ca"
+	images["aioads"] = "ghcr.io/otfabric/ads-interop-aioads@sha256:8f657690b7c4d387eb5dce8aac3981cd69e9b87aa9e483340c94651e63be681b"
 	images["mosquitto"] = "eclipse-mosquitto:2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4"
 }
 

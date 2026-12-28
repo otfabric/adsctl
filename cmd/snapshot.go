@@ -68,8 +68,11 @@ func openSnapshot(name string) (*snapshot.Snapshot, error) {
 	return s, nil
 }
 
-// keep writes a snapshot to a file, on the disk, and reads it back from there.
-func keep(s *snapshot.Snapshot, name string, overwrite bool) error {
+// lasting is a snapshot or an archive.
+type lasting interface{ Write(w io.Writer) error }
+
+// keep writes a snapshot or an archive to a file, on the disk, and reads it back from there.
+func keep(s lasting, name string, overwrite bool) error {
 	f, err := newDownload(name, overwrite)
 	if err != nil {
 		return err

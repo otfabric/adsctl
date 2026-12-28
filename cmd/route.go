@@ -21,14 +21,14 @@ import (
 )
 
 func newRouteCmd(a *app) *cobra.Command {
-	cmd := group("route", "List, add and remove the routes of a device", `The routes of a TwinCAT device say which clients its AMS router answers.
+	cmd := group("route", "List, add, remove and switch the routes of a device", `The routes of a TwinCAT device say which clients its AMS router answers.
 
 A device that has no route to this machine yet gets one with add-with-password, or with
 add-secure when it has Secure ADS. The
 other commands use ADS, so they need a route themselves, and send no password. They
 go to the system service of the device, AMS port 10000: a port in --target is not
 used.`, "  adsctl route list -H 192.0.2.10 -t 192.0.2.10.1.1")
-	cmd.AddCommand(newRouteListCmd(a), newRouteAddCmd(a), newRouteRemoveCmd(a), newRouteAddWithPasswordCmd(a), newRouteAddSecureCmd(a))
+	cmd.AddCommand(newRouteListCmd(a), newRouteAddCmd(a), newRouteRemoveCmd(a), newRouteSwitchCmd(a, true), newRouteSwitchCmd(a, false), newRouteAddWithPasswordCmd(a), newRouteAddSecureCmd(a))
 	return cmd
 }
 
@@ -211,6 +211,62 @@ list afterwards.`,
 	}
 	t.flags(cmd)
 	yesFlag(cmd, &yes)
+	return cmd
+}
+
+// newRouteSwitchCmd makes route enable and route disable.
+func newRouteSwitchCmd(a *app, enable bool) *cobra.Command {
+	name, short, past := "disable", "Disable", "disabled"
+	to, untilRestart := adscodec.RouteDisable, adscodec.RouteDisableTemporary
+	if enable {
+		name, short, past = "enable", "Enable", "enabled"
+		to, untilRestart = adscodec.RouteEnable, adscodec.RouteEnableTemporary
+	}
+	t := target{system: true}
+	var yes, temporary bool
+	var topic string
+	cmd := &cobra.Command{
+		Use:   name + " <broker>",
+		Short: short + " a route over MQTT that a device has (experimental)",
+		Long: short + ` a route over MQTT that is in the configuration of a device. The broker is the
+name that the route has there, or with --topic the address of the broker.
+
+Without the route that adsctl uses itself, it does not reach the device any more.
+No request is known that reads whether such a route is enabled.`,
+		Example: "  adsctl route " + name + " broker.example --topic Line1 --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return change(func(sent *bool) error {
+				if args[0] == "" {
+					return errs.Invalid("the broker is empty")
+				}
+				if err := confirmed(yes, "route "+name); err != nil {
+					return err
+				}
+				route := adscodec.MQTTRoute(args[0], topic)
+				if temporary {
+					to = untilRestart
+				}
+				return a.connect(cmd.Context(), &t, func(ctx context.Context, _ *client.Client, d *client.Device) error {
+					*sent = true
+					if err := d.SwitchRoute(ctx, route, to); err != nil {
+						return errs.Changed(systemError(err, "switch for routes over MQTT"))
+					}
+					return a.accepted("route "+name, fmt.Sprintf("%s accepted that the route %s is %s", d.Addr().NetID, output.Safe(route), past), struct {
+						Device    string `json:"device"`
+						Route     string `json:"route"`
+						Temporary bool   `json:"temporary"`
+						Outcome   string `json:"outcome"`
+					}{d.Addr().NetID.String(), route, temporary, errs.Accepted})
+				})
+			})
+		},
+	}
+	t.flags(cmd)
+	yesFlag(cmd, &yes)
+	cmd.Flags().StringVar(&topic, "topic", "", "`Topic` of the route, when the argument is the address of the broker")
+	cmd.Flags().BoolVar(&temporary, "temporary", false, "Only until TwinCAT starts again")
+	_ = cmd.RegisterFlagCompletionFunc("topic", cobra.NoFileCompletions)
 	return cmd
 }
 

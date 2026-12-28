@@ -14,6 +14,7 @@ import (
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/adsmqtt"
 	"github.com/otfabric/go-ads/ams"
+	"github.com/otfabric/go-ads/bootproject"
 	"github.com/otfabric/go-ads/client"
 	"github.com/otfabric/go-ads/connect"
 	"github.com/otfabric/go-ads/discovery"
@@ -317,6 +318,21 @@ func Classify(err error) *Error {
 	case errors.Is(err, snapshot.ErrState):
 		set(Usage, "plc_state")
 		e.Hint = "stop the PLC first, or use --while-running when it runs"
+	case errors.Is(err, bootproject.ErrArchive):
+		set(InvalidInput, "project_file")
+	case errors.Is(err, bootproject.ErrLimit):
+		set(Unsupported, "limit")
+	case errors.Is(err, bootproject.ErrNotFound):
+		set(InvalidInput, "no_match")
+	case errors.Is(err, bootproject.ErrNotRestorable):
+		set(InvalidInput, "not_restorable")
+		e.Hint = "adsctl project validate shows them all, and --exclude leaves one out"
+	case errors.Is(err, bootproject.ErrOtherDevice):
+		set(Usage, "project_other_device")
+		e.Hint = "compare --target. --other-device restores it all the same"
+	case errors.Is(err, bootproject.ErrState):
+		set(Usage, "system_state")
+		e.Hint = "set TwinCAT to Config first, or use --not-in-config, or --allow-undetected-restart when the device does not tell about its starts"
 	case errors.Is(err, client.ErrSkipped): // whatever happened to an item before it
 		set(Partial, "skipped")
 	case errors.Is(err, context.Canceled):

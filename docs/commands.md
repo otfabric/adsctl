@@ -9,9 +9,10 @@
 - [sum read](#sum-read), [sum write](#sum-write)
 - [methods](#methods), [call](#call)
 - [discover](#discover), [fingerprint](#fingerprint), [doctor](#doctor)
-- [route list](#route-list), [route add](#route-add), [route remove](#route-remove), [route add-with-password](#route-add-with-password), [route add-secure](#route-add-secure)
+- [route list](#route-list), [route add](#route-add), [route remove](#route-remove), [route enable and disable](#route-enable-and-route-disable), [route add-with-password](#route-add-with-password), [route add-secure](#route-add-secure)
 - [file list](#file-list), [file find](#file-find), [file read](#file-read), [file write](#file-write), [file append](#file-append), [file rename](#file-rename), [file delete](#file-delete)
 - [snapshot save](#snapshot-save), [snapshot inspect](#snapshot-inspect), [snapshot diff](#snapshot-diff), [snapshot validate](#snapshot-validate), [snapshot restore](#snapshot-restore)
+- [project backup](#project-backup), [project inspect](#project-inspect), [project diff](#project-diff), [project validate](#project-validate), [project restore](#project-restore)
 - [system state](#system-state), [system description](#system-description), [system restart](#system-restart), [system info](#system-info), [system set-time](#system-set-time), [system shared-cores](#system-shared-cores), [system start-program](#system-start-program), [system shutdown](#system-shutdown)
 - [registry list](#registry-list), [registry read](#registry-read), [registry write](#registry-write), [registry delete](#registry-delete), [registry export](#registry-export), [registry import](#registry-import)
 - [diagnosis list](#diagnosis-list), [diagnosis read](#diagnosis-read), [diagnosis write](#diagnosis-write)
@@ -476,6 +477,18 @@ Whoever has a route can read and change the device. `accepted` means that the de
 
 **Do not remove the route to your own machine** unless you mean to: adsctl does not reach the device without it. `adsctl info` shows its NetID as the source.
 
+## route enable and route disable
+
+**Experimental**, and not tested with a TwinCAT device. `adsctl route disable broker.example --topic Line1 --yes` disables a route over MQTT that is in the configuration of a device, and `route enable` enables it again. Neither adds or removes one.
+
+| Flag | Meaning |
+|---|---|
+| `--topic` | The topic of the route, when the argument is the address of the broker. Without it, the argument is the name that the route has in the configuration |
+| `--temporary` | Only until TwinCAT starts again |
+| `--yes` | Agrees to the change |
+
+**Do not disable the route that adsctl uses itself** unless you mean to: the device may then be out of reach, and even its answer lost. No request is known that reads whether a route is enabled.
+
 ## route add-with-password
 
 `adsctl route add-with-password device --user name --insecure-send-password-in-clear --yes` adds the first route to a device, the one for this machine. It asks the device on UDP port 48899, with a user of the device who may add routes.
@@ -669,6 +682,66 @@ adsctl compares every variable first, and opens those that differ. When one is m
 - Nothing is sent twice. After a write without a valid answer, nothing more is sent.
 - Each variable is read again. An `accepted` write is one that the device acknowledged; `verified` says that the value was there afterwards. **The exit code is 0 only when all are both**, and 7 otherwise. That and `complete` are about the selected variables: `excluded` names the others, which can still differ.
 - TwinCAT writes persistent data to disk when it stops, or when the program asks for it. A restore does not make the values outlive a power failure.
+
+## project backup
+
+**All `project` commands are experimental**, and no TwinCAT device was tested.
+
+`adsctl project backup machine.zip` saves all files of the boot directory of a device, with the directories below it: the program that runs after the next start, its configuration, and the persistent data. The archive is a ZIP with a manifest and a SHA-256 for each file.
+
+| Flag | Meaning |
+|---|---|
+| `--exclude path` | Leaves out the file with this path below the boot directory. The archive lists it without content. Repeatable |
+| `--overwrite` | Replaces the archive when it exists |
+
+- **The files are not from one moment.** adsctl reads one after the other. One that changes while it is read, or cannot be read, is in the archive with the reason and without content. At the end adsctl lists the directories again, and names what is new, gone or different. In both cases the exit code is 7.
+- An archive can have know-how and secrets of a plant. Only you can read it, and it is not encrypted.
+- It is no replacement for the project in TwinCAT XAE, which has the source.
+
+## project inspect
+
+`adsctl project inspect machine.zip` checks the whole archive and prints where it is from and its files. It needs no device. The checksums find damage, and do not prove who made the archive.
+
+## project diff
+
+`adsctl project diff before.zip after.zip` compares two archives by the content of their files. It needs no device. The exit code is 11 when anything differs, and 0 when nothing does.
+
+| `status` | Meaning |
+|---|---|
+| `same`, `differs` | The content is the same, or not |
+| `missing` | The second archive, or the device, does not have the file |
+| `not in the archive` | The first archive lists it without content |
+| `unreadable` | The second archive has no content of it, or the device does not give it |
+| `only there` | Only the second archive, or the device, has it |
+| `no directory` | `validate`: the device does not have the directory |
+| `file and directory` | `validate`: a file on one side and a directory on the other |
+| `left out` | `validate`: by `--exclude` |
+
+## project validate
+
+`adsctl project validate machine.zip` compares every file of an archive with a device by its content, writes nothing, and says what a restore would write. `OLD` is the archive and `NEW` the device. In the JSON, `compatible` says whether no file stops a restore, and `needsFlags` which flags one needs with this device, as it is now.
+
+The exit code is 11 when a file stops a restore, and 0 otherwise, also when files differ or flags are needed.
+
+## project restore
+
+`adsctl project restore machine.zip --yes` writes the files of the archive that the device does not have, or has with other content. **It replaces the program that the machine runs after its next start.** Without `--yes` it shows the list of `validate` and writes nothing.
+
+adsctl compares every file first. When one is not in the archive, cannot be read, or belongs to a directory that the device does not have, it writes nothing at all. **adsctl cannot make a directory**, because no request for it is published: make it on the device first.
+
+| Flag | Meaning |
+|---|---|
+| `--exclude path` | Leaves out a file that stops the restore, or that shall stay. It is neither compared nor written, and the result names it. Repeatable |
+| `--other-device` | The archive is of another AMS NetID, as after a controller was replaced |
+| `--not-in-config` | TwinCAT is not in Config. It can then write its own files, such as the persistent data when it stops, over the restored ones |
+| `--allow-undetected-restart` | The device does not tell about its starts. Only while nobody starts TwinCAT |
+| `--backup-file file` | Name of the backup. By default that of the archive, with `.before-` and the time |
+
+- **There is no undo.** adsctl saves the files that it replaces to an archive first and reads that back. When that fails, it writes nothing. No flag turns this off. Restore the backup to go back. It does not have files that were not there before.
+- **No file is deleted.** One that only the device has stays, and can matter for the next start. `onlyOnDevice` names them.
+- It is not atomic. Each file is written under a temporary name, compared, renamed, and read once more. Before each, adsctl looks at the state of TwinCAT, and stops when it changed or TwinCAT started again. After the first failure nothing more is sent, and nothing is sent twice.
+- **The exit code is 0 only when all is written and verified**, and 7 otherwise. The boot directory can then have files of two projects: do not start TwinCAT before it is repaired. `temporaryFile` is one that may be left behind.
+- adsctl never starts or stops TwinCAT.
 
 ## system state
 
@@ -954,6 +1027,18 @@ adsctl snapshot validate before.json --exclude '**.link'
 ```
 
 `validate` names each variable that the new program has otherwise. Leave those out with `--exclude`, and set them by hand.
+
+### Keep the boot project of a machine
+
+```sh
+adsctl project backup machine.zip
+# something was changed, and has to go back: set TwinCAT to Config first
+adsctl project validate machine.zip
+adsctl project restore machine.zip --yes
+adsctl project validate machine.zip
+```
+
+The new program runs from the next start of TwinCAT, which adsctl leaves to you. To see what somebody changed, make a second archive and compare the two with `adsctl project diff`.
 
 ### Look at the health of a device
 

@@ -2,6 +2,22 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.20.0
+
+**Date:** 2026-12-28
+**Previous release:** v0.19.0
+
+On go-ads v0.24.0. The boot project of a machine in an archive, and routes over MQTT that can be switched.
+
+### Added
+
+- **`project backup`, `inspect`, `diff`, `validate` and `restore`** (experimental) keep the boot directory of a TwinCAT device in a ZIP with checksums, compare it, and put it back. A restore checks every file first, saves what it replaces, reads each file back, and says what happened to each. It deletes nothing, cannot make a directory, and never starts or stops TwinCAT.
+- **`route enable` and `route disable`** (experimental) switch a route over MQTT that a device has in its configuration, for good or until TwinCAT starts again.
+
+This was tested with simulated devices, and **not with a TwinCAT device**.
+
+---
+
 ## v0.19.0
 
 **Date:** 2026-12-28
