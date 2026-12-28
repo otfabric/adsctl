@@ -90,6 +90,46 @@ func TestFileFind(t *testing.T) {
 	if got, r := ask(d.conn, errs.ExitPartial, "Boot", "--max-bytes", "1000"); got != `Boot Boot\a Boot\deep` || len(r.Incomplete) != 1 || r.Incomplete[0].Path != `Boot\deep` || !strings.Contains(r.Incomplete[0].Error.Message, "--max-bytes was reached") {
 		t.Errorf("%s, %+v", got, r.Incomplete)
 	}
+	// A separator at the end asks for the content, and changes nothing about what exists.
+	for _, c := range [][]string{{`Boot\deep\`, "--max-depth", "0"}, {`\`, "--max-depth", "0"}, {`Boot\deep\z\`, "--max-depth", "0"}} {
+		if got, _ := ask(d.conn, 0, c...); got != "" {
+			t.Errorf("%q: %s", c, got)
+		}
+	}
+	if got, _ := ask(d.conn, 0, `Boot\.\`, "--max-depth", "1"); got != `Boot\.\a Boot\.\deep` {
+		t.Error(got)
+	}
+	if err := os.MkdirAll(filepath.Join(d.dir, "empty"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := ask(d.conn, 0, `empty\`); got != "" {
+		t.Error(got)
+	}
+	for _, depth := range []string{"0", "1", "64"} {
+		tried{6, "file", []string{"file", "find", `nothing\`, "--max-depth", depth}}.run(t, d.conn)
+		tried{6, "file", []string{"file", "find", `Boot\nothing\\`, "--max-depth", depth}}.run(t, d.conn)
+		tried{6, "empty or does not exist", []string{"file", "find", `nothing\.\`, "--max-depth", depth}}.run(t, d.conn)
+		tried{3, "is a file", []string{"file", "find", `Boot\a\`, "--max-depth", depth}}.run(t, d.conn)
+	}
+	// What came before a list failed counts too: of the first directory in many, the device gives
+	// one entry and refuses the next. Until then it sent two answers for many, 13 for what is in
+	// it, and two for that directory.
+	const answers = 2 + 13 + 2
+	for size, spaces := range map[int]int{answers * adscodec.FileEntryLen: 12, answers*adscodec.FileEntryLen + 1: 13} {
+		n := 0
+		refused := newTap(t, d.conn[1], func(b []byte) []byte {
+			if bytes.Contains(b, le(adscodec.GroupFileFind)) {
+				if n++; n == answers {
+					return bytes.ReplaceAll(b, le(adscodec.GroupFileFind), le(0x7777))
+				}
+			}
+			return b
+		})
+		got, r := ask(to(refused.address), errs.ExitPartial, "many", "--max-bytes", strconv.Itoa(size))
+		if strings.Count(got, " ") != spaces || len(r.Incomplete) != 12 || !slices.ContainsFunc(r.Incomplete, func(d notListed) bool { return d.Error.ADSError != nil }) {
+			t.Errorf("%d bytes: %s, %+v", size, got, r.Incomplete)
+		}
+	}
 	far := filepath.Join(append([]string{d.dir, "far"}, slices.Repeat([]string{"d"}, maxDepth+2)...)...)
 	if err := os.MkdirAll(far, 0o700); err != nil {
 		t.Fatal(err)
@@ -113,5 +153,16 @@ func TestFileFind(t *testing.T) {
 	var errOut bytes.Buffer
 	if code := Run(t.Context(), append([]string{"file", "find", "Boot"}, d.conn...), failingWriter{}, &errOut); code != errs.ExitInternal {
 		t.Errorf("exit %d, %s", code, &errOut)
+	}
+}
+
+func TestNoEntry(t *testing.T) {
+	for path, want := range map[string]bool{
+		"": true, "C:": true, `C:\\`: true, `\\server\share`: true, `\\server`: true, `C:\a\..`: true, ".": true, "/": true,
+		`C:\a`: false, `\\server\share\a`: false, `%TC_BOOTPRJPATH%`: false, "/usr": false, `\a`: false, `\a\b`: false,
+	} {
+		if noEntry(path) != want {
+			t.Errorf("%q: %v", path, !want)
+		}
 	}
 }

@@ -56,12 +56,16 @@ func newFiles(cmd *cobra.Command, changes bool) *files {
 
 func (f *files) connect(a *app, ctx context.Context, do func(context.Context, *client.Files) error) error {
 	return a.connect(ctx, &f.target, func(ctx context.Context, c *client.Client, d *client.Device) error {
-		s := c.SystemService(d.Addr().NetID)
-		if f.boot {
-			return do(ctx, s.BootFiles())
-		}
-		return do(ctx, s.Files())
+		return do(ctx, f.of(c, d))
 	})
+}
+
+func (f *files) of(c *client.Client, d *client.Device) *client.Files {
+	s := c.SystemService(d.Addr().NetID)
+	if f.boot {
+		return s.BootFiles()
+	}
+	return s.Files()
 }
 
 // change runs a command that changes a file, once the user has confirmed it.
