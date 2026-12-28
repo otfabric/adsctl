@@ -44,11 +44,16 @@ func runFor(t *testing.T, limit time.Duration, args ...string) (code int, stdout
 // and a function that ends it and returns its output.
 func serve(t *testing.T, args ...string) (string, func() string) {
 	t.Helper()
+	return serveWith(t, append([]string{"--listen", "127.0.0.1:0"}, args...)...)
+}
+
+func serveWith(t *testing.T, args ...string) (string, func() string) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	r, w := io.Pipe()
 	exit, lines := make(chan int, 1), make(chan string, 10000)
 	go func() {
-		code := Run(ctx, append([]string{"serve", "--listen", "127.0.0.1:0", "--format", "json"}, args...), w, io.Discard)
+		code := Run(ctx, append([]string{"serve", "--format", "json"}, args...), w, io.Discard)
 		_ = w.Close()
 		exit <- code
 	}()

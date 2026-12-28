@@ -69,6 +69,18 @@ func TestServeProject(t *testing.T) {
 		t.Errorf("exit %d, %s", code, out)
 	}
 
+	withPointer := strings.Replace(projectFile, "</DataArea>", `<Symbol><Name>Main.p</Name><BitSize>64</BitSize><BaseType PointerTo="1">DINT</BaseType><BitOffs>128</BitOffs></Symbol></DataArea>`, 1)
+	pointer := func(entry string) string {
+		return file("pointer.json", `{"routes":[{"netId":"127.0.0.1.1.1","ip":"127.0.0.1"}],"project":{"file":"`+file("Pointer.tmc", withPointer)+`"},"symbols":[`+entry+`]}`)
+	}
+	address, _ = serve(t, "--config", pointer(`{"name":"Main.p","pointsTo":"Main.axis.count"}`))
+	if code, out := read(address, "read", "Main.p^"); code != 0 || !strings.Contains(out, "Main.p^ = 0 (DINT)") {
+		t.Errorf("exit %d, %s", code, out)
+	}
+	if code, _, stderr := run(t, "serve", "--listen", "127.0.0.1:0", "--config", pointer(`{"name":"Main.p","pointsTo":"Main.axis.count","writable":true}`)); code != 3 || !strings.Contains(stderr, "pointsTo goes with nothing else") {
+		t.Error(code, stderr)
+	}
+
 	for name, c := range map[string]struct {
 		code int
 		want string

@@ -209,7 +209,12 @@ func testSecureServer(t *testing.T, net string) {
 				if code, r := run("client", "write", "--symbol", "Main.x", "--data", data); code != 0 || !r.OK {
 					t.Errorf("%s writes: exit %d, %+v", adapter, code, r)
 				}
-				before := len(events(t, id, address))
+				before := 0
+				eventually(t, "the connection of the first client is closed", func() bool {
+					all := events(t, id, address)
+					before = len(all)
+					return before > 0 && all[before-1].Event == "ConnectionClosed"
+				})
 				code, r := run("other", "write", "--symbol", "Main.x", "--data", "ffffffff")
 				// 1, 4 and 5 are an error of ADS, a lost connection and a timeout: the libraries
 				// report a refusal in different ways. Why it was one, the server says.

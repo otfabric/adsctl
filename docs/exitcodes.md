@@ -34,7 +34,8 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `other_device` | `protocol` | The device has another AMS NetID than the one in `--target` |
 | `no_fingerprint` | `unsupported` | `fingerprint`: the device answered without one |
 | `no_restart_counter` | `unsupported` | `system restart`: the device does not count its starts. Nothing was sent |
-| `tls_untrusted` | `transport` | [Secure ADS](commands.md#secure-ads): the certificate of the router is not the one that was named. Nothing was sent |
+| `tls_untrusted` | `transport` | [Secure ADS](commands.md#secure-ads): the certificate of the router is not the one that was named. Nothing was sent. With `--mqtt` the same for the certificate of the broker |
+| `broker_refused` | `permission` | The MQTT broker does not accept the login or the certificate |
 | `tls_no_common_version` | `transport` | Secure ADS: the router refused every version and cipher suite of TLS that adsctl has |
 | `tls_refused` | `permission` | Secure ADS: the router does not trust the certificate of adsctl, or has no route for it |
 | `timeout` | `timeout` | |

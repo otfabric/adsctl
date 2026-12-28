@@ -28,6 +28,7 @@ type tlsFlags struct {
 	cert, key, ca  string
 	legacy, only13 bool
 
+	inFile    bool              // the settings are from --config, and not flags
 	set       *pflag.FlagSet    // which has them
 	variables map[string]string // by the name of the flag
 }
@@ -78,28 +79,36 @@ func (f *tlsFlags) wanted() (bool, error) {
 	return wanted, err
 }
 
+// named is what the user calls a setting.
+func (f *tlsFlags) named(setting string) string {
+	if f.inFile {
+		return "tls " + setting
+	}
+	return "--tls-" + setting
+}
+
 // load reads the files. The pool is nil without --tls-ca.
 func (f *tlsFlags) load() (own tls.Certificate, roots *x509.CertPool, err error) {
-	cert, err := readPEM("--tls-cert", f.cert)
+	cert, err := readPEM(f.named("cert"), f.cert)
 	if err != nil {
 		return own, nil, err
 	}
 	key := cert
 	if f.key != "" {
-		if key, err = readPEM("--tls-key", f.key); err != nil {
+		if key, err = readPEM(f.named("key"), f.key); err != nil {
 			return own, nil, err
 		}
 	}
 	if own, err = tls.X509KeyPair(cert, key); err != nil {
-		return own, nil, errs.Invalid("--tls-cert %s, --tls-key %s: %w", f.cert, cmp.Or(f.key, f.cert), err)
+		return own, nil, errs.Invalid("%s %s, %s %s: %w", f.named("cert"), f.cert, f.named("key"), cmp.Or(f.key, f.cert), err)
 	}
 	if f.ca != "" {
-		b, err := readPEM("--tls-ca", f.ca)
+		b, err := readPEM(f.named("ca"), f.ca)
 		if err != nil {
 			return own, nil, err
 		}
 		if roots = x509.NewCertPool(); !roots.AppendCertsFromPEM(b) {
-			return own, nil, errs.Invalid("--tls-ca %s: no certificate in it", f.ca)
+			return own, nil, errs.Invalid("%s %s: no certificate in it", f.named("ca"), f.ca)
 		}
 	}
 	return own, roots, nil
@@ -148,17 +157,24 @@ func (f *clientTLS) settings() (*secure.Client, error) {
 	if wanted, err := f.wanted(); err != nil || !wanted {
 		return nil, err
 	}
+	return f.client()
+}
+
+func (f *clientTLS) client() (*secure.Client, error) {
+	if f.cert == "" { // only in a file
+		return nil, errs.Invalid("%s is needed", f.named("cert"))
+	}
 	if (f.ca == "") == (len(f.fingerprints) == 0) {
-		return nil, errs.New(errs.Usage, "usage", "--tls-cert needs either --tls-fingerprint or --tls-ca, to know the router")
+		return nil, errs.New(errs.Usage, "usage", "%s needs either %s or %s, to know the router", f.named("cert"), f.named("fingerprint"), f.named("ca"))
 	}
 	if f.ca == "" && (f.name != "" || f.legacy) {
-		return nil, errs.New(errs.Usage, "usage", "--tls-name and --tls-allow-legacy-common-name are for --tls-ca")
+		return nil, errs.New(errs.Usage, "usage", "%s and %s are for %s", f.named("name"), f.named("allow-legacy-common-name"), f.named("ca"))
 	}
 	s := &secure.Client{Name: f.name, AllowLegacyCommonName: f.legacy, TLS13Only: f.only13}
 	for _, v := range f.fingerprints {
 		p, err := secure.ParseFingerprint(v)
 		if err != nil {
-			return nil, errs.Invalid("--tls-fingerprint %q: %w", v, err)
+			return nil, errs.Invalid("%s %q: %w", f.named("fingerprint"), v, err)
 		}
 		s.Fingerprints = append(s.Fingerprints, p)
 	}

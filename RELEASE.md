@@ -2,6 +2,29 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.19.0
+
+**Date:** 2026-12-28
+**Previous release:** v0.18.0
+
+On go-ads v0.23.0. ADS over MQTT, and a gate in front of a real device. Commands, exit codes and JSON that existed are the same, but for two things in `read` and `serve` below.
+
+### Added
+
+- **`--mqtt` and `--mqtt-network`** (experimental) take every command that connects through an MQTT broker, with TLS, a login or a certificate. `discover --mqtt` lists the stations of a network, and `serve --mqtt` puts a simulated device there. See [ADS over MQTT](https://github.com/otfabric/adsctl/blob/v0.19.0/docs/commands.md#ads-over-mqtt).
+- **`forward`** in the configuration file of `serve` (experimental) passes requests on to a device on another machine, by rules for each client: everything, or only what is known to read. Nothing is repeated. See [Devices on other machines](https://github.com/otfabric/adsctl/blob/v0.19.0/docs/serve.md#devices-on-other-machines).
+- `serve` has pointers and references: `pointsTo` names the symbol, and clients read it as `Main.p^`.
+- `serve` has `VARIANT`s in structures and arrays, each with a value of its own.
+
+These were tested with other implementations and simulated devices, and **not with a TwinCAT device**.
+
+### Changed
+
+- **`read` shows a structure with a `VARIANT` in it** as JSON, with the value and type of each. Before, it was bytes in hex.
+- `serve` prints new events, when `--mqtt` or `forward` is used.
+
+---
+
 ## v0.18.0
 
 **Date:** 2026-12-28

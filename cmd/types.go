@@ -319,6 +319,8 @@ func (r *renderer) value(item adscodec.DataType, v any) {
 	case []any:
 		e, _ := r.types.Composed(item)
 		r.array(adscodec.DataType{Type: e.Type}, len(e.Dimensions), v)
+	case adscodec.Variant:
+		r.variant(v)
 	case string:
 		r.string(v)
 	case []byte:
@@ -359,6 +361,36 @@ func (r *renderer) array(element adscodec.DataType, dimensions int, list []any) 
 		}
 	}
 	r.add("]")
+}
+
+// variant writes the value of a VARIANT with its type. An empty one is null.
+func (r *renderer) variant(v adscodec.Variant) {
+	if v.Type == "" {
+		r.add("null")
+		return
+	}
+	name := v.Type
+	if v.Array {
+		name += "[]"
+	}
+	for i, part := range []string{"variantType", "value"} {
+		r.next(i == 0)
+		if i == 0 {
+			r.add("{")
+		}
+		r.string(part)
+		r.add(":")
+		r.space()
+		if i == 0 {
+			r.string(name)
+		}
+	}
+	if list, ok := v.Value.([]any); ok && v.Array {
+		r.array(adscodec.DataType{Type: v.Type}, 1, list)
+	} else {
+		r.value(adscodec.DataType{Type: v.Type}, v.Value)
+	}
+	r.add("}")
 }
 
 func (r *renderer) enum(item adscodec.DataType, v any) bool {

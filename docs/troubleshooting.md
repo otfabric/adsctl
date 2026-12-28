@@ -22,6 +22,12 @@ Start with `adsctl doctor` and the address of the device, or with `adsctl info -
 | `tls_refused`, exit 9 | The router does not trust the certificate of adsctl, or has no route for `--source` | Add both on the device |
 | `no Secure ADS connection`, exit 4 or 5 | Nothing answers on port 8016 | Check the address, the firewall, and that Secure ADS is on in the router |
 
+## ADS over MQTT does not work
+
+- **`no connection to the MQTT broker`**: the broker refused the connection, the login or the topics, or its certificate is not from `--mqtt-ca`. `-v` shows what happened. A certificate for another name needs `--mqtt-name`.
+- **A timeout, and the broker is fine**: nobody answered. Compare the network name, letter by letter, and the NetID with `adsctl discover --mqtt`. The device also has to let the NetID in `--source` in.
+- **The connection comes and goes**: somebody else uses the same `--mqtt-client-id`.
+
 ## `--local-router` does not work
 
 | What you see | What to do |

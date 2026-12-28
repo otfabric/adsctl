@@ -112,6 +112,10 @@ func (l *layout) place(name string) (placed, error) {
 	} else if m := arrayType.FindStringSubmatch(name); m != nil {
 		e, p, err = l.array(m[1], m[2])
 		e.Name = name
+	} else if isAddressType(name) { // of a 64-bit system
+		e.Name, e.Flags, p = name, typeFlagAddress, placed{8, 8, typeIDOther}
+	} else if isVariantType(name) { // withVariants has its entry
+		return placed{variantHeader, 8, typeIDOther}, nil
 	} else {
 		err = errs.New(errs.InvalidInput, "invalid_value", "%w %q", errUnknownType, name)
 	}
@@ -183,6 +187,14 @@ func (l *layout) structure(e adscodec.DataType, members []serveMember, union boo
 		}
 	}
 	return e, placed{uint32(up(end, align)), uint32(align), typeIDOther}, nil
+}
+
+// typeFlagAddress marks a type that is an address.
+const typeFlagAddress = 1 << 23
+
+func isAddressType(name string) bool {
+	name = strings.ToUpper(name)
+	return strings.HasPrefix(name, "POINTER TO ") || strings.HasPrefix(name, "REFERENCE TO ")
 }
 
 // typeIDOther is the ADS data type ID of a type without one of its own.

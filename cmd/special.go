@@ -79,11 +79,8 @@ const (
 	variantLength = 4096 // enough for most values, and what the packages of Beckhoff ask for
 )
 
-// variantBytes reads the value of a VARIANT, with the bytes that the device sent for it. To
-// encode the value again would lose what is no part of it, such as the bytes behind the end
-// of a STRING. That is why this is not client.ReadVariant, which gives the value only.
-func (t *typeTable) variantBytes(ctx context.Context, name string) (adscodec.Variant, []byte, error) {
-	fail := func(err error) (adscodec.Variant, []byte, error) { return adscodec.Variant{}, nil, err }
+// fetchVariant returns the header and the value.
+func (t *typeTable) fetchVariant(ctx context.Context, name string) ([]byte, error) {
 	b, err := t.d.ReadByName(ctx, adscodec.VariantName(name), variantLength)
 	if len(b) == variantLength { // there can be more, and the header says how much
 		size := min(binary.LittleEndian.Uint32(b[16:]), math.MaxInt32-variantHeader)
@@ -94,6 +91,65 @@ func (t *typeTable) variantBytes(ctx context.Context, name string) (adscodec.Var
 	if err == nil {
 		err = t.types.Check(ctx) // that the table is still the one for these bytes
 	}
+	return b, err
+}
+
+// readParts reads what b, the bytes of a structure or an array, does not have: the values of
+// the VARIANTs in it. ok is false when there are none, or when they cannot be shown.
+func (t *typeTable) readParts(ctx context.Context, s adscodec.Symbol, name string, b []byte) (v value, ok bool, err error) {
+	if _, err := t.codec.DecodeSymbol(s, b); err == nil {
+		return v, false, nil
+	}
+	parts, all := map[string][]byte{}, b
+	var failed error
+	decode := func(types *adscodec.Types) (any, error) {
+		s := s
+		s.Name = name
+		return types.DecodeParts(s, b, func(part string) ([]byte, error) {
+			if got, ok := parts[part]; ok || failed != nil {
+				return got, failed
+			}
+			got, err := t.fetchVariant(ctx, part)
+			if failed = err; err == nil {
+				parts[part], all = got, append(all[:len(all):len(all)], got...)
+			}
+			return got, err
+		})
+	}
+	if _, err = decode(t.codec); len(parts) == 0 && failed == nil {
+		return v, false, nil // it is something else
+	}
+	types := t.codec
+	if failed == nil {
+		// How the text in it is stored may have to be asked for.
+		types, err = t.toShowText(ctx, all, func(types *adscodec.Types) error { _, err := decode(types); return err })
+	}
+	var d any
+	if err == nil {
+		d, err = decode(types)
+	}
+	if code, refused := errors.AsType[adscodec.ReturnCode](err); refused && !errors.Is(code, adscodec.CodeSymbolVersionInvalid) ||
+		errors.Is(err, adscodec.ErrMalformed) || errors.Is(err, adscodec.ErrUnsupportedType) || errors.Is(err, adscodec.ErrTypeLimit) {
+		t.a.warn("%s: a VARIANT in it cannot be shown: %s", output.Safe(name), output.Safe(errs.Classify(err).Message))
+		return v, false, nil
+	}
+	if err != nil {
+		return v, false, err
+	}
+	v = value{Name: s.Name, Type: s.Type, Hex: hex.EncodeToString(b)}
+	if !v.show(types, d, maxRendered) {
+		t.a.warn("%s is shown as bytes: as JSON it takes more than %d MiB", output.Safe(name), maxRendered>>20)
+		return v, false, nil
+	}
+	return v, true, nil
+}
+
+// variantBytes reads the value of a VARIANT, with the bytes that the device sent for it. To
+// encode the value again would lose what is no part of it, such as the bytes behind the end
+// of a STRING. That is why this is not client.ReadVariant, which gives the value only.
+func (t *typeTable) variantBytes(ctx context.Context, name string) (adscodec.Variant, []byte, error) {
+	fail := func(err error) (adscodec.Variant, []byte, error) { return adscodec.Variant{}, nil, err }
+	b, err := t.fetchVariant(ctx, name)
 	if err != nil {
 		return fail(err)
 	}

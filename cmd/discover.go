@@ -55,6 +55,7 @@ func label(f found) string {
 
 func newDiscoverCmd(a *app) *cobra.Command {
 	var broadcasts []string
+	var mqtt mqttFlags
 	cmd := &cobra.Command{
 		Use:   "discover [address]",
 		Short: "Find devices on the network, or ask one who it is",
@@ -64,10 +65,24 @@ NetID that --target needs. A device answers without a route.
 
 A search waits the whole --timeout for answers. Routers do not pass a broadcast on:
 for another network, give the address of the device. Nothing proves who sent an
-answer.`,
-		Example: "  adsctl discover\n  adsctl discover 192.0.2.10\n  adsctl discover --broadcast 192.0.2.255 --timeout 2s",
+answer.
+
+With --mqtt, listen for the whole --timeout at a broker, and list the stations of the
+network that said that they are there, or that they have gone. adsctl says nothing
+itself, so a station that leaves no document at the broker is not found.`,
+		Example: "  adsctl discover\n  adsctl discover 192.0.2.10\n  adsctl discover --broadcast 192.0.2.255 --timeout 2s\n  adsctl discover --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.pem",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			broker, err := mqtt.wanted("broadcast")
+			if err != nil {
+				return err
+			}
+			if broker {
+				if len(args) == 1 {
+					return errs.New(errs.Usage, "usage", "want an address or --mqtt, not both")
+				}
+				return a.stations(cmd.Context(), &mqtt)
+			}
 			if len(args) == 1 {
 				if len(broadcasts) > 0 {
 					return errs.New(errs.Usage, "usage", "want an address or --broadcast, not both")
@@ -98,6 +113,7 @@ answer.`,
 		},
 	}
 	cmd.Flags().StringSliceVar(&broadcasts, "broadcast", nil, "Broadcast `address` to search, instead of those of every network of this machine; repeatable")
+	mqtt.flags(cmd.Flags(), cmd, false)
 	_ = cmd.RegisterFlagCompletionFunc("broadcast", cobra.NoFileCompletions)
 	return cmd
 }
