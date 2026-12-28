@@ -245,8 +245,15 @@ func TestRegistryListNameNotUTF8(t *testing.T) {
 		t.Errorf("exit %d, %q\n%s", code, out, errOut)
 	}
 	code, out, errOut = run(t, append([]string{"registry", "list", `HKLM\SOFTWARE`, "--format", "json"}, conn...)...)
-	if code != 0 || !strings.Contains(out, "\"\ufffd2J\ufffd0;T\ufffd\ufffd\ufffd\"\n") || !utf8.ValidString(out) || !json.Valid([]byte(out)) {
-		t.Errorf("exit %d, %q\n%s", code, out, errOut)
+	// The encoder may write the replacement character itself or its escape: decoded, it is the same.
+	var got struct {
+		Result struct {
+			Keys []string `json:"keys"`
+		} `json:"result"`
+	}
+	err := json.Unmarshal([]byte(out), &got)
+	if code != 0 || err != nil || !utf8.ValidString(out) || !slices.Equal(got.Result.Keys, []string{"\ufffd2J\ufffd0;T\ufffd\ufffd\ufffd"}) {
+		t.Errorf("exit %d, %v, %q\n%s", code, err, out, errOut)
 	}
 }
 
