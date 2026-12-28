@@ -238,10 +238,16 @@ func newRouterStatusCmd(a *app) *cobra.Command {
 	}, atRouter, func([]string) (asked, error) {
 		return func(ctx context.Context, c *client.Client, id ams.NetID) (string, any, error) {
 			s, err := c.RouterService(id).Status(ctx)
-			return output.Table([][]string{
-				{"Memory", numeral(s.Memory) + " bytes"}, {"Available", numeral(s.Available) + " bytes"}, {"Ports", numeral(s.Ports)}, {"Drivers", numeral(s.Drivers)},
-				{"Transports", numeral(s.Transports)}, {"Records messages", strconv.FormatBool(s.Debugging)}, {"Mailbox", numeral(s.MailboxUsed) + " of " + numeral(s.MailboxSize)},
-			}), struct {
+			text := output.Table([][]string{
+				{"Memory", numeral(s.Memory) + " bytes"},
+				{"Available", numeral(s.Available) + " bytes"},
+				{"Ports", numeral(s.Ports)},
+				{"Drivers", numeral(s.Drivers)},
+				{"Transports", numeral(s.Transports)},
+				{"Records messages", strconv.FormatBool(s.Debugging)},
+				{"Mailbox", numeral(s.MailboxUsed) + " of " + numeral(s.MailboxSize)},
+			})
+			return text, struct {
 				Memory      uint64 `json:"memory"`
 				Available   uint64 `json:"available"`
 				Ports       uint32 `json:"ports"`
