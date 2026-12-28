@@ -21,6 +21,6 @@ require (
 	golang.org/x/sys v0.49.0 // indirect
 )
 
-replace github.com/otfabric/go-ads => /private/tmp/claude-501/s/467861358036/scratchpad/gt25
+replace github.com/otfabric/go-ads => /private/tmp/claude-501/s/467861358036/scratchpad/gt27
 
 replace github.com/otfabric/go-ads/adsserial => /private/tmp/claude-501/s/467861358036/scratchpad/serialmod

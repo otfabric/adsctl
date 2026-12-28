@@ -21,6 +21,7 @@
 - [license list](#license-list), [license system](#license-system)
 - [log watch](#log-watch), [log write](#log-write)
 - [ethercat masters](#ethercat-masters), [ethercat slaves](#ethercat-slaves), [ethercat state](#ethercat-state), [ethercat set-state](#ethercat-set-state), [ethercat errors](#ethercat-errors), [ethercat frames](#ethercat-frames), [ethercat clocks](#ethercat-clocks), [ethercat datagram](#ethercat-datagram), [ethercat coe list](#ethercat-coe-list), [ethercat coe read](#ethercat-coe-read), [ethercat coe write](#ethercat-coe-write), [ethercat soe read](#ethercat-soe-read), [ethercat soe write](#ethercat-soe-write)
+- [capture summary](#capture-summary), [capture list](#capture-list)
 - [axis list](#axis-list), [axis status](#axis-status), [axis watch](#axis-watch), [axis reset](#axis-reset), [axis stop](#axis-stop)
 - [request](#request)
 - [serve](#serve)
@@ -989,6 +990,31 @@ A file that `adstool` exported has the bytes of each `dword` the other way round
 
 `adsctl ethercat soe write 1001 S-0-0036 100 --type INT --yes` writes the value of a parameter. It can configure a drive that is moving.
 
+## capture summary
+
+`adsctl capture summary problem.pcapng` explains a recording of ADS traffic, from Wireshark, tcpdump or Network Monitor. It needs no device and no rights. It prints the requests of each client to each device, how many failed, how long the answers took, the subscriptions with their samples, and what is missing in the recording. **The `capture` commands are experimental.** They were tested with recordings of TwinCAT 2 and TwinCAT 3 devices, whose messages were compared with Wireshark.
+
+- The times are from the request to its answer, **where the recording was made**: at the client, the network is in them.
+- A request without an answer is not lost for certain: the answer can have come after the recording.
+- There is no 95th percentile with fewer than 20 answers, and no 99th, which is in the JSON, with fewer than 100.
+- Traffic in TLS stays closed. A file can have 64 MiB; `editcap -c` and `tcpdump -w` with a filter for port 48898 make smaller ones.
+- **A recording of `route add-with-password` has a user name and a password in clear.** adsctl warns, and never prints them.
+
+## capture list
+
+`adsctl capture list problem.pcapng` prints a line for each request, with the number of its packet to find it in Wireshark, the variable behind a handle, the response time and the error. Parts of a sum command that failed get a line of their own.
+
+| Flag | Meaning |
+|---|---|
+| `--failed` | Only requests that the device refused, or a part of them |
+| `--unanswered` | Only requests without an answer in the recording |
+| `--slower` | Only answers that took longer than this time, such as `100ms` |
+| `--name` | Only variables with this text in their name, in any case |
+| `--count`, `-n` | End after this many requests |
+| `--values` | Print the bytes of requests and answers, too. They can have values of the plant |
+
+With several of `--failed`, `--unanswered` and `--slower`, a request that fits one of them is printed.
+
 ## axis list
 
 `adsctl axis list` lists the axes of the NC, at AMS port 500, with ID, name, type, cycle time and unit. **All `axis` commands are experimental**: the requests are those that Beckhoff documents, they were tested with devices made with go-ads, and no TwinCAT device was tested. **No command moves an axis**: a movement needs the interlocks of the PLC program, which can offer it as a variable or a [method](#call).
@@ -1166,6 +1192,15 @@ adsctl serve --mqtt 127.0.0.1 --mqtt-network Test --mqtt-insecure-plain --addres
 export ADSCTL_SOURCE=192.0.2.30.1.1 ADSCTL_TARGET=192.0.2.10.1.1
 adsctl info --serial /dev/ttyUSB0 --serial-baud 115200 --serial-format 8E1
 adsctl read Main.speed --serial /dev/ttyUSB0 --serial-baud 115200 --serial-format 8E1
+```
+
+### Find out what goes wrong between two computers
+
+```sh
+tcpdump -i eth0 -w problem.pcap 'tcp port 48898'        # while it happens; or save it in Wireshark
+adsctl capture summary problem.pcap                     # who asks what, how slow, how many errors
+adsctl capture list problem.pcap --failed --unanswered  # the requests to look at, with their packet numbers
+adsctl capture list problem.pcap --slower 100ms --name Main.speed
 ```
 
 ### Find out why an axis stands still

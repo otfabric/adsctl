@@ -37,6 +37,7 @@
 - **`doctor` guesses at a missing route**: a router without one takes the connection and says nothing, and so does one that is starting.
 - **ADS over MQTT is experimental.** It was tested with Mosquitto, the MQTT router of Beckhoff's .NET packages and the client aioads, and not with a TwinCAT device. MQTT does not confirm that a message arrived. The AMS NetID of a message proves nothing: only the rights at the broker do. `doctor` does not use a broker.
 - **ADS over a serial line is experimental.** No other implementation with these frames is known. It was tested with go-ads at both ends, and not with a TwinCAT device. A request or an answer has 223 bytes at most, and `doctor` and `serve` do not use a line ([docs/commands.md](docs/commands.md#ads-over-a-serial-line)).
+- **`capture` is experimental**, reads files of up to 64 MiB, and does not record. It cannot tell the time in the network from that in the device, and does not read TLS or MQTT.
 - **No command moves an axis**, or changes a parameter of one.
 - **`forward` is experimental**, was not tested with a TwinCAT device, and passes requests on over one step only. `observe` is a set of requests known to read, and no promise that a device changes nothing.
 - `serve` is not a program at the router of a machine.

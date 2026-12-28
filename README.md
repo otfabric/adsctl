@@ -158,6 +158,8 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl ethercat datagram type position register [hex]` | Sends an EtherCAT datagram to the bus (experimental) | **yes** |
 | `adsctl ethercat coe list\|read\|write` | Objects of a slave (experimental) | `write` |
 | `adsctl ethercat soe read\|write` | Parameters of a servo drive (experimental) | `write` |
+| `adsctl capture summary file` | Explains a recording of ADS traffic: who asked what, how long it took, what failed (experimental) | no |
+| `adsctl capture list file` | Each request of a recording, or those that failed, were slow or had no answer (experimental) | no |
 | `adsctl axis list` | Axes of the NC with type, cycle time and unit (experimental) | no |
 | `adsctl axis status id` | Position, velocity, flags and error of an axis (experimental) | no |
 | `adsctl axis watch id` | Its state as it changes over time (experimental) | no |
