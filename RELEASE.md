@@ -4,7 +4,7 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.18.0
 
-**Date:** 2026-12-29
+**Date:** 2026-12-28
 **Previous release:** v0.17.0
 
 On go-ads v0.22.0. Save the persistent variables of a PLC, see what changed, and write them back. Commands, exit codes and JSON that existed are the same.
