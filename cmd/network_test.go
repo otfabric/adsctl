@@ -286,8 +286,8 @@ func TestAddWithPassword(t *testing.T) {
 		{"a long line", 3, "invalid_value", "not_sent", 0, nil, strings.Repeat("x", maxPassword+1), all},
 		{"not ASCII", 3, "invalid_value", "not_sent", 0, nil, secret + "\u00e9", all},
 		{"the terminal fails", 3, "invalid_value", "not_sent", 0, typed("", errors.New("EOF")), "", all[:2]},
-		{"wrong", 6, "ads_error", "refused", 1, nil, secret + "x\n", all},
-		{"an empty line", 6, "ads_error", "refused", 1, nil, "\n", all},
+		{"wrong", 9, "login_refused", "refused", 1, nil, secret + "x\n", all},
+		{"an empty line", 9, "login_refused", "refused", 1, nil, "\n", all},
 		{"stdin", 0, "", "accepted", 1, nil, secret + "\r\nmore", all},
 		{"stdin without a line end", 0, "", "accepted", 1, nil, secret, all},
 		{"terminal", 0, "", "accepted", 1, typed(secret, nil), "", all[:2]},
@@ -319,7 +319,7 @@ func TestAddWithPassword(t *testing.T) {
 				if doc.Error.Code != c.code || doc.Error.Outcome+doc.Result.Outcome != c.outcome || c.exit == 0 && (doc.Result.NetID != "127.0.0.1.1.1" || doc.Result.Name != "127.0.0.1") {
 					t.Errorf("%s", &out)
 				}
-				if c.exit == 6 && !strings.Contains(doc.Error.Hint, "password is wrong") {
+				if c.exit == errs.ExitPermission && (!strings.Contains(doc.Error.Hint, "password is wrong") || doc.Error.Kind != "permission" || doc.Error.ADSError != 0x704) {
 					t.Errorf("hint %q", doc.Error.Hint)
 				}
 				if n := b.requests.Load(); n != c.sent {

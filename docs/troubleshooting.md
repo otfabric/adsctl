@@ -52,7 +52,7 @@ Start with `adsctl doctor` and the address of the device, or with `adsctl info -
 | What you see | What to do |
 |---|---|
 | `password_in_clear`, exit 2 | Nothing was sent. Read [what the flag means](commands.md#route-add-with-password) first |
-| Exit 6, `not permitted (0x704)` | The user name or password is wrong, or the user may not add routes |
+| Exit 9, `login_refused`, `not permitted (0x704)` | The user name or password is wrong, or the user may not add routes |
 | Exit 6, `invalid answer`, outcome `unknown` | Usually the same: some devices answer a wrong password that way |
 | Exit 5, outcome `unknown` | No answer: check the address and UDP port 48899, then `adsctl info`, because the device may have the route |
 | It is accepted, and `adsctl info` still gets no answer | The route is for another address: compare the source in `adsctl info -v` with the NetID and address in the answer, and set `--source` and `--route-address` |

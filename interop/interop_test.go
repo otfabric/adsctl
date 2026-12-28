@@ -555,7 +555,7 @@ func testRust(t *testing.T, net string) {
 	for _, s := range []step{
 		{0, "192.0.2.10.1.1  3.1.4024", "", []string{"discover", udp}},
 		{0, "accepted the route me to 192.0.2.31.1.1", "1\n", append(append([]string{}, agreed...), "--name", "me")},
-		{6, "outcome: refused", "wrong\n", agreed},
+		{9, "login_refused", "wrong\n", append(append([]string{}, agreed...), "--format=json")},
 		{2, "outcome: not_sent", "1\n", append(append([]string{}, add...), "--yes")},
 		{0, "2 accepted, 0 refused, 0 unknown", "", []string{"sum", "write", "0x4020:40:DINT=-5", "0x4020:50:INT=7", "--yes"}},
 		{0, "0x4020:0x28 = -5 (DINT)", "", []string{"read", "-g", "0x4020", "-o", "40", "--type", "DINT"}},

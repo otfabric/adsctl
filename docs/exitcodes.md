@@ -38,6 +38,7 @@ After Ctrl-C or SIGTERM, output that nobody reads is given up after a second, wi
 | `tls_untrusted` | `transport` | [Secure ADS](commands.md#secure-ads): the certificate of the router is not the one that was named. Nothing was sent. With `--mqtt` the same for the certificate of the broker |
 | `broker_refused` | `permission` | The MQTT broker does not accept the login or the certificate |
 | `tls_no_common_version` | `transport` | Secure ADS: the router refused every version and cipher suite of TLS that adsctl has |
+| `login_refused` | `permission` | `route add-with-password`: the device answered the login with ADS error 0x704. The user name or the password is wrong, or the user may not add routes |
 | `tls_refused` | `permission` | Secure ADS: the router does not trust the certificate of adsctl, or has no route for it |
 | `timeout` | `timeout` | No answer within `--timeout`. With `adsError`: the router or the device says that a request of its own had no answer in time (ADS errors 0x719 and 0x745, socket error 10060) |
 | `symbol_not_found` | `protocol` | ADS error 0x710 |

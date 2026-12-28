@@ -58,7 +58,7 @@ func TestPasswordFile(t *testing.T) {
 		{"a variable without its file", 3, "invalid_value", "not_sent", 0, missing, nil, "ADSCTL_PASSWORD_FILE: open " + missing},
 		{"an empty file", 3, "invalid_value", "not_sent", 0, "", []string{"--password-file", empty}, "--password-file " + empty + ": no password"},
 		{"a long line", 3, "invalid_value", "not_sent", 0, long, nil, "ADSCTL_PASSWORD_FILE " + long + ": no password"},
-		{"another password", 6, "ads_error", "refused", 1, "", []string{"--password-file", wrong}, ""},
+		{"another password", 9, "login_refused", "refused", 1, "", []string{"--password-file", wrong}, ""},
 		{"both flags", 2, "usage", "not_sent", 0, "", []string{"--password-file", good, "--password-stdin"}, "are two places for the password"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -364,6 +364,8 @@ func passwordError(err error) error {
 	code, answered := errors.AsType[adscodec.ReturnCode](err)
 	switch {
 	case answered && code == adscodec.CodeInvalidAccess:
+		// For a request with a login, this answer is about the login.
+		e.Kind, e.Code = errs.Permission, "login_refused"
 		e.Hint = "the user name or the password is wrong, or this user may not add routes"
 	case answered:
 		e.Hint = ""
