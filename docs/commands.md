@@ -86,6 +86,33 @@ With `--tls-cert`, the same commands use ADS in TLS on port 8016. **This is expe
 - [`route add-secure`](#route-add-secure) adds the route for your certificate.
 - `discover` and `route add-with-password` use UDP, which has no TLS.
 
+## ADS over MQTT
+
+With `--mqtt` and `--mqtt-network`, the same commands reach a device through an MQTT broker, as TwinCAT 3 can. **This is experimental**: it was tested with Mosquitto and the MQTT router of Beckhoff's .NET packages, and not with a TwinCAT device.
+
+```sh
+adsctl read Main.speed --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.pem --source 192.0.2.30.1.1 -t 192.0.2.10.1.1
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--mqtt` | `ADSCTL_MQTT` | Address of the broker, port 8883 when it has none, or 1883 with `--mqtt-insecure-plain` |
+| `--mqtt-network` | `ADSCTL_MQTT_NETWORK` | Name of the network, with which all topics begin |
+| `--mqtt-ca` | | PEM file with the CA that signed the certificate of the broker. Those of the operating system are not used |
+| `--mqtt-name` | the name or address in `--mqtt` | The name that this certificate has to have |
+| `--mqtt-cert`, `--mqtt-key` | | PEM files with a certificate for the broker, when it wants one. The key can be in the first file |
+| `--mqtt-user`, `--mqtt-password-file` | | Login at the broker. The password is the first line of the file |
+| `--mqtt-client-id` | random | MQTT client ID. A broker ends the connection of whoever has the same one |
+| `--mqtt-no-retain` | off | Leave no document at the broker that says that this station exists |
+| `--mqtt-insecure-plain` | off | No TLS: everybody on the way can read and change the login and all values |
+
+- **The broker decides who is who.** A login or a certificate proves something to the broker only. Whoever may publish to the topics of the network can use any AMS NetID, also that of a device or yours. Give each station rights to its own topics only.
+- `--source` is needed, and has to be a NetID that nobody else on this network has. `--host`, `--local-router` and the flags of Secure ADS are other ways, so they do not go with `--mqtt`. On the command line, `--host` wins over the variables.
+- The device has to let your NetID in. For a new station, TwinCAT can take some seconds.
+- **MQTT does not confirm that a message arrived.** A request without an answer ends with `--timeout`, and a write then has the outcome `unknown`: look before you repeat it. adsctl repeats nothing.
+- adsctl says at the broker that it is there while it runs, and that it is gone at the end. Its name there is `adsctl`.
+- [`discover --mqtt`](#discover) lists the stations of a network. [`serve --mqtt`](serve.md#at-an-mqtt-broker) puts a simulated device there. `doctor`, `fingerprint` and the first `route` commands do not use a broker.
+
 ## info
 
 `adsctl info` reads the name, version and state of the device. It also shows how the device is reached: the router, the AMS address adsctl uses for itself (the one the device needs a route to), and how long the state request took. When the device tells, also how the PLC program stores a `STRING`, Latin-1 or UTF-8, and the code page of names.
@@ -155,7 +182,7 @@ With `*` or `?`, it is a pattern for the whole name, and finds members of struct
 - A date or a time is printed as the literal of a PLC program: `T#1h30m`, `TOD#15:36:55`, `D#2026-12-31`, `DT#2026-12-31-15:36:55`, and the same with `LTIME#`, `LTOD#`, `LDATE#` and `LDT#`. ADS sends no time zone: it is what the clock of the device shows. What does not fit is printed as the number the device keeps, such as a `DATE` that is not at midnight ([LIMITATIONS.md](../LIMITATIONS.md)).
 - An enumeration is printed as the name of its value, or as the number when it has no name. An alias or a subrange is printed as what it stands for, and a pointer as its address.
 - A part has a name of its own: `Main.motor.speed`, `Main.list[3]`. `'Main.list[1..4]'` stands for four elements, here and in `sum read` and `watch`: at most 1000, and with one dimension only.
-- A `VARIANT` is printed as the value it has now, with its type: `Main.v = 5 (VARIANT of INT)`, `[1, 2] (VARIANT of INT[])` for several, or `empty`. Its bytes are only an address. When the device gives no such value, or does not describe its type, a warning says so and you get those bytes. In JSON, `hex` has the bytes that the device sent for what is shown: the value or the symbol. `sum read` always shows the bytes of the symbol, and so does `watch` when the device takes a subscription to them: `adsctl serve` does not.
+- A `VARIANT` is printed as the value it has now, with its type: `Main.v = 5 (VARIANT of INT)`, `[1, 2] (VARIANT of INT[])` for several, or `empty`. Its bytes are only an address. When the device gives no such value, or does not describe its type, a warning says so and you get those bytes. In JSON, `hex` has the bytes that the device sent for what is shown: the value or the symbol. A `VARIANT` in a structure is shown the same way, as `{"variantType": "INT", "value": 5}`, or `null` when it is empty. `sum read` always shows the bytes of the symbol, and so does `watch` when the device takes a subscription to them: `adsctl serve` does not.
 - `'Main.list.items[]'` stands for the elements in use of an array whose length another variable has, as the attribute `TcArrayLengthIs` in its declaration says. Another array is an error. Also for `sum read`.
 - Of a type that the device does not describe you get the bytes in hex.
 - TwinCAT 2.11 calls an `INT` `INT16` in its symbol table. adsctl takes it for `INT` and shows that name, when the type table of the device has no type `INT16`: a program can have one of its own. Without a usable table you get the bytes, and `write` and `sum write` write nothing. `symbols` shows the name that the device gives.
@@ -394,11 +421,13 @@ With `--reconnect`, a lost connection does not end the command. adsctl connects 
 | Flag | Meaning |
 |---|---|
 | `--broadcast` | Broadcast address to search, instead of those of every network of this machine; repeatable |
+| `--mqtt`, `--mqtt-network` and the other flags with `mqtt` | List the stations of a network at an [MQTT broker](#ads-over-mqtt) |
 
 - A search waits the whole `--timeout`. Nobody answering is not an error: the list is empty, and a warning says so.
 - Routers do not pass broadcasts on. For another network, give the address of the device.
 - When a part of the search failed, what was found is printed and the exit code is 7.
 - Nothing proves who sent an answer. Compare the NetID with the device before you change it.
+- With `--mqtt`, adsctl listens for the whole `--timeout`, says nothing itself, and shows what each station said last: that it is there, or that it has gone. A station that leaves no such document at the broker is not found. The variables of the environment do not count here.
 
 ## fingerprint
 
@@ -982,6 +1011,45 @@ adsctl info -H 192.0.2.10 -t 192.0.2.10.1.1 --tls-fingerprint "$ROUTER_FINGERPRI
 ```
 
 Without a device, [`adsctl serve --tls-cert`](serve.md#secure-ads) is the other end.
+
+### Reach a device through an MQTT broker
+
+```sh
+export ADSCTL_MQTT=broker.example ADSCTL_MQTT_NETWORK=Line1 ADSCTL_SOURCE=192.0.2.30.1.1
+adsctl discover --mqtt "$ADSCTL_MQTT" --mqtt-network "$ADSCTL_MQTT_NETWORK" --mqtt-ca ca.pem
+adsctl read Main.speed -t 192.0.2.10.1.1 --mqtt-ca ca.pem
+```
+
+Without a device, with a broker on this machine that needs no login:
+
+```sh
+adsctl serve --mqtt 127.0.0.1 --mqtt-network Test --mqtt-insecure-plain --address 192.0.2.10.1.1:851 \
+  --mqtt-peer 192.0.2.30.1.1 --symbol Main.speed:REAL:rw=21.5
+```
+
+### Let an HMI look at a PLC, and not change it
+
+`serve` takes the connections of the clients, and passes on only what [reads](serve.md#devices-on-other-machines):
+
+```sh
+cat > gate.json <<'EOF'
+{
+  "listen": "192.0.2.40:48898",
+  "routes": [{"netId": "192.0.2.30.1.1", "ip": "192.0.2.30"}],
+  "forward": [{
+    "target": "192.0.2.10.1.1", "address": "192.0.2.10", "source": "192.0.2.40.1.1",
+    "rules": [{"clients": ["192.0.2.30.1.1"], "ports": [851], "access": "observe"}]
+  }]
+}
+EOF
+adsctl serve --config gate.json
+```
+
+The PLC needs a route for `192.0.2.40.1.1`. From the HMI:
+
+```sh
+adsctl read Main.speed -H 192.0.2.40 -t 192.0.2.10.1.1 --source 192.0.2.30.1.1
+```
 
 ### Try sum commands and discovery without a device
 

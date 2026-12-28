@@ -14,7 +14,9 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -37,9 +39,10 @@ const maxConfig = 16 << 20
 type serveConfig struct {
 	serveDevice
 
-	Listen  string        `json:"listen"`
-	Routes  []serveRoute  `json:"routes"`
-	Devices []serveDevice `json:"devices"`
+	Listen  string         `json:"listen"`
+	Routes  []serveRoute   `json:"routes"`
+	Devices []serveDevice  `json:"devices"`
+	Forward []serveForward `json:"forward"`
 }
 
 type serveDevice struct {
@@ -80,6 +83,7 @@ type serveSymbol struct {
 	Hex      string    `json:"hex"` // for types that are not declared
 	Writable bool      `json:"writable"`
 	Comment  string    `json:"comment"`
+	PointsTo string    `json:"pointsTo"` // of a pointer or a reference: the symbol, or a part of one
 
 	VariantType string `json:"variantType"` // of the value of a VARIANT, with [] for an array
 	variant     bool   // see findVariants
@@ -122,6 +126,8 @@ func (s serveSymbol) symbol(types *adscodec.Types) (server.Symbol, error) {
 		}
 	case s.VariantType != "":
 		err = errs.Invalid("variantType is for a VARIANT")
+	case s.PointsTo != "" && (s.Hex != "" || s.Value.set):
+		err = errs.Invalid("pointsTo goes with neither value nor hex")
 	case s.Hex != "" && s.Value.text != "":
 		err = errs.Invalid("value and hex exclude each other")
 	case s.Hex != "":
@@ -161,6 +167,9 @@ func readConfig(name string) (c serveConfig, err error) {
 	for i := range c.Devices {
 		c.Devices[i].beside(name)
 	}
+	for i := range c.Forward {
+		c.Forward[i].beside(name)
+	}
 	return c, nil
 }
 
@@ -176,7 +185,7 @@ type eventRecord struct {
 	Time        string  `json:"time"`
 	Event       string  `json:"event"`
 	Connection  uint64  `json:"connection"`
-	Remote      string  `json:"remote"`
+	Remote      string  `json:"remote,omitempty"`
 	Reason      string  `json:"reason,omitempty"`
 	Source      string  `json:"source,omitempty"`
 	Target      string  `json:"target,omitempty"`
@@ -187,9 +196,25 @@ type eventRecord struct {
 }
 
 func newEvent(e server.Event) (eventRecord, string) {
-	r := eventRecord{Time: e.Time.UTC().Format(time.RFC3339Nano), Event: e.Kind.String(), Connection: e.ConnID, Remote: e.Remote.String(), Reason: e.Reason}
-	text := fmt.Sprintf("%s %s #%d %s", r.Time, r.Event, r.Connection, r.Remote)
-	if e.Kind == server.ChangeDone || e.Kind == server.ChangeRefused {
+	r := eventRecord{Time: e.Time.UTC().Format(time.RFC3339Nano), Event: e.Kind.String(), Connection: e.ConnID, Reason: e.Reason}
+	remote := "through the broker" // a client there has no address of its own
+	if e.Remote.IsValid() {
+		r.Remote = e.Remote.String()
+		remote = r.Remote
+	}
+	text := fmt.Sprintf("%s %s #%d %s", r.Time, r.Event, r.Connection, remote)
+	switch e.Kind {
+	case server.DeviceConnected, server.DeviceLost:
+		r.Target = e.Target.NetID.String()
+		text = fmt.Sprintf("%s %s %s at %s", r.Time, r.Event, r.Target, remote)
+		if e.Source.NetID != (ams.NetID{}) { // what the router there proved with Secure ADS
+			r.Source = e.Source.NetID.String()
+			text += " by the router " + r.Source
+		}
+	case server.ForwardRefused:
+		r.Source, r.Target, r.Command, r.ADSError = e.Source.String(), e.Target.String(), e.Command, uint32(e.Code)
+		text += fmt.Sprintf(" from %s to %s: command %d: %s", r.Source, r.Target, e.Command, e.Code.Error())
+	case server.ChangeDone, server.ChangeRefused, server.ChangeUnknown:
 		r.Source, r.Target, r.Command, r.IndexGroup, r.IndexOffset, r.ADSError = e.Source.String(), e.Target.String(), e.Command, &e.Group, &e.Offset, uint32(e.Code)
 		text += fmt.Sprintf(" from %s to %s: command %d, group %#x, offset %#x", r.Source, r.Target, e.Command, e.Group, e.Offset)
 		if e.Code != adscodec.CodeOK {
@@ -204,8 +229,9 @@ func newEvent(e server.Event) (eventRecord, string) {
 
 func newServeCmd(a *app) *cobra.Command {
 	var listen, discover, address, name, config, tmcFile string
-	var symbols, routes, compat []string
+	var symbols, routes, compat, peers []string
 	var protect serverTLS
+	var mqtt mqttFlags
 	var anyClient, allowControl, writable bool
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -232,11 +258,27 @@ structures and enumerations, and several devices behind one address (docs/serve.
 					return err
 				}
 			}
+			tcp := cmd.Flags().Changed("listen") || c.Listen != ""
 			switch {
 			case cmd.Flags().Changed("listen") || c.Listen == "" && protect.cert == "":
 				c.Listen = listen
 			case c.Listen == "":
 				c.Listen = server.DefaultSecureAddress
+			}
+			described := !c.empty() || len(c.Devices) > 0 || slices.ContainsFunc([]string{"address", "name", "symbol", "project"}, cmd.Flags().Changed)
+			broker, err := mqtt.wanted()
+			if err != nil {
+				return err
+			}
+			var over *overMQTT
+			if broker {
+				over = &overMQTT{only: !tcp}
+				if over.config, err = mqtt.config(a, ams.NetID{}); err != nil {
+					return err
+				}
+				if over.only && protect.cert != "" {
+					return errs.New(errs.Usage, "usage", "ADS over MQTT has no Secure ADS: add --listen to serve it on TCP too, or leave out the flags with tls")
+				}
 			}
 			if len(c.Devices) > 0 {
 				if !c.empty() {
@@ -274,12 +316,19 @@ structures and enumerations, and several devices behind one address (docs/serve.
 				id, ip, _ := strings.Cut(s, "=")
 				c.Routes = append(c.Routes, serveRoute{id, ip})
 			}
-			if len(c.Routes) == 0 && !anyClient {
+			if len(c.Routes) == 0 && len(peers) == 0 && !anyClient {
 				return errs.New(errs.Usage, "usage", "nobody could connect: name the clients with --route netid=ip, or use --insecure-allow-any-client")
 			}
 			var shared, opts []server.Option // of the router, and of each device
 			if anyClient {
 				shared = append(shared, server.InsecureAllowAnyClient())
+			}
+			for _, p := range peers {
+				id, err := ams.ParseNetID(p)
+				if err != nil {
+					return errs.Invalid("--mqtt-peer: %w", err)
+				}
+				shared = append(shared, server.WithPeer(id))
 			}
 			for _, s := range compat {
 				if s != "dotnet-add-notification" {
@@ -287,11 +336,13 @@ structures and enumerations, and several devices behind one address (docs/serve.
 				}
 				opts = append(opts, server.WithCompatibility(server.DotNetAddNotification))
 			}
-			return a.serve(cmd.Context(), discover, c, protect, shared, opts, allowControl)
+			return a.serve(cmd.Context(), served{discover: discover, config: c, protect: protect, shared: shared, opts: opts, control: allowControl, mqtt: over, noDevice: !described && len(c.Forward) > 0})
 		},
 	}
 	protect.flags(cmd)
 	f := cmd.Flags()
+	mqtt.flags(f, cmd, false)
+	f.StringArrayVar(&peers, "mqtt-peer", nil, "Client to let in through the broker, its AMS `netid`; repeatable. Only the rights at the broker protect this")
 	f.StringVar(&listen, "listen", server.DefaultAddress, "TCP `address` to listen on; port 8016 by default with --tls-cert")
 	f.StringVar(&discover, "discovery", "", "Also answer adsctl discover, at this UDP `address`, such as 127.0.0.1:48899")
 	f.StringVar(&address, "address", "127.0.0.1.1.1:851", "AMS `address` of the device, NetID[:port]")
@@ -307,7 +358,7 @@ structures and enumerations, and several devices behind one address (docs/serve.
 	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-add-notification"}, cobra.ShellCompDirectiveNoFileComp))
 	_ = cmd.RegisterFlagCompletionFunc("config", cobra.FixedCompletions([]string{"json"}, cobra.ShellCompDirectiveFilterFileExt))
 	_ = cmd.RegisterFlagCompletionFunc("project", cobra.FixedCompletions([]string{"tmc"}, cobra.ShellCompDirectiveFilterFileExt))
-	for _, n := range []string{"listen", "discovery", "address", "name", "symbol", "route"} {
+	for _, n := range []string{"listen", "discovery", "address", "name", "symbol", "route", "mqtt-peer"} {
 		_ = cmd.RegisterFlagCompletionFunc(n, cobra.NoFileCompletions)
 	}
 	return cmd
@@ -325,10 +376,10 @@ func (a *app) device(d serveDevice, opts []server.Option, control bool) (*server
 		if p.left != 0 {
 			a.warn("%s", p.note())
 		}
-		for _, v := range d.Symbols {
-			if v.Type == "" { // a value for one of the project
-				n--
-			}
+	}
+	for _, v := range d.Symbols {
+		if v.Type == "" { // a value for one of the project, or for a part of one
+			n--
 		}
 	}
 	return s, n, nil
@@ -373,12 +424,31 @@ func (d serveDevice) described(opts []server.Option) (*server.Server, *project, 
 	if err = errors.Join(err, s.AddTypes(entries...)); err != nil {
 		return nil, nil, errs.Invalid("types: %w", err)
 	}
+	var whole []adscodec.Symbol
 	if p != nil {
+		whole = append(whole, p.symbols...)
 		if err := s.AddSymbols(p.symbols, d.Project.Writable); err != nil {
 			return nil, nil, errs.Invalid("project: %w", err)
 		}
 	}
+	var pointers, members []serveSymbol // what they need may come after them
 	for _, sym := range d.Symbols {
+		if sym.PointsTo != "" {
+			pointers = append(pointers, sym)
+			if p != nil && sym.Type == "" {
+				if sym.Value.set || sym.Hex != "" || sym.Comment != "" || sym.Writable {
+					return nil, nil, errs.Invalid("symbol %q: for one of the project, pointsTo goes with nothing else", sym.Name)
+				}
+				continue
+			}
+		}
+		if sym.Type == "" && sym.VariantType != "" { // of a member that is a VARIANT
+			if sym.Hex != "" || !sym.Value.set || sym.Comment != "" || sym.Writable || sym.PointsTo != "" {
+				return nil, nil, errs.Invalid("symbol %q: an entry without a type has only a value and its variantType, for a VARIANT in a structure", sym.Name)
+			}
+			members = append(members, sym)
+			continue
+		}
 		if p != nil && sym.Type == "" {
 			if err := p.setValue(s, types, sym); err != nil {
 				return nil, nil, err
@@ -389,11 +459,25 @@ func (d serveDevice) described(opts []server.Option) (*server.Server, *project, 
 		if err != nil {
 			return nil, nil, err
 		}
+		whole = append(whole, adscodec.Symbol{Name: v.Name, Type: v.Type})
 		if err = s.AddSymbol(v); err == nil && sym.VariantType != "" {
 			err = sym.setVariant(s, types)
 		}
 		if err != nil {
 			return nil, nil, errs.Invalid("%w", err)
+		}
+	}
+	if err := emptyVariants(s, whole, entries, types); err != nil {
+		return nil, nil, err
+	}
+	for _, sym := range members {
+		if err := sym.setVariant(s, types); err != nil {
+			return nil, nil, errs.Invalid("%w", err)
+		}
+	}
+	for _, sym := range pointers {
+		if err := s.SetPointer(sym.Name, sym.PointsTo); err != nil {
+			return nil, nil, errs.Invalid("symbol %q: %w", sym.Name, err)
 		}
 	}
 	for _, area := range d.Areas {
@@ -425,11 +509,25 @@ type servedDevice struct {
 	Target  string `json:"target"`
 	Name    string `json:"name"`
 	Symbols int    `json:"symbols"`
+
+	info adscodec.DeviceInfo
 }
 
-func (a *app) serve(ctx context.Context, discover string, c serveConfig, protect serverTLS, shared, opts []server.Option, control bool) error {
+// served is what the command line and the file ask for.
+type served struct {
+	discover     string
+	config       serveConfig
+	protect      serverTLS
+	shared, opts []server.Option // of the router, and of each device
+	control      bool
+	mqtt         *overMQTT // or nil
+	noDevice     bool      // only those on other machines
+}
+
+func (a *app) serve(ctx context.Context, r served) error {
+	c, shared := r.config, r.shared
 	devices := c.Devices
-	if len(devices) == 0 {
+	if len(devices) == 0 && !r.noDevice {
 		devices = []serveDevice{c.serveDevice}
 	}
 	if len(devices) > maxDevices {
@@ -447,11 +545,24 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, protect
 		shared = append(shared, server.WithRoute(id, ip.Unmap()))
 	}
 	fingerprint := ""
-	id, err := devices[0].netID()
-	if err != nil {
-		return err
+	var forwards []server.Forwarding
+	for _, f := range c.Forward {
+		v, err := f.forwarding()
+		if err != nil {
+			return errs.Invalid("forward to %s: %w", f.Target, err)
+		}
+		forwards = append(forwards, v)
 	}
-	s, err := protect.settings(id)
+	var id ams.NetID // of the router
+	if len(devices) > 0 {
+		var err error
+		if id, err = devices[0].netID(); err != nil {
+			return err
+		}
+	} else {
+		id = forwards[0].Source
+	}
+	s, err := r.protect.settings(id)
 	if err != nil {
 		return err
 	}
@@ -460,13 +571,12 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, protect
 	}
 	// The first failed write to stdout ends the server.
 	failed := make(chan error, 1)
+	var once sync.Once
+	fail := func(err error) { once.Do(func() { failed <- err }) }
 	router, err := server.NewRouter(append(shared, server.WithEvents(func(e server.Event) {
 		r, text := newEvent(e)
 		if err := a.record("event", text, r); err != nil {
-			select {
-			case failed <- err:
-			default:
-			}
+			fail(err)
 		}
 	}))...)
 	if err != nil {
@@ -474,7 +584,7 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, protect
 	}
 	defer func() { _ = router.Close(); <-router.Done() }()
 	var first ams.Addr
-	var list []servedDevice
+	list := []servedDevice{}
 	var names []string
 	symbols := 0
 	for i, d := range devices {
@@ -482,7 +592,7 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, protect
 		if d.Address == "" { // --address is the default of a single one
 			return errs.Invalid("device %d of the file has no address", i+1)
 		}
-		s, n, err := a.device(d, opts, control)
+		s, n, err := a.device(d, r.opts, r.control)
 		if err == nil {
 			err = router.Add(s)
 		}
@@ -496,61 +606,146 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, protect
 			first = s.Addr()
 		}
 		symbols += n
-		list, names = append(list, servedDevice{s.Addr().String(), d.Name, n}), append(names, s.Addr().String())
+		list, names = append(list, servedDevice{s.Addr().String(), d.Name, n, d.info()}), append(names, s.Addr().String())
 	}
-	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", c.Listen)
-	if err != nil {
-		return err
+	for _, f := range forwards {
+		if err := router.Forward(f); err != nil {
+			return errs.Invalid("forward to %s: %w", f.Target, err)
+		}
 	}
-	text, udp := fmt.Sprintf("listening on %s as %s", ln.Addr(), strings.Join(names, ", ")), ""
-	if fingerprint != "" {
-		text += ", Secure ADS with the certificate " + fingerprint
+	return a.serveOn(ctx, r, router, servedAs{devices: list, names: names, symbols: symbols, first: first, forwards: forwards, router: id, fingerprint: fingerprint}, failed, fail)
+}
+
+// servedAs is what the record says that tells that the devices are there.
+type servedAs struct {
+	devices     []servedDevice
+	names       []string
+	symbols     int
+	first       ams.Addr
+	forwards    []server.Forwarding
+	router      ams.NetID
+	fingerprint string
+}
+
+// serveOn serves the router until ctx ends or a record cannot be written.
+func (a *app) serveOn(ctx context.Context, r served, router *server.Router, as servedAs, failed <-chan error, fail func(error)) error {
+	served := make(chan error, 2)
+	where, tcp, udp := []string{}, "", ""
+	var ln net.Listener
+	a.stream = true
+	if r.mqtt == nil || !r.mqtt.only {
+		var err error
+		if ln, err = new(net.ListenConfig).Listen(ctx, "tcp", r.config.Listen); err != nil {
+			return err
+		}
+		defer func() { _ = ln.Close() }()
+		tcp = ln.Addr().String()
+		where = append(where, "on "+tcp)
 	}
-	if discover != "" {
-		conn, r, err := responder(ctx, discover, first.NetID, list[0].Name, fingerprint, devices[0].info())
+	var broker *mqttPlace
+	var events *brokerEvents
+	if r.mqtt != nil {
+		station, err := stationOf(as.devices, as.forwards)
 		if err != nil {
-			_ = ln.Close()
+			return err
+		}
+		ready := make(chan struct{})
+		r.mqtt.config.NetID = station
+		events = &brokerEvents{ready: sync.OnceFunc(func() { close(ready) }), waiting: make(chan brokerRecord, maxWaiting)}
+		r.mqtt.config.Events = events.add
+		here, stop := context.WithCancel(ctx)
+		defer func() { stop(); <-r.mqtt.ended }() // it tells the others that it goes
+		if err := r.mqtt.serve(here, router, ready, served); err != nil {
+			return err
+		}
+		broker = &mqttPlace{r.mqtt.config.Address, r.mqtt.config.Network}
+		where = append(where, r.mqtt.text())
+	}
+	names, forwards := as.names, []servedForward{}
+	for _, f := range as.forwards {
+		names = append(names, "a way to "+f.Target.String())
+		forwards = append(forwards, servedForward{f.Target.String(), f.Address, f.Source.String()})
+	}
+	text := fmt.Sprintf("listening %s as %s", strings.Join(where, " and "), strings.Join(names, ", "))
+	if as.fingerprint != "" {
+		text += ", Secure ADS with the certificate " + as.fingerprint
+	}
+	if r.discover != "" {
+		name, info := defaultName, adscodec.DeviceInfo{}
+		if len(as.devices) > 0 {
+			name, info = as.devices[0].Name, as.devices[0].info
+		}
+		conn, answers, err := responder(ctx, r.discover, as.router, name, as.fingerprint, info)
+		if err != nil {
 			return err
 		}
 		done := make(chan struct{})
-		go func() { defer close(done); _ = r.Serve(conn) }()
-		defer func() { _ = r.Close(); <-done }()
+		go func() { defer close(done); _ = answers.Serve(conn) }()
+		defer func() { _ = answers.Close(); <-done }()
 		udp = conn.LocalAddr().String()
 		text += ", discovery on " + udp
 	}
-	a.stream = true
+	target := ""
+	if len(as.devices) > 0 {
+		target = as.first.String()
+	}
 	if err := a.record("listening", text, struct {
-		Address   string         `json:"address"`
-		Discovery string         `json:"discovery,omitempty"`
-		Target    string         `json:"target"`
-		Symbols   int            `json:"symbols"`
-		Devices   []servedDevice `json:"devices"`
+		Address   string          `json:"address,omitempty"`
+		MQTT      *mqttPlace      `json:"mqtt,omitempty"`
+		Discovery string          `json:"discovery,omitempty"`
+		Target    string          `json:"target,omitempty"`
+		Symbols   int             `json:"symbols"`
+		Devices   []servedDevice  `json:"devices"`
+		Forward   []servedForward `json:"forward,omitempty"`
 
 		Fingerprint string `json:"fingerprint,omitempty"`
-	}{ln.Addr().String(), udp, first.String(), symbols, list, fingerprint}); err != nil {
-		_ = ln.Close()
+	}{tcp, broker, udp, target, as.symbols, as.devices, forwards, as.fingerprint}); err != nil {
 		return err
 	}
-	served := make(chan error, 1)
-	go func() { served <- router.Serve(ln) }()
+	if events != nil {
+		end, printed := make(chan struct{}), make(chan struct{})
+		go func() { defer close(printed); events.print(a, end, fail) }()
+		defer func() { close(end); <-printed }()
+	}
+	if ln != nil {
+		go func() { served <- router.Serve(ln) }()
+	}
+	var err error
 	select {
 	case <-ctx.Done():
-		_ = router.Close()
-		<-router.Done()
-		select {
-		case err := <-failed:
+	case err = <-failed:
+		return err
+	case err = <-served:
+		if ctx.Err() == nil {
 			return err
-		default:
 		}
-		if n := router.Stats().EventsDropped; n > 0 {
-			a.warn("%d events were not printed", n)
-		}
-		return nil
+	}
+	_ = router.Close()
+	<-router.Done()
+	select {
 	case err := <-failed:
 		return err
-	case err := <-served:
-		return err
+	default:
 	}
+	n := router.Stats().EventsDropped
+	if events != nil {
+		n += events.dropped.Load()
+	}
+	if n > 0 {
+		a.warn("%d events were not printed", n)
+	}
+	return nil
+}
+
+type mqttPlace struct {
+	Broker  string `json:"broker"`
+	Network string `json:"network"`
+}
+
+type servedForward struct {
+	Target  string `json:"target"`
+	Address string `json:"address"`
+	Source  string `json:"source"`
 }
 
 // responder answers discovery requests for the device. It refuses requests for

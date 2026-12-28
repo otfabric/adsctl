@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/otfabric/go-ads/adscodec"
+	"github.com/otfabric/go-ads/adsmqtt"
 	"github.com/otfabric/go-ads/ams"
 	"github.com/otfabric/go-ads/client"
 
@@ -34,7 +35,9 @@ type target struct {
 	single               bool // a request for each item in place of a sum command
 	system               bool // the system service, whatever port target has
 	tls                  clientTLS
-	local                string // the router of this machine, in place of host and source
+	mqtt                 mqttFlags
+	broker               *adsmqtt.Config // with ADS over MQTT
+	local                string          // the router of this machine, in place of host and source
 	set                  *pflag.FlagSet
 }
 
@@ -57,6 +60,7 @@ func (t *target) flags(cmd *cobra.Command) {
 	f.BoolVar(&t.utf8, "utf8-strings", false, "Take every STRING for UTF-8, for a PLC project with that setting on a device that does not say so")
 	f.BoolVar(&t.single, "single-requests", false, "Send a request for each item in place of an ADS sum command, for a device that has none")
 	t.tls.flags(cmd)
+	t.mqtt.flags(f, cmd, true)
 	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-notification-length"}, cobra.ShellCompDirectiveNoFileComp))
 	for _, name := range []string{"host", "target", "source", "local-router"} {
 		_ = cmd.RegisterFlagCompletionFunc(name, cobra.NoFileCompletions)
@@ -67,6 +71,9 @@ func (t *target) flags(cmd *cobra.Command) {
 func (t *target) options(a *app) (ams.Addr, []client.Option, error) {
 	local := t.set.Changed("local-router")
 	if err := t.atLocalRouter(local); err != nil {
+		return ams.Addr{}, nil, err
+	}
+	if err := t.atBroker(a); err != nil {
 		return ams.Addr{}, nil, err
 	}
 	if t.host == "" || t.target == "" {
@@ -111,6 +118,42 @@ func (t *target) options(a *app) (ams.Addr, []client.Option, error) {
 	return addr, opts, nil
 }
 
+// atBroker puts an MQTT broker in the place of host, when one is asked for.
+func (t *target) atBroker(a *app) error {
+	mqtt, err := t.mqtt.wanted("host", "local-router")
+	if err != nil || !mqtt {
+		return err
+	}
+	if wanted, err := t.tls.wanted(); wanted || err != nil {
+		return errs.New(errs.Usage, "usage", "ADS over MQTT has no Secure ADS: leave out the flags and variables with tls, and use --mqtt-ca")
+	}
+	if t.source == "" {
+		return errs.New(errs.Usage, "usage", "--mqtt needs --source, an AMS address that nobody else on the network has: messages to it would reach both")
+	}
+	source, err := parseAddr("--source", t.source, sourcePort)
+	if err != nil {
+		return err
+	}
+	c, err := t.mqtt.config(a, source.NetID)
+	t.host, t.broker = t.mqtt.broker, &c
+	return err
+}
+
+// dial connects to the router, or to the broker.
+func (t *target) dial(ctx context.Context, opts []client.Option) (*client.Client, error) {
+	if t.broker != nil {
+		return adsmqtt.Dial(ctx, *t.broker, opts...)
+	}
+	return client.Dial(ctx, t.host, opts...)
+}
+
+func (t *target) dialSession(ctx context.Context, wait client.Reconnect, opts []client.Option) (*client.Session, error) {
+	if t.broker != nil {
+		return adsmqtt.DialSession(ctx, *t.broker, wait, opts...)
+	}
+	return client.DialSession(ctx, t.host, wait, opts...)
+}
+
 // atLocalRouter puts the router of this machine in the place of host. The variables
 // ADSCTL_HOST and ADSCTL_SOURCE do not count then, and the flags are an error. So is
 // everything that asks for TLS: a local router has none.
@@ -135,6 +178,9 @@ func (t *target) atLocalRouter(local bool) error {
 
 // notConnected adds a hint to the error of a first connection.
 func (t *target) notConnected(err error) error {
+	if t.broker != nil {
+		return brokerHint(err)
+	}
 	e := *errs.Classify(err)
 	switch {
 	case e.Hint != "" || e.Kind != errs.Timeout && e.Kind != errs.Transport:
@@ -157,6 +203,10 @@ func (t *target) notAnswered(err error, c *client.Client) error {
 				hinted.Hint = "the router of this machine gave adsctl an address, and there was no answer at all: does --target exist, and is there a route to it?"
 				return &hinted
 			}
+			if t.broker != nil {
+				hinted.Hint = fmt.Sprintf("connected to the broker, and there was no answer at all: is the device on the network %s, does it have a route to %s, and may the login write to its topics?", t.mqtt.network, c.LocalAddr())
+				return &hinted
+			}
 			hinted.Hint = fmt.Sprintf("connected, but there was no answer at all: does the device have a route to %s at the IP address of this machine? --source sets another AMS address", c.LocalAddr())
 			return &hinted
 		}
@@ -172,7 +222,7 @@ func (a *app) connect(ctx context.Context, t *target, do func(context.Context, *
 	}
 	dialing, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
-	c, err := client.Dial(dialing, t.host, opts...)
+	c, err := t.dial(dialing, opts)
 	if err != nil {
 		return t.notConnected(err)
 	}
@@ -193,7 +243,7 @@ func (a *app) connectAgain(ctx context.Context, t *target, wait client.Reconnect
 	}
 	dialing, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
-	s, err := client.DialSession(dialing, t.host, wait, opts...)
+	s, err := t.dialSession(dialing, wait, opts)
 	if err != nil {
 		return t.notConnected(err)
 	}
@@ -664,7 +714,9 @@ func (a *app) read(ctx context.Context, table *typeTable, name string) (value, e
 		inside, known, err = table.readVariant(ctx, s, name)
 	}
 	if err == nil && !known {
-		b, err = h.Read(ctx)
+		if b, err = h.Read(ctx); err == nil && table.types != nil {
+			inside, known, err = table.readParts(ctx, s, name, b)
+		}
 	}
 	// Nothing was shown yet, so this release can still tell that the value, and
 	// those before it, may not go with their types.

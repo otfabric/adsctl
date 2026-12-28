@@ -12,6 +12,7 @@ import (
 	"net"
 
 	"github.com/otfabric/go-ads/adscodec"
+	"github.com/otfabric/go-ads/adsmqtt"
 	"github.com/otfabric/go-ads/ams"
 	"github.com/otfabric/go-ads/client"
 	"github.com/otfabric/go-ads/connect"
@@ -320,7 +321,7 @@ func Classify(err error) *Error {
 		set(Partial, "skipped")
 	case errors.Is(err, context.Canceled):
 		set(Interrupted, "interrupted")
-	case errors.Is(err, secure.ErrConfig):
+	case errors.Is(err, secure.ErrConfig), errors.Is(err, adsmqtt.ErrConfig):
 		set(InvalidInput, "invalid_value")
 	case errors.Is(err, secure.ErrUntrusted):
 		set(Transport, "tls_untrusted")

@@ -37,7 +37,7 @@ A command that ends by itself writes one document:
 | `sum write` | `access`: `handle` when the symbols were written by handle, `address` when by index group and offset, as given or because of `--allow-unverified-addresses`. `onlineChangeDetection`, for names, as for `write`. `items`: the [values](#values) that were to be written, each with `indexGroup`, `indexOffset`, `outcome` and, when it was not accepted, `error`. `accepted`, `refused` and `unknown` count them, and `notSent`, with `--single-requests` only, those after the item at which adsctl stopped. With `access` `handle`, the index group and offset are those the device gave when the symbol was opened |
 | `methods` | `instance`, `type`, and `methods`: a list of `name`, `inputs`, `returnType` (not present without a return value), `outputs`, `callable`, `reason` (when it is not callable, or [was not checked](commands.md#methods)) and `comment`. `inputs` and `outputs` are lists of `name`, `type`, `size` and `comment` |
 | `call` | `instance`, `method`, `return` (not present for a method without a return value), `outputs`, `outcome` and `onlineChangeDetection`, as for `write`. `return` has `type`, `value` and `enumName`; `outputs` is a list of the same with `name`. They are [values](#values) without `hex` |
-| `discover` | `devices`: a list of `address`, `netId`, `name` and, when the device gives them, `fqdn`, `description`, `version`, `osVersion` and `fingerprint`. `error` when a part of the search failed |
+| `discover` | `devices`: a list of `address`, `netId`, `name` and, when the device gives them, `fqdn`, `description`, `version`, `osVersion` and `fingerprint`. `error` when a part of the search failed. With `--mqtt`: `stations`, a list of `netId`, `online`, `name` and, when the station gives them, `osVersion`, `osPlatform` and `tcVersion` |
 | `fingerprint` | `address`, `netId`, `fingerprint` |
 | `doctor` | `device`, as in `discover`; `target`, `router`, `source`, and `runtimes`: a list of `port`, `name`, [`status`](commands.md#doctor) and either the keys of `state` or `error` |
 | `route list` | `routes`: a list of `name`, `netId`, `address`, `temporary`, `transport` (1 is TCP), `flags` and `timeout`, these three as the device sends them, and `flagNames`, of the flags that are known |
@@ -175,10 +175,13 @@ With `--reconnect` or `--fail-on-gap`, all of these are sums over every connecti
 
 | `type` | `record` |
 |---|---|
-| `listening` | The first line: `address`; `target`, the AMS address of the first device; `symbols`, their number in all devices; `devices`, each with `target`, `name` and `symbols`; and `discovery`, the UDP address, with `--discovery`; and `fingerprint`, that of the certificate, with `--tls-cert` |
+| `listening` | The first line: `address`; `target`, the AMS address of the first device; `symbols`, their number in all devices; `devices`, each with `target`, `name` and `symbols`; and `discovery`, the UDP address, with `--discovery`; and `fingerprint`, that of the certificate, with `--tls-cert`. With `--mqtt`: `mqtt`, with `broker` and `network`, and no `address` without TCP. With devices on other machines: `forward`, each with `target`, `address` and `source`. `target` is missing when there is no device here |
 | `event` | `time`, `event`, `connection`, `remote`, and `reason` when there is one |
+| `broker` | With `--mqtt`: `time`, `event`, and `source` and `reason` when there are any |
 
-An `event` is `ConnectionAccepted`, `ConnectionRefused`, `ConnectionClosed`, `ChangeDone` or `ChangeRefused`. The last two are about a request that writes, and also have `source` (the AMS address of the client), `target` (that of the device), `command` (the ADS command), `indexGroup`, `indexOffset` and, when refused, `adsError`.
+For `broker`, the `event` is `BrokerConnected`, `BrokerLost`, `BrokerLimited`, `StationGone` or `MessageDropped`.
+
+For `event`, it is `ConnectionAccepted`, `ConnectionRefused`, `ConnectionClosed`, `ChangeDone` or `ChangeRefused`, and with `forward` also `DeviceConnected`, `DeviceLost`, `ForwardRefused` or `ChangeUnknown`. The first two of these have `target`, the NetID of the device, and `source`, that of the router that proved itself with Secure ADS. `ForwardRefused` has `source`, `target`, `command` and `adsError`. `ChangeDone`, `ChangeRefused` and `ChangeUnknown` are about a request that writes, and also have `source` (the AMS address of the client), `target` (that of the device), `command` (the ADS command), `indexGroup`, `indexOffset` and, when refused, `adsError`.
 
 ## Errors
 

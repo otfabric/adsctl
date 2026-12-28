@@ -29,6 +29,7 @@ adsctl route list                              # the clients the device answers
 adsctl info --tls-cert me.pem --tls-fingerprint "$FP"  # with Secure ADS (experimental)
 adsctl file read 'C:\Recipes\7.xml' 7.xml      # a file of the device (experimental)
 adsctl snapshot save before.json              # the persistent variables, to compare and restore (experimental)
+adsctl info --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.pem --source 192.0.2.30.1.1 -t 192.0.2.10.1.1  # through an MQTT broker (experimental)
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # a simulated device
 ```
 
@@ -89,7 +90,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl sum write item=value...` | Writes several values with one request, names by handle; an item can fail alone | **yes** |
 | `adsctl methods instance` | Lists the methods of a function block instance, and which of them can be called (experimental) | no |
 | `adsctl call instance#method [input=value...]` | Calls a method once and prints what it returned (experimental) | **yes**, it runs code in the PLC |
-| `adsctl discover [address]` | Finds devices, or asks one who it is | no |
+| `adsctl discover [address]` | Finds devices, or asks one who it is; with `--mqtt`, lists the stations at a broker | no |
 | `adsctl fingerprint address` | Asks a device for the fingerprint of its certificate for Secure ADS | no |
 | `adsctl doctor device` | Goes the way to a device step by step, and says what is wrong | no |
 | `adsctl route list` | Lists the routes of a device | no |
@@ -149,7 +150,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl ethercat coe list\|read\|write` | Objects of a slave (experimental) | `write` |
 | `adsctl ethercat soe read\|write` | Parameters of a servo drive (experimental) | `write` |
 | `adsctl request` | One ADS ReadWrite request with your own bytes | **yes**, it depends on the index group |
-| `adsctl serve` | Simulates a device, or several behind one address | its own symbols, or those of a TwinCAT project |
+| `adsctl serve` | Simulates a device, or several behind one address, on TCP or at an MQTT broker, and passes requests on to real ones by rules | its own symbols, or those of a TwinCAT project |
 | `adsctl version` | Prints the version | |
 | `adsctl completion` | Generates a shell completion script | |
 

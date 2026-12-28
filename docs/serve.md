@@ -20,6 +20,8 @@
 | `--tls-ca` | | PEM file with the CA that signed the certificates of the clients |
 | `--tls-allow-legacy-common-name` | off | With `--tls-ca`: take the common name of a certificate without alternative names |
 | `--tls13-only` | off | Refuse TLS 1.2 |
+| `--mqtt`, `--mqtt-network` and the other flags with `mqtt` | off | Be a station at an [MQTT broker](#at-an-mqtt-broker), with the flags of [every command](commands.md#ads-over-mqtt) |
+| `--mqtt-peer` | | NetID of a client to let in through the broker, repeatable |
 | `--compat` | none | `dotnet-add-notification`: accept the subscriptions of the .NET client of Beckhoff, which leaves out the reserved bytes |
 
 - **Clients.** Only clients with a route get in: the NetID they use and the IP address they connect from. ADS can prove neither, so this keeps out mistakes, not attackers. Without `--route`, routes in the file or `--insecure-allow-any-client`, `serve` does not start.
@@ -62,6 +64,47 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5 \
 - Each of these flags asks for TLS: with an empty value, or without `--tls-cert`, `serve` does not start.
 - These are flags only: the configuration file has no keys for them, and neither has the environment.
 
+## At an MQTT broker
+
+With `--mqtt`, the device is a station of an [ADS network at a broker](commands.md#ads-over-mqtt) ([experimental](commands.md#ads-over-mqtt)):
+
+```sh
+adsctl serve --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.pem --address 192.0.2.10.1.1:851 \
+  --mqtt-peer 192.0.2.30.1.1 --symbol Main.speed:REAL:rw=21.5
+```
+
+- It then listens on TCP only when `--listen` or `listen` in the file says so.
+- `--mqtt-peer` lets a client in by its NetID. A `--route` is for TCP: there is no IP address here. **Only the rights at the broker protect this**: whoever may publish to the topic of the device can use the NetID of the client.
+- A broker knows a station by one NetID, so all [devices](#several-devices) need the same one, with different ports.
+- The first line is printed when the broker confirmed everything that the device needs to be reached. After a lost connection it comes back by itself. `BrokerLost` and `BrokerConnected` say so.
+- These are flags only: the configuration file has no keys for them, and `serve` does not read the variables.
+
+## Devices on other machines
+
+`forward` in the configuration file makes `serve` a gate to a real device ([experimental](https://github.com/otfabric/go-ads/blob/main/SECURITY.md#forwarding)). Several clients share one connection to it, and a rule says what each may do:
+
+```json
+{
+  "listen": "192.0.2.40:48898",
+  "routes": [{"netId": "192.0.2.30.1.1", "ip": "192.0.2.30"}],
+  "forward": [{
+    "target": "192.0.2.10.1.1",
+    "address": "192.0.2.10",
+    "source": "192.0.2.40.1.1",
+    "rules": [{"clients": ["192.0.2.30.1.1"], "ports": [851], "access": "observe"}]
+  }]
+}
+```
+
+- `target` is the NetID of the device, `address` its TCP address, and `source` the NetID that `serve` uses there: the device needs a route for it. To the device, all requests come from `source`.
+- **A rule** has `clients`, `ports` and `access`, and the last has no default. `full` passes everything on. `observe` passes on a fixed set of requests that are known to read. It protects against mistakes: go-ads does not promise that a device changes nothing when it answers one. `groups` allows other index groups to read, such as `["0x4025"]`, and goes with `observe` only. With `secureOnly`, clients have to use Secure ADS.
+- What no rule allows is refused, and printed as `ForwardRefused`.
+- **Nothing is repeated.** When it is not known whether the device did something, the client gets no answer, and `ChangeUnknown` says so.
+- `wait` is how long to wait for an answer of the device, such as `"2s"`.
+- `tls` connects with Secure ADS, with the keys `cert`, `key`, `ca`, `name`, `fingerprints` (a list) and `tls13Only`, as the [flags](commands.md#secure-ads) with these names. The paths count from the directory of the configuration file.
+- With only `forward` in the file, `serve` has no device of its own. Next to `devices`, it has both.
+- A device behind another `serve` is not reached: there is one step only. `forward` does not go with `--mqtt`.
+
 ## Configuration file
 
 `--config device.json` has the same things, and also comments, versions and types:
@@ -100,10 +143,12 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5 \
 - Every key is optional; an unknown key is an error.
 - `value` is JSON, or the text that `adsctl write` takes. `hex` is the bytes of a symbol of any type, also one that is not declared, and sets its size. A symbol has one of them, or none.
 - A type has `members` (a structure), `values` (an enumeration, of `INT` unless it has a `base`), or only a `base` (an alias). The order of the types has no meaning.
-- Each member is aligned to its size, up to 8 bytes, and a structure to its largest member, as TwinCAT 3 does by default. With `union`, all members begin at the same byte, and `value` names one that is as long as the union. For another one, give the bytes in `hex`. There is no way to declare another alignment, a pointer or a function block.
-- `variantType` is the type of the value of a `VARIANT`, with `[]` for a list. It needs a `value`, which for a text can be `""`. Without both, the `VARIANT` is empty. The GUIDs that tell clients the type are of this simulator: each comes from the name of the type.
+- Each member is aligned to its size, up to 8 bytes, and a structure to its largest member, as TwinCAT 3 does by default. With `union`, all members begin at the same byte, and `value` names one that is as long as the union. For another one, give the bytes in `hex`. There is no way to declare another alignment or a function block.
+- `POINTER TO` and `REFERENCE TO` a type need no declaration and have 8 bytes. `"pointsTo": "Main.x"` in an entry of `symbols` makes one point to a symbol or a part of one: clients then read the target as `Main.p^`, or by the name of the reference. With a project, such an entry has no `type`.
+- `variantType` is the type of the value of a `VARIANT`, with `[]` for a list. It needs a `value`, which for a text can be `""`. Without both, the `VARIANT` is empty. So is one in a structure, until an entry with its name, such as `Main.motor.v`, gives it a `variantType` and a `value`, without a `type`. The GUIDs that tell clients the type are of this simulator: each comes from the name of the type.
 - `"project": {"file": "Plc.tmc", "writable": true}` is [the file of a TwinCAT project](#a-twincat-project). The path counts from the directory of the configuration file. A symbol of the project gets a value from an entry with its `name` and a `value` or `hex`, and nothing else. `types` cannot use the types of the project.
 - `areas` are parts of the memory next to the symbols, which clients reach by [address](commands.md#addresses): `input`, `output`, `retain` and `data`, each with a `size` in bytes, and with the first bytes in `hex`. The symbols themselves are in the area of `%M`. Nothing links the outputs to the inputs.
+- `forward` is for [devices on other machines](#devices-on-other-machines).
 - `listen` is the TCP address, as `--listen`.
 - `--address` and `--name` replace what the file says; `--symbol` and `--route` add to it.
 - The file has at most 16 MiB.
@@ -126,7 +171,7 @@ A list of `devices` puts more than one behind the same TCP address, as the runti
 - Each device has the keys `address`, `name`, `version`, `types`, `symbols` and `areas` of a single one. `address` is needed, and can be there once. At most 1000 devices.
 - `listen` and `routes` stay outside the list: they are for all devices. So are `--route`, `--allow-control` and `--compat`. The other keys of a device next to `devices`, and `--address`, `--name` and `--symbol`, are errors.
 - The devices share nothing else: a symbol, a type or the ADS state of one says nothing about another.
-- A request for a port without a device is refused with ADS error 0x6, and for an unknown NetID with 0x7. `serve` passes nothing on to other machines.
+- A request for a port without a device is refused with ADS error 0x6, and for an unknown NetID with 0x7. `serve` passes on only what [`forward`](#devices-on-other-machines) says.
 - With `--discovery`, the NetID, name and version are those of the first device.
 
 The output with `--format json` is in [json-output.md](json-output.md#serve).
