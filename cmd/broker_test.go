@@ -184,18 +184,6 @@ func (b *broker) publish(p *packets.PublishPacket) {
 	}
 }
 
-// all returns the messages so far whose topic ends so.
-func (b *broker) all(suffix string) (all []packets.PublishPacket) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, p := range b.seen {
-		if strings.HasSuffix(p.TopicName, suffix) {
-			all = append(all, p)
-		}
-	}
-	return all
-}
-
 func (m *member) send(p packets.ControlPacket) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
