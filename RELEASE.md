@@ -2,6 +2,23 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.21.0
+
+**Date:** 2026-12-28
+**Previous release:** v0.20.0
+
+On go-ads v0.26.0. Recordings of ADS traffic explained, the axes of the NC, and ADS over a serial line.
+
+### Added
+
+- **`capture summary` and `capture list`** (experimental) explain a recording of ADS traffic from Wireshark, tcpdump or Network Monitor: who asked what, how long the answers took, what failed or had no answer, and which variable a handle stands for. They need no device, say what is missing in the recording, and never print the login of a route request.
+- **`axis list`, `status` and `watch`** (experimental) show the axes of the NC: where they are, whether they are ready, and what is wrong with them. **`axis reset` and `axis stop`** need `--yes`, are sent once, and say what is known about the outcome. No command moves an axis.
+- **`--serial`** (experimental) takes every command that connects over a serial line, with the frames that Beckhoff publishes. No other implementation of them is known.
+
+`capture` was tested with recordings of TwinCAT 2 and TwinCAT 3 devices. The rest was tested with simulated devices, and **not with a TwinCAT device**.
+
+---
+
 ## v0.20.0
 
 **Date:** 2026-12-28

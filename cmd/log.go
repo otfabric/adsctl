@@ -61,37 +61,75 @@ func newLogRecord(m client.LogMessage) (logRecord, string) {
 	return r, line
 }
 
-// follow prints messages until a limit, a signal, or the end of the subscription.
-func (a *app) follow(ctx context.Context, messages <-chan client.LogMessage, sub interface {
+func (a *app) logMessage(m client.LogMessage) error {
+	r, line := newLogRecord(m)
+	return a.record("message", line, r)
+}
+
+func notRead(m client.LogMessage) error { return m.Err }
+
+// limits say when a stream ends that no signal has ended.
+type limits struct {
+	count    uint64
+	duration time.Duration
+	what     string // that is counted
+}
+
+// stream subscribes, and follows what comes. What failed is a warning, and does not count.
+func stream[T any](ctx context.Context, a *app, where string, l limits, subscribe func(ctx context.Context, give func(T)) (*client.Subscription, error), show func(T) error, failed func(T) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	all := make(chan T)
+	sub, err := subscribe(ctx, func(v T) {
+		select {
+		case all <- v:
+		case <-ctx.Done():
+		}
+	})
+	if err != nil {
+		return serviceError(err, where)
+	}
+	defer func() {
+		cancel() // first, so that no handler waits
+		release, end := context.WithTimeout(context.WithoutCancel(ctx), a.timeout)
+		defer end()
+		if err := sub.Unsubscribe(release); err != nil {
+			a.logger.Info("subscription not removed", "error", err)
+		}
+	}()
+	return follow(ctx, a, all, sub, l, show, failed)
+}
+
+// follow prints what comes until a limit, a signal, or the end of the subscription.
+func follow[T any](ctx context.Context, a *app, all <-chan T, sub interface {
 	Done() <-chan struct{}
 	Err() error
-}, count uint64, duration time.Duration) error {
+}, l limits, show func(T) error, failed func(T) error) error {
 	var over <-chan time.Time
-	if duration > 0 {
-		over = time.After(duration)
+	if l.duration > 0 {
+		over = time.After(l.duration)
 	}
-	for n := uint64(0); count == 0 || n < count; {
+	for n := uint64(0); l.count == 0 || n < l.count; {
 		select {
-		case m := <-messages:
-			if m.Err != nil {
-				a.warn("%s", output.Safe(m.Err.Error()))
+		case v := <-all:
+			if err := failed(v); err != nil {
+				a.warn("%s", output.Safe(err.Error()))
 				continue
 			}
-			r, line := newLogRecord(m)
-			if err := a.record("message", line, r); err != nil {
+			if err := show(v); err != nil {
 				return err
 			}
 			n++
 		case <-sub.Done():
 			return sub.Err()
 		case <-over:
-			if count > 0 {
-				return errs.New(errs.Timeout, "timeout", "%d of %d messages in %v", n, count, duration)
+			if l.count > 0 {
+				return errs.New(errs.Timeout, "timeout", "%d of %d %s in %v", n, l.count, l.what, l.duration)
 			}
 			return nil
 		case <-ctx.Done():
-			if count > 0 {
-				return fmt.Errorf("%d of %d messages: %w", n, count, ctx.Err())
+			if l.count > 0 {
+				return fmt.Errorf("%d of %d %s: %w", n, l.count, l.what, ctx.Err())
 			}
 			return nil // the usual end
 		}
@@ -117,27 +155,9 @@ With --count, the exit code is 5 when --duration ends before.`,
 				return errs.New(errs.Usage, "usage", "--duration must not be negative")
 			}
 			return a.connect(cmd.Context(), &t, func(ctx context.Context, c *client.Client, d *client.Device) error {
-				ctx, cancel := context.WithCancel(ctx)
-				defer cancel()
-				messages := make(chan client.LogMessage)
-				sub, err := c.Log(d.Addr().NetID).Subscribe(ctx, func(m client.LogMessage) {
-					select {
-					case messages <- m:
-					case <-ctx.Done():
-					}
-				})
-				if err != nil {
-					return serviceError(err, atLog)
-				}
-				defer func() {
-					cancel() // first, so that no handler waits
-					release, end := context.WithTimeout(context.WithoutCancel(ctx), a.timeout)
-					defer end()
-					if err := sub.Unsubscribe(release); err != nil {
-						a.logger.Info("subscription not removed", "error", err)
-					}
-				}()
-				return a.follow(ctx, messages, sub, count, duration)
+				return stream(ctx, a, atLog, limits{count, duration, "messages"}, func(ctx context.Context, give func(client.LogMessage)) (*client.Subscription, error) {
+					return c.Log(d.Addr().NetID).Subscribe(ctx, give)
+				}, a.logMessage, notRead)
 			})
 		},
 	}

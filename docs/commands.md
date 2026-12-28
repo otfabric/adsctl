@@ -3,7 +3,7 @@
 - [Flags of every command](#flags-of-every-command)
 - [Flags of the commands that connect](#flags-of-the-commands-that-connect)
 - [On the machine of the router](#on-the-machine-of-the-router)
-- [Secure ADS](#secure-ads)
+- [Secure ADS](#secure-ads), [ADS over MQTT](#ads-over-mqtt), [ADS over a serial line](#ads-over-a-serial-line)
 - [info](#info), [state](#state), [control](#control)
 - [symbols](#symbols), [memory](#memory), [read](#read), [write](#write), [watch](#watch)
 - [sum read](#sum-read), [sum write](#sum-write)
@@ -21,6 +21,8 @@
 - [license list](#license-list), [license system](#license-system)
 - [log watch](#log-watch), [log write](#log-write)
 - [ethercat masters](#ethercat-masters), [ethercat slaves](#ethercat-slaves), [ethercat state](#ethercat-state), [ethercat set-state](#ethercat-set-state), [ethercat errors](#ethercat-errors), [ethercat frames](#ethercat-frames), [ethercat clocks](#ethercat-clocks), [ethercat datagram](#ethercat-datagram), [ethercat coe list](#ethercat-coe-list), [ethercat coe read](#ethercat-coe-read), [ethercat coe write](#ethercat-coe-write), [ethercat soe read](#ethercat-soe-read), [ethercat soe write](#ethercat-soe-write)
+- [capture summary](#capture-summary), [capture list](#capture-list)
+- [axis list](#axis-list), [axis status](#axis-status), [axis watch](#axis-watch), [axis reset](#axis-reset), [axis stop](#axis-stop)
 - [request](#request)
 - [serve](#serve)
 - [version](#version), [completion](#completion)
@@ -113,6 +115,27 @@ adsctl read Main.speed --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.p
 - **MQTT does not confirm that a message arrived.** A request without an answer ends with `--timeout`, and a write then has the outcome `unknown`: look before you repeat it. adsctl repeats nothing.
 - adsctl says at the broker that it is there while it runs, and that it is gone at the end. Its name there is `adsctl`.
 - [`discover --mqtt`](#discover) lists the stations of a network. [`serve --mqtt`](serve.md#at-an-mqtt-broker) puts a simulated device there. `doctor`, `fingerprint` and the first `route` commands do not use a broker.
+
+## ADS over a serial line
+
+With `--serial`, the same commands reach a device over a serial line, with the frames that Beckhoff publishes for it. **This is experimental**: no other implementation with these frames is known, so it was tested with go-ads at both ends, and not with a TwinCAT device.
+
+```sh
+adsctl state --serial /dev/ttyUSB0 --serial-baud 115200 --source 192.0.2.30.1.1 -t 192.0.2.10.1.1
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--serial` | | The port, such as `/dev/ttyUSB0`, `/dev/cu.usbserial-1` or `COM3` |
+| `--serial-baud` | `9600` | Speed of the line |
+| `--serial-format` | `8N1` | 8 data bits, parity `N`, `E` or `O`, and 1 or 2 stop bits. All of it as at the other end |
+| `--serial-address`, `--serial-peer` | `0` | Addresses of adsctl and of the device on the line, from 0 to 255, when it has more than two devices |
+
+- `--source` is needed. `--host`, `--local-router`, `--mqtt` and the flags of Secure ADS are other ways, so they do not go with `--serial`. The variables for the host and the broker are not used then.
+- **A request or an answer has 223 bytes at most.** Beckhoff does not publish how longer ones are divided. Symbols and types are read one by one, which takes time, and a longer value is an error: read parts of it.
+- **Each frame is sent once.** Without a confirmation in time the connection ends, and a write then has the outcome `unknown`: look before you repeat it.
+- The line has no login: whoever is on it can do what adsctl can.
+- `doctor`, `discover`, `fingerprint`, the first `route` commands and `serve` do not use a serial line.
 
 ## info
 
@@ -737,9 +760,9 @@ adsctl compares every file first. When one is not in the archive, cannot be read
 | `--allow-undetected-restart` | The device does not tell about its starts. Only while nobody starts TwinCAT |
 | `--backup-file file` | Name of the backup. By default that of the archive, with `.before-` and the time |
 
-- **There is no undo.** adsctl saves the files that it replaces to an archive first and reads that back. When that fails, it writes nothing. No flag turns this off. Restore the backup to go back. It does not have files that were not there before.
-- **No file is deleted.** One that only the device has stays, and can matter for the next start. `onlyOnDevice` names them.
-- It is not atomic. Each file is written under a temporary name, compared, renamed, and read once more. Before each, adsctl looks at the state of TwinCAT, and stops when it changed or TwinCAT started again. After the first failure nothing more is sent, and nothing is sent twice.
+- **There is no undo.** adsctl saves the files that it replaces to an archive first and reads that back. When that fails, it writes nothing. No flag turns this off. Restoring that backup is **no complete way back**: files that the restore made new were not there before, so they are not in it and stay on the device.
+- **No file is deleted.** One that only the device has stays, and can matter for the next start. `onlyOnDevice` names them. So a complete restore does not mean that the directory is that of the archive.
+- It is not atomic. Each file is written under a temporary name, compared, renamed, and read once more. Before each, adsctl looks at the state of TwinCAT, and stops when it changed or TwinCAT started again. That finds most changes, and is no lock: the state can change right after the look. After the first failure nothing more is sent, and nothing is sent twice.
 - **The exit code is 0 only when all is written and verified**, and 7 otherwise. The boot directory can then have files of two projects: do not start TwinCAT before it is repaired. `temporaryFile` is one that may be left behind.
 - adsctl never starts or stops TwinCAT.
 
@@ -967,6 +990,57 @@ A file that `adstool` exported has the bytes of each `dword` the other way round
 
 `adsctl ethercat soe write 1001 S-0-0036 100 --type INT --yes` writes the value of a parameter. It can configure a drive that is moving.
 
+## capture summary
+
+`adsctl capture summary problem.pcapng` explains a recording of ADS traffic, from Wireshark, tcpdump or Network Monitor. It needs no device and no rights. It prints the requests of each client to each device, how many failed, how long the answers took, the subscriptions with their samples, and what is missing in the recording. **The `capture` commands are experimental.** They were tested with recordings of TwinCAT 2 and TwinCAT 3 devices, whose messages were compared with Wireshark.
+
+- The times are from the request to its answer, **where the recording was made**: at the client, the network is in them.
+- A request without an answer is not lost for certain: the answer can have come after the recording.
+- There is no 95th percentile with fewer than 20 answers, and no 99th, which is in the JSON, with fewer than 100.
+- Traffic in TLS stays closed. A file can have 64 MiB; `editcap -c` and `tcpdump -w` with a filter for port 48898 make smaller ones.
+- **A recording of `route add-with-password` has a user name and a password in clear.** adsctl warns, and never prints them.
+
+## capture list
+
+`adsctl capture list problem.pcapng` prints a line for each request, with the number of its packet to find it in Wireshark, the variable behind a handle, the response time and the error. Parts of a sum command that failed get a line of their own.
+
+| Flag | Meaning |
+|---|---|
+| `--failed` | Only requests that the device refused, or a part of them |
+| `--unanswered` | Only requests without an answer in the recording |
+| `--slower` | Only answers that took longer than this time, such as `100ms` |
+| `--name` | Only variables with this text in their name, in any case |
+| `--count`, `-n` | End after this many requests |
+| `--values` | Print the bytes of requests and answers, too. They can have values of the plant |
+
+With several of `--failed`, `--unanswered` and `--slower`, a request that fits one of them is printed.
+
+## axis list
+
+`adsctl axis list` lists the axes of the NC, at AMS port 500, with ID, name, type, cycle time and unit. **All `axis` commands are experimental**: the requests are those that Beckhoff documents, they were tested with devices made with go-ads, and no TwinCAT device was tested. **No command moves an axis**: a movement needs the interlocks of the PLC program, which can offer it as a variable or a [method](#call).
+
+## axis status
+
+`adsctl axis status 1` shows the position, velocity and lag of an axis, its flags and its error. These are several requests, so the values can be of different cycles. The mode, homing and coupling are numbers in the JSON, because their names are not documented with them.
+
+## axis watch
+
+`adsctl axis watch 1` prints the position, velocity, lag and error of an axis over time, until a signal ends it.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--cycle` | `100ms` | Time between two samples |
+| `--count`, `-n` | no limit | End after this many samples. The exit code is 5 when `--duration` ends before |
+| `--duration` | no limit | End after this time |
+
+## axis reset
+
+`adsctl axis reset 1 --yes` resets the error of an axis. **An error can be what keeps a machine still**: look at the machine first. The answer says that the NC took the request, and not that the axis is ready: look at `axis status` afterwards.
+
+## axis stop
+
+`adsctl axis stop 1 --yes` stops an axis, as the NC does it for a program. **This is no emergency stop and no safety function**: it comes late, or not at all when the connection fails. The answer says that the NC took the request, and not that the axis stands still.
+
 ## request
 
 `adsctl request --group 0xF003 --offset 0 --length 4 --hex 4d61696e2e7800 --yes` sends one ADS ReadWrite request with your own bytes, to the port in `--target`, and prints the answer. What it does depends on the index group, so it always needs `--yes`. This example opens a handle. For a request that only reads or writes, use [`read`](#read) and [`write`](#write) with `--group` and `--offset`.
@@ -1110,6 +1184,33 @@ Without a device, with a broker on this machine that needs no login:
 ```sh
 adsctl serve --mqtt 127.0.0.1 --mqtt-network Test --mqtt-insecure-plain --address 192.0.2.10.1.1:851 \
   --mqtt-peer 192.0.2.30.1.1 --symbol Main.speed:REAL:rw=21.5
+```
+
+### Reach a device over a serial line
+
+```sh
+export ADSCTL_SOURCE=192.0.2.30.1.1 ADSCTL_TARGET=192.0.2.10.1.1
+adsctl info --serial /dev/ttyUSB0 --serial-baud 115200 --serial-format 8E1
+adsctl read Main.speed --serial /dev/ttyUSB0 --serial-baud 115200 --serial-format 8E1
+```
+
+### Find out what goes wrong between two computers
+
+```sh
+tcpdump -i eth0 -w problem.pcap 'tcp port 48898'        # while it happens; or save it in Wireshark
+adsctl capture summary problem.pcap                     # who asks what, how slow, how many errors
+adsctl capture list problem.pcap --failed --unanswered  # the requests to look at, with their packet numbers
+adsctl capture list problem.pcap --slower 100ms --name Main.speed
+```
+
+### Find out why an axis stands still
+
+```sh
+adsctl axis list                                  # which ID it has
+adsctl axis status 1                              # "failed" and the number of the error, or a flag that is missing
+adsctl axis watch 1 --cycle 50ms --format json > axis1.ndjson   # record it while somebody tries again
+adsctl axis reset 1 --yes                         # once the cause is gone and nobody is at the machine
+adsctl axis status 1                              # did it help?
 ```
 
 ### Let an HMI look at a PLC, and not change it

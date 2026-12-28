@@ -4,8 +4,10 @@ go 1.26.0
 
 require (
 	github.com/eclipse/paho.mqtt.golang v1.5.2
-	github.com/otfabric/go-ads v0.24.0
+	github.com/otfabric/go-ads v0.26.0
 	github.com/otfabric/go-ads/adsmqtt v0.1.0
+	github.com/otfabric/go-ads/adsserial v0.1.0
+	github.com/otfabric/go-serial v0.7.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9
 	golang.org/x/term v0.47.0

@@ -538,23 +538,23 @@ func TestFollow(t *testing.T) {
 	messages <- client.LogMessage{LogEntry: adscodec.LogEntry{Text: []byte("x")}, Lost: 2}
 	open, over := stopped{}, stopped{make(chan struct{}), lost}
 	close(over.done)
-	if err := a.follow(t.Context(), messages, open, 1, 0); err != nil || !strings.HasSuffix(out.String(), ": x [2 lost]\n") || errOut.String() != "warning: bad\\x1b\n" {
+	if err := follow(t.Context(), a, messages, open, limits{count: 1}, a.logMessage, notRead); err != nil || !strings.HasSuffix(out.String(), ": x [2 lost]\n") || errOut.String() != "warning: bad\\x1b\n" {
 		t.Errorf("%v, %q, %q", err, &out, &errOut)
 	}
-	if err := a.follow(t.Context(), messages, over, 0, 0); !errors.Is(err, lost) {
+	if err := follow(t.Context(), a, messages, over, limits{count: 0}, a.logMessage, notRead); !errors.Is(err, lost) {
 		t.Error(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := a.follow(ctx, messages, open, 0, 0); err != nil {
+	if err := follow(ctx, a, messages, open, limits{count: 0}, a.logMessage, notRead); err != nil {
 		t.Error(err)
 	}
-	if err := a.follow(ctx, messages, open, 1, 0); !errors.Is(err, context.Canceled) {
+	if err := follow(ctx, a, messages, open, limits{count: 1}, a.logMessage, notRead); !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}
 	messages <- client.LogMessage{}
 	a.out = failingWriter{}
-	if err := a.follow(t.Context(), messages, open, 0, 0); err == nil {
+	if err := follow(t.Context(), a, messages, open, limits{count: 0}, a.logMessage, notRead); err == nil {
 		t.Error("no error for the output")
 	}
 }
