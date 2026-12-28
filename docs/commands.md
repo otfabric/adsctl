@@ -760,9 +760,9 @@ adsctl compares every file first. When one is not in the archive, cannot be read
 | `--allow-undetected-restart` | The device does not tell about its starts. Only while nobody starts TwinCAT |
 | `--backup-file file` | Name of the backup. By default that of the archive, with `.before-` and the time |
 
-- **There is no undo.** adsctl saves the files that it replaces to an archive first and reads that back. When that fails, it writes nothing. No flag turns this off. Restore the backup to go back. It does not have files that were not there before.
-- **No file is deleted.** One that only the device has stays, and can matter for the next start. `onlyOnDevice` names them.
-- It is not atomic. Each file is written under a temporary name, compared, renamed, and read once more. Before each, adsctl looks at the state of TwinCAT, and stops when it changed or TwinCAT started again. After the first failure nothing more is sent, and nothing is sent twice.
+- **There is no undo.** adsctl saves the files that it replaces to an archive first and reads that back. When that fails, it writes nothing. No flag turns this off. Restoring that backup is **no complete way back**: files that the restore made new were not there before, so they are not in it and stay on the device.
+- **No file is deleted.** One that only the device has stays, and can matter for the next start. `onlyOnDevice` names them. So a complete restore does not mean that the directory is that of the archive.
+- It is not atomic. Each file is written under a temporary name, compared, renamed, and read once more. Before each, adsctl looks at the state of TwinCAT, and stops when it changed or TwinCAT started again. That finds most changes, and is no lock: the state can change right after the look. After the first failure nothing more is sent, and nothing is sent twice.
 - **The exit code is 0 only when all is written and verified**, and 7 otherwise. The boot directory can then have files of two projects: do not start TwinCAT before it is repaired. `temporaryFile` is one that may be left behind.
 - adsctl never starts or stops TwinCAT.
 
