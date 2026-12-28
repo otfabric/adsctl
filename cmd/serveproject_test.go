@@ -6,13 +6,18 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/otfabric/go-ads/adscodec"
+	"github.com/otfabric/go-ads/server"
 
 	"github.com/otfabric/adsctl/internal/errs"
 )
@@ -125,7 +130,7 @@ func TestServeProjectLeftOut(t *testing.T) {
 	if err := os.WriteFile(p, []byte(projectFile), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, n, err := a.device(serveDevice{Address: "127.0.0.1.1.1:851", Project: &serveProject{File: p}}, nil, false); err != nil || n != 2 || !strings.Contains(errOut.String(), "1 symbols without a size") {
+	if _, n, err := a.device(t.Context(), serveDevice{Address: "127.0.0.1.1.1:851", Project: &serveProject{File: p}}, nil, false); err != nil || n != 2 || !strings.Contains(errOut.String(), "1 symbols without a size") {
 		t.Errorf("%d symbols, %v, %s", n, err, errOut.String())
 	}
 }
@@ -189,7 +194,7 @@ func TestServeProjectArrayOfVariants(t *testing.T) {
 	} {
 		d := serveDevice{Address: "127.0.0.1.1.1:851", Project: &serveProject{File: arrayProject(t, c.bits, c.members, c.dimensions)}}
 		var err error
-		made := testing.AllocsPerRun(1, func() { _, _, err = d.described(nil) })
+		made := testing.AllocsPerRun(1, func() { _, _, err = d.described(t.Context(), nil) })
 		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want) || errs.Classify(err).Kind != errs.Invalid("").Kind) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -219,6 +224,168 @@ func TestServeWarnsBeyondLoopback(t *testing.T) {
 		_, _ = io.Copy(io.Discard, r)
 		if code := <-exit; code != 0 || !strings.HasPrefix(first, "listening on ") || !strings.HasSuffix(errOut.String(), want) || (want == "") != (errOut.Len() == 0) {
 			t.Errorf("%s: exit %d, %q, %q", listen, code, first, errOut.String())
+		}
+	}
+}
+
+// nestedProject is a .tmc file with the types of a test, and a symbol Main.out of the type
+// ST_Out with so many bits.
+func nestedProject(t *testing.T, bits int, types string) serveDevice {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "Plc.tmc")
+	text := `<?xml version="1.0" encoding="utf-8"?><TcModuleClass><DataTypes>` + types + `
+</DataTypes><Modules><Module><Name>Plc</Name><DataAreas><DataArea><AreaNo CreateSymbols="true">1</AreaNo>
+<Symbol><Name>Main.out</Name><BitSize>` + strconv.Itoa(bits) + `</BitSize><BaseType>ST_Out</BaseType><BitOffs>0</BitOffs></Symbol>
+</DataArea></DataAreas></Module></Modules></TcModuleClass>`
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return serveDevice{Address: "127.0.0.1.1.1:851", Project: &serveProject{File: p}}
+}
+
+// Parts of a .tmc file: a type, a member, and the dimensions of an array.
+func tmcType(name string, bits int, body string) string {
+	return "<DataType><Name>" + name + "</Name><BitSize>" + strconv.Itoa(bits) + "</BitSize>" + body + "</DataType>\n"
+}
+
+func tmcMember(name, typ string, bits, at int, dimensions ...int) string {
+	return "<SubItem><Name>" + name + "</Name><Type>" + typ + "</Type>" + tmcArray(dimensions...) + "<BitSize>" + strconv.Itoa(bits) + "</BitSize><BitOffs>" + strconv.Itoa(at) + "</BitOffs></SubItem>"
+}
+
+func tmcArray(dimensions ...int) string {
+	var b strings.Builder
+	for _, n := range dimensions {
+		b.WriteString("<ArrayInfo><LBound>0</LBound><Elements>" + strconv.Itoa(n) + "</Elements></ArrayInfo>")
+	}
+	return b.String()
+}
+
+// What serve does for the VARIANTs of a project is bounded before it begins, whatever the
+// types are made of: arrays in arrays, types that are arrays, and members of a base type.
+func TestServeProjectNestedVariants(t *testing.T) {
+	const variant = 192
+	in := func(bits int) string { return tmcMember("v", "VARIANTTYPE", bits, 0) }
+	bytes := func(n int) string { // members without a VARIANT
+		var b strings.Builder
+		for i := range n {
+			b.WriteString(tmcMember("b"+strconv.Itoa(i), "BYTE", 8, variant+8*i))
+		}
+		return b.String()
+	}
+	for name, c := range map[string]struct {
+		bits  int
+		types string
+		want  string   // in the error
+		set   []string // VARIANTs that have a value then
+	}{
+		"an array type with members of its own, in an array type": {8, tmcType("ST_E", 0, "") +
+			tmcType("T_A", 0, "<BaseType>ST_E</BaseType>"+tmcArray(4000)+in(0)) + tmcType("T_B", 0, "<BaseType>T_A</BaseType>"+tmcArray(4000)) +
+			tmcType("ST_Out", 8, tmcMember("list", "T_B", 0, 0)+tmcMember("b", "BYTE", 8, 0)), "", nil},
+		"three array types": {8, tmcType("ST_E", 0, "") +
+			tmcType("T_A", 0, "<BaseType>ST_E</BaseType>"+tmcArray(300)+in(0)) + tmcType("T_B", 0, "<BaseType>T_A</BaseType>"+tmcArray(300)) +
+			tmcType("T_C", 0, "<BaseType>T_B</BaseType>"+tmcArray(300)) +
+			tmcType("ST_Out", 8, tmcMember("list", "T_C", 0, 0)+tmcMember("b", "BYTE", 8, 0)), "", nil},
+		"a VARIANT of the base type, in arrays without bytes": {8, tmcType("ST_V", 0, in(0)) +
+			tmcType("ST_Z", 0, "<BaseType>ST_V</BaseType>"+tmcMember("x", "BYTE", 0, 0)) + tmcType("ST_M", 0, tmcMember("a", "ST_Z", 0, 0, 4000)) +
+			tmcType("ST_Out", 8, tmcMember("list", "ST_M", 0, 0, 4000)+tmcMember("b", "BYTE", 8, 0)), "more than 100000 VARIANTs", nil},
+		"three arrays, 47 each": {variant * 47 * 47 * 47, tmcType("ST_V", variant, in(variant)) +
+			tmcType("ST_Z", variant*47, tmcMember("a", "ST_V", variant*47, 0, 47)) + tmcType("ST_M", variant*47*47, tmcMember("a", "ST_Z", variant*47*47, 0, 47)) +
+			tmcType("ST_Out", variant*47*47*47, tmcMember("list", "ST_M", variant*47*47*47, 0, 47)), "more than 100000 VARIANTs", nil},
+		"many members beside each VARIANT": {(variant + 8*50) * 20_000, tmcType("ST_V", variant+8*50, in(variant)+bytes(50)) +
+			tmcType("ST_Out", (variant+8*50)*20_000, tmcMember("list", "ST_V", (variant+8*50)*20_000, 0, 20_000)),
+			"more than 1000000 members and elements beside VARIANTs", nil},
+		"a VARIANT of the base type": {(variant + 8) * 6, tmcType("ST_V", variant, in(variant)) +
+			tmcType("ST_Z", variant+8, "<BaseType>ST_V</BaseType>"+tmcMember("x", "BYTE", 8, variant)) + tmcType("ST_M", (variant+8)*3, tmcMember("a", "ST_Z", (variant+8)*3, 0, 3)) +
+			tmcType("ST_Out", (variant+8)*6, tmcMember("list", "ST_M", (variant+8)*6, 0, 2)), "", []string{"Main.out.list[0].a[0].v", "Main.out.list[1].a[2].v"}},
+		"an array of an array type, and three levels": {variant * 24, tmcType("ST_V", variant, in(variant)) +
+			tmcType("T_A", variant*3, "<BaseType>ST_V</BaseType>"+tmcArray(3)) + tmcType("ST_M", variant*12, tmcMember("a", "T_A", variant*12, 0, 4)) +
+			tmcType("ST_Out", variant*24, tmcMember("list", "ST_M", variant*24, 0, 2)), "", []string{"Main.out.list[0].a[0][0].v", "Main.out.list[1].a[3][2].v"}},
+	} {
+		d := nestedProject(t, c.bits, c.types)
+		var s *server.Server
+		var err error
+		made := testing.AllocsPerRun(1, func() { s, _, err = d.described(t.Context(), nil) })
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want) || errs.Classify(err).ExitCode() != errs.ExitInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if made > 50_000 {
+			t.Errorf("%s: %.0f allocations", name, made)
+		}
+		for _, v := range c.set {
+			if _, err := s.Variant(v); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	}
+}
+
+// endsAfter is a context that has ended when it was asked so many times.
+type endsAfter struct {
+	context.Context
+	looks int
+}
+
+func (c *endsAfter) Err() error {
+	if c.looks--; c.looks < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// The VARIANTs of a project are not gone through after the end of the context.
+func TestServeProjectEnded(t *testing.T) {
+	const variant = 192
+	d := nestedProject(t, variant*1000, tmcType("ST_V", variant, tmcMember("v", "VARIANTTYPE", variant, 0))+
+		tmcType("ST_Out", variant*1000, tmcMember("list", "ST_V", variant*1000, 0, 1000)))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := d.described(ctx, nil); !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
+	for looks := range 5 { // at the symbol, at an element, and at a member
+		if _, _, err := d.described(&endsAfter{Context: t.Context(), looks: looks}, nil); !errors.Is(err, context.Canceled) {
+			t.Error(looks, err)
+		}
+	}
+	if s, _, err := d.described(t.Context(), nil); err != nil {
+		t.Error(err)
+	} else if _, err := s.Variant("Main.out.list[999].v"); err != nil {
+		t.Error(err)
+	}
+}
+
+// The projects of real programs are far from the limits.
+func TestServeProjectRealWork(t *testing.T) {
+	dir, err := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", "github.com/otfabric/go-ads").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(strings.TrimSpace(string(dir)), "tmc", "testdata", "*.tmc"))
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	for _, f := range files {
+		p, err := readProject(f)
+		if err != nil {
+			t.Fatal(f, err)
+		}
+		entries := p.typesWith(nil)
+		types, err := adscodec.NewTypes(entries, adscodec.TypeLimits{})
+		if err != nil {
+			t.Fatal(f, err)
+		}
+		w := variantWalk{types: types, known: map[string]variantWork{}}
+		var all variantWork
+		for _, sym := range p.symbols {
+			all = all.plus(w.work(adscodec.DataType{Type: sym.Type}), 1)
+		}
+		t.Logf("%s: %d symbols, %d types, %d VARIANTs, %d members and elements", f, len(p.symbols), len(entries), all.variants, all.steps)
+		if all.variants > maxVariants/100 || all.steps > maxVariantSteps/100 {
+			t.Errorf("%s: %+v", f, all)
+		}
+		if _, _, err := (serveDevice{Address: "127.0.0.1.1.1:851", Project: &serveProject{File: f}}).described(t.Context(), nil); err != nil {
+			t.Error(f, err)
 		}
 	}
 }

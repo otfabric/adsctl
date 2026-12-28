@@ -206,10 +206,14 @@ func TestVariantOfProperty(t *testing.T) {
 	if err = errors.Join(err, s.AddTypes(entries...), s.AddSymbol(server.Symbol{Name: "Main.fb", Type: "FB"})); err != nil {
 		t.Fatal(err)
 	}
-	if err := emptyVariants(s, []adscodec.Symbol{{Name: "Main.fb", Type: "FB"}}, entries, types); err != nil {
+	if err := emptyVariants(t.Context(), s, []adscodec.Symbol{{Name: "Main.fb", Type: "FB"}}, types); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Variant("Main.fb.own"); err != nil {
+		t.Error(err)
+	}
+	// A symbol that the device does not have.
+	if err := emptyVariants(t.Context(), s, []adscodec.Symbol{{Name: "Main.other", Type: "FB"}}, types); err == nil || !strings.Contains(err.Error(), `symbol "Main.other": `) || errs.Classify(err).ExitCode() != errs.ExitInvalidInput {
 		t.Error(err)
 	}
 	if _, err := s.Variant("Main.fb.value"); err == nil {

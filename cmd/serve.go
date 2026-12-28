@@ -364,8 +364,8 @@ structures and enumerations, and several devices behind one address (docs/serve.
 }
 
 // device makes one of the devices, and returns how many symbols it has.
-func (a *app) device(d serveDevice, opts []server.Option, control bool) (*server.Server, int, error) {
-	s, p, err := d.server(opts, control)
+func (a *app) device(ctx context.Context, d serveDevice, opts []server.Option, control bool) (*server.Server, int, error) {
+	s, p, err := d.server(ctx, opts, control)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -384,8 +384,8 @@ func (a *app) device(d serveDevice, opts []server.Option, control bool) (*server
 	return s, n, nil
 }
 
-func (d serveDevice) server(opts []server.Option, control bool) (*server.Server, *project, error) {
-	s, p, err := d.described(opts)
+func (d serveDevice) server(ctx context.Context, opts []server.Option, control bool) (*server.Server, *project, error) {
+	s, p, err := d.described(ctx, opts)
 	if err == nil && control {
 		s.HandleControl(func(_ context.Context, r server.Request) ([]byte, error) {
 			s.SetState(adscodec.DeviceState{ADS: r.ADSState, Device: r.DeviceState})
@@ -396,7 +396,7 @@ func (d serveDevice) server(opts []server.Option, control bool) (*server.Server,
 }
 
 // described makes the device with its types, symbols and areas.
-func (d serveDevice) described(opts []server.Option) (*server.Server, *project, error) {
+func (d serveDevice) described(ctx context.Context, opts []server.Option) (*server.Server, *project, error) {
 	addr, err := parseAddr("address", d.Address, plcPort)
 	if err != nil {
 		return nil, nil, err
@@ -466,7 +466,7 @@ func (d serveDevice) described(opts []server.Option) (*server.Server, *project, 
 			return nil, nil, errs.Invalid("%w", err)
 		}
 	}
-	if err := emptyVariants(s, whole, entries, types); err != nil {
+	if err := emptyVariants(ctx, s, whole, types); err != nil {
 		return nil, nil, err
 	}
 	for _, sym := range members {
@@ -591,7 +591,7 @@ func (a *app) serve(ctx context.Context, r served) error {
 		if d.Address == "" { // --address is the default of a single one
 			return errs.Invalid("device %d of the file has no address", i+1)
 		}
-		s, n, err := a.device(d, r.opts, r.control)
+		s, n, err := a.device(ctx, d, r.opts, r.control)
 		if err == nil {
 			err = router.Add(s)
 		}
