@@ -5,8 +5,10 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -286,5 +288,56 @@ func TestSnapshotRestoreResult(t *testing.T) {
 		if got := errs.Classify(err).Code; got != code {
 			t.Errorf("%v: %s", err, got)
 		}
+	}
+}
+
+// The connection is lost at the first write. The device may have carried it out.
+func TestSnapshotRestoreCut(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "a.json")
+	s, address := kept(t, 851)
+	check(t, address, []textCase{{0, "saved 2", []string{"snapshot", "save", name}}})
+	if err := s.SetValue("Main.count", []byte{9, 0, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		d, err := net.Dial("tcp", address)
+		if err != nil {
+			return
+		}
+		defer func() { _ = d.Close() }()
+		go func() { _, _ = io.Copy(c, d) }()
+		write := binary.LittleEndian.AppendUint32(nil, adscodec.GroupSumWrite)
+		b := make([]byte, 4096) // more than any request here
+		for {
+			n, err := c.Read(b)
+			if err != nil || bytes.Contains(b[:n], write) {
+				return
+			}
+			if _, err := d.Write(b[:n]); err != nil {
+				return
+			}
+		}
+	}()
+	code, out, errOut := run(t, append([]string{"snapshot", "restore", name, "--yes", "--format", "json"}, to(ln.Addr().String())...)...)
+	var doc struct{ Result snapshotRestore }
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(out, err)
+	}
+	r := doc.Result
+	if code != errs.ExitPartial || r.Complete || r.Error == nil || len(r.Writes) != 1 || r.Writes[0].Outcome != errs.Unknown || r.Writes[0].Verification != "not_verified" || !strings.Contains(errOut, "the restore stopped") {
+		t.Errorf("exit %d, %s%s", code, out, errOut)
+	}
+	if saved, err := openSnapshot(r.Backup); err != nil || !bytes.Equal(saved.Variables[0].Data, []byte{9, 0, 0, 0}) {
+		t.Errorf("the backup: %v", err)
 	}
 }
