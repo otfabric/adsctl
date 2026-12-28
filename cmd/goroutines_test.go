@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -26,6 +27,16 @@ var endWithProcess = []string{
 
 // goroutines returns the stack of every goroutine of adsctl, of go-ads and of
 // the MQTT client, by its number. Those of the tests themselves are left out.
+// moduleRoot is the directory of this module, whatever its name is: the tests
+// of a package run in the directory of the package.
+var moduleRoot = func() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		panic(err)
+	}
+	return filepath.Dir(dir) + string(filepath.Separator)
+}()
+
 func goroutines() map[string]string {
 	buf := make([]byte, 1<<20)
 	for {
@@ -47,7 +58,7 @@ next:
 				if strings.HasSuffix(file, "_test") {
 					continue
 				}
-				for _, module := range []string{"/adsctl/", "/hs2/", "github.com/otfabric/go-ads", "github.com/otfabric/go-serial", "github.com/eclipse/paho.mqtt.golang"} {
+				for _, module := range []string{moduleRoot, "github.com/otfabric/go-ads", "github.com/otfabric/go-serial", "github.com/eclipse/paho.mqtt.golang"} {
 					code = code || strings.Contains(file, module)
 				}
 				continue
@@ -153,6 +164,18 @@ func TestGoroutinesEnd(t *testing.T) {
 		}
 	}
 	serving := goroutines()
+	// The check sees the goroutines of a command: those of the simulator, in
+	// this module and in go-ads, are among them while it runs.
+	var own, library bool
+	for id, stack := range serving {
+		if _, before := atBroker[id]; !before {
+			own = own || strings.Contains(stack, "adsctl/cmd.")
+			library = library || strings.Contains(stack, "github.com/otfabric/go-ads/server.")
+		}
+	}
+	if !own || !library {
+		t.Fatalf("the goroutines of the simulator are not seen: of this module %v, of go-ads %v", own, library)
+	}
 
 	check := func(what string, code, want int, errOut string) {
 		t.Helper()
