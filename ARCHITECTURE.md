@@ -66,6 +66,24 @@ adsctl never repeats a request that changes a device. The meaning of each outcom
 
 The signal cancels the context of the command. The command then ends its subscriptions and returns; `watch` prints its summary first. `watch --reconnect` connects again with a growing wait and prints a gap record for each time that samples may be missing. `serve` closes its router and waits until that is done.
 
+## Goroutines
+
+go-ads starts the goroutines of a connection, and ends them when the connection is closed. adsctl starts these itself:
+
+| Where | What it does | When it ends |
+|---|---|---|
+| `serve` | Takes connections (`router.Serve`), answers searches (`--discovery`), keeps the place at the broker (`--mqtt`) and prints the events of the broker | Before `serve` returns: it closes each of them and waits |
+| `watch` | One for each subscription, which waits for its end | When the subscription is removed, which `watch` does before it returns |
+| `output.Bounded` | One for each write to stdout or stderr | With the write |
+| `route add-with-password`, `route add-secure` | Reads the password from the terminal or from stdin | With the read |
+
+Two of them can end only with the process, because Go cannot interrupt what they wait for:
+
+- The write of `output.Bounded` that nobody reads. After a signal and one second, `Bounded` gives the write up and reports `ErrBlocked`. The goroutine stays in the write, and starts no other.
+- The read of a password that a signal interrupted. The command returns, and the goroutine stays in the read.
+
+Both happen at most once in a process, just before it ends. Everything else is gone when `Run` returns. `TestGoroutinesEnd` and `TestMain` of `cmd`, and `TestBoundedGoroutines` of `internal/output`, check that.
+
 ## Errors and exit codes
 
 A command returns any error. `Run` turns it into the exit code:

@@ -59,7 +59,7 @@ const (
 
 var exitCodes = map[Kind]int{
 	Findings: ExitFindings,
-	Usage: ExitUsage, InvalidInput: ExitInvalidInput, Transport: ExitTransport, Timeout: ExitTimeout, Protocol: ExitProtocol,
+	Usage:    ExitUsage, InvalidInput: ExitInvalidInput, Transport: ExitTransport, Timeout: ExitTimeout, Protocol: ExitProtocol,
 	Partial: ExitPartial, Unsupported: ExitUnsupported, Permission: ExitPermission, Internal: ExitInternal, Interrupted: ExitInterrupted,
 }
 
