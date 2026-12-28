@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -144,4 +145,57 @@ func TestServeFingerprint(t *testing.T) {
 func clientOf(route string) string {
 	id, _, _ := strings.Cut(route, "=")
 	return id
+}
+
+// arrayProject is a .tmc file with a structure that has an array of another one, with the
+// members and the dimensions of a test.
+func arrayProject(t *testing.T, bits int, members, dimensions string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "Plc.tmc")
+	text := `<?xml version="1.0" encoding="utf-8"?><TcModuleClass><DataTypes>
+<DataType><Name>ST_In</Name><BitSize>` + strconv.Itoa(bits) + `</BitSize>` + members + `</DataType>
+<DataType><Name>ST_Out</Name><BitSize>8</BitSize>
+<SubItem><Name>list</Name><Type>ST_In</Type>` + dimensions + `<BitSize>0</BitSize><BitOffs>0</BitOffs></SubItem>
+<SubItem><Name>b</Name><Type>BYTE</Type><BitSize>8</BitSize><BitOffs>0</BitOffs></SubItem></DataType>
+</DataTypes><Modules><Module><Name>Plc</Name><DataAreas><DataArea><AreaNo CreateSymbols="true">1</AreaNo>
+<Symbol><Name>Main.out</Name><BitSize>8</BitSize><BaseType>ST_Out</BaseType><BitOffs>0</BitOffs></Symbol>
+</DataArea></DataAreas></Module></Modules></TcModuleClass>`
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// What serve does for the VARIANTs of a project does not grow with the elements of an array
+// that has none with bytes of its own, and an array with too many is refused before it is
+// gone through.
+func TestServeProjectArrayOfVariants(t *testing.T) {
+	const (
+		static  = `<SubItem><Name Static="true">v</Name><Type>VARIANTTYPE</Type><BitSize>192</BitSize></SubItem>`
+		inside  = `<SubItem><Name>v</Name><Type>VARIANTTYPE</Type><BitSize>192</BitSize><BitOffs>0</BitOffs></SubItem>`
+		largest = `<ArrayInfo><LBound>0</LBound><Elements>4294967295</Elements></ArrayInfo>`
+	)
+	for name, c := range map[string]struct {
+		bits                      int
+		members, dimensions, want string
+	}{
+		"static, many elements":         {0, static, `<ArrayInfo><LBound>0</LBound><Elements>1600000</Elements></ArrayInfo>`, ""},
+		"with bytes, too many":          {192, inside, largest + largest, "more than 100000 VARIANTs"},
+		"with bytes, one too many":      {192, inside, `<ArrayInfo><LBound>0</LBound><Elements>100001</Elements></ArrayInfo>`, "more than 100000 VARIANTs"},
+		"with bytes, no element at all": {192, inside, largest + `<ArrayInfo><LBound>0</LBound><Elements>0</Elements></ArrayInfo>`, ""},
+	} {
+		d := serveDevice{Address: "127.0.0.1.1.1:851", Project: &serveProject{File: arrayProject(t, c.bits, c.members, c.dimensions)}}
+		var err error
+		made := testing.AllocsPerRun(1, func() { _, _, err = d.described(nil) })
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want) || errs.Classify(err).Kind != errs.Invalid("").Kind) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if made > 20_000 {
+			t.Errorf("%s: %.0f allocations", name, made)
+		}
+	}
+	file := arrayProject(t, 192, inside, largest+largest)
+	if code, _, errOut := run(t, "serve", "--listen", "127.0.0.1:0", "--insecure-allow-any-client", "--project", file); code != errs.ExitInvalidInput || !strings.Contains(errOut, `symbol "Main.out": more than 100000 VARIANTs`) {
+		t.Errorf("exit %d, %s", code, errOut)
+	}
 }

@@ -40,6 +40,7 @@ Scripts that look at exit codes, or at `kind` and `code` of a JSON error, need a
 - `serve --discovery` warns when its answers on UDP stop while it still runs. It said nothing before.
 - Text output escapes every byte of a name or text that is no UTF-8, such as `\x9b`, as it does for control characters. Names of registry keys, files and router ports are printed as the device sends them, and such bytes were written unchanged. JSON output is as before: it has U+FFFD for such a byte.
 - `registry import` reads a file in a time that grows with its size. A value on very many lines, a key of very many parts, or very many values of one long key took a time that grew with the square of the size. The file is still checked before adsctl asks for `--yes`, as [docs/commands.md](docs/commands.md#registry-import) says.
+- `serve` with a project or a configuration applies its limit of 100000 `VARIANT`s in structures and arrays to an array before it goes through its elements, and refuses a larger one with exit code 3. An array of structures whose only `VARIANT` is static or a property is not gone through at all. The start took a time that grew with the number of such elements.
 
 ### Tests
 

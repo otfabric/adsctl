@@ -91,7 +91,9 @@ func emptyVariants(s *server.Server, symbols []adscodec.Symbol, entries []adscod
 	for i := range entries {
 		byName[strings.ToUpper(entries[i].Name)] = &entries[i]
 	}
-	// has tells whether a type has a VARIANT in it: most have none, and may be large.
+	// has tells whether a type has a VARIANT with bytes in it: most have none, and may be
+	// large. It leaves out what fill leaves out, so that fill counts a VARIANT for every
+	// element of an array that it goes through.
 	known := map[string]bool{}
 	var has func(typ string) bool
 	has = func(typ string) bool {
@@ -101,8 +103,8 @@ func emptyVariants(s *server.Server, symbols []adscodec.Symbol, entries []adscod
 		}
 		known[key] = false // a type cannot contain itself
 		e := byName[key]
-		v := types.IsVariant(typ) || e != nil && (e.Type != "" && has(e.Type) ||
-			slices.ContainsFunc(e.Members, func(m adscodec.DataType) bool { return has(m.Type) }))
+		v := types.IsVariant(typ) || e != nil && elements(e.Dimensions) > 0 && (e.Type != "" && has(e.Type) ||
+			slices.ContainsFunc(e.Members, func(m adscodec.DataType) bool { return inBytes(m) && has(m.Type) }))
 		known[key] = v
 		return v
 	}
@@ -121,14 +123,16 @@ func emptyVariants(s *server.Server, symbols []adscodec.Symbol, entries []adscod
 				return nil
 			}
 			return s.SetVariant(name, adscodec.Variant{})
+		case elements(e.Dimensions) > maxVariants: // before the first of them
+			return errs.Invalid("more than %d VARIANTs", maxVariants)
 		case len(e.Dimensions) > 0:
 			return eachElement(e.Dimensions, func(index string) error { return fill(name+"["+index+"]", e.Type) })
 		case len(e.Members) == 0: // another name
 			return fill(name, e.Type)
 		}
 		for _, m := range e.Members {
-			if m.Offset == adscodec.OffsetNone || m.Flags&(adscodec.TypeFlagStatic|adscodec.TypeFlagProperty) != 0 {
-				continue // it has no bytes in the structure
+			if !inBytes(m) {
+				continue
 			}
 			if err := fill(name+"."+m.Name, m.Type); err != nil {
 				return err
@@ -142,6 +146,27 @@ func emptyVariants(s *server.Server, symbols []adscodec.Symbol, entries []adscod
 		}
 	}
 	return nil
+}
+
+// inBytes tells whether a member has bytes in its structure. A static one and a property
+// have none.
+func inBytes(m adscodec.DataType) bool {
+	return m.Offset != adscodec.OffsetNone && m.Flags&(adscodec.TypeFlagStatic|adscodec.TypeFlagProperty) == 0
+}
+
+// elements returns how many elements an array has, or maxVariants+1 for more than that. It
+// is 1 for no array.
+func elements(dims []adscodec.Dimension) uint64 {
+	if slices.ContainsFunc(dims, func(d adscodec.Dimension) bool { return d.Length == 0 }) {
+		return 0
+	}
+	n := uint64(1)
+	for _, d := range dims {
+		if n *= uint64(d.Length); n > maxVariants { // at most 32 bits more than maxVariants
+			return maxVariants + 1
+		}
+	}
+	return n
 }
 
 // eachElement calls f with the index of every element, such as "1,2".
