@@ -504,7 +504,7 @@ func (s step) check(t *testing.T, run func(string, ...string) (int, string)) {
 // testSnapshot saves, changes and restores variables of the .NET server, which has no sum
 // commands and no counter of online changes, and is always in Run.
 func testSnapshot(t *testing.T, net string) {
-	_, run := peer(t, net, "beckhoff-dotnet", 72)
+	_, run := peer(t, net, "beckhoff-dotnet", 74)
 	dir := t.TempDir()
 	file, backup := filepath.Join(dir, "a.json"), filepath.Join(dir, "b.json")
 	const target = "--target=192.0.2.10.1.1:25000"
