@@ -992,7 +992,7 @@ A file that `adstool` exported has the bytes of each `dword` the other way round
 
 ## capture summary
 
-`adsctl capture summary problem.pcapng` explains a recording of ADS traffic, from Wireshark, tcpdump or Network Monitor. It needs no device and no rights. It prints the requests of each client to each device, how many failed, how long the answers took, the subscriptions with their samples, and what is missing in the recording. **The `capture` commands are experimental.** They were tested with recordings of TwinCAT 2 and TwinCAT 3 devices, whose messages were compared with Wireshark.
+`adsctl capture summary problem.pcapng` explains a recording of ADS traffic, from Wireshark, tcpdump or Network Monitor. It needs no device and no rights. It prints the requests of each client to each device, how many failed, how long the answers took, the subscriptions with their samples, and what is missing in the recording. **The `capture` commands are experimental.** The tests here use recordings that they make themselves. go-ads, which reads the file, was compared with Wireshark for recordings of TwinCAT 2 and TwinCAT 3 devices.
 
 - The times are from the request to its answer, **where the recording was made**: at the client, the network is in them.
 - A request without an answer is not lost for certain: the answer can have come after the recording.
