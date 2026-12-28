@@ -44,6 +44,7 @@ A command that ends by itself writes one document:
 | `route add`, `route add-with-password` | `device`, `name`, `netId`, `address`, `temporary`, `outcome`: what was asked for |
 | `route add-secure` | `device`, `tls` as in `info`, `outcome` |
 | `route remove` | `device`, `name`, `outcome` |
+| `route enable`, `route disable` | `device`, `route`: as it was sent, such as `MQTT:broker.example:Line1`, `temporary`, `outcome` |
 | `file list` | `files`: a list of `name`, `directory`, `size`, `modified` (UTC, not present when the device gives none) and `attributes` (a number, as in Windows). A name that is not printable ASCII also has `nameHex`, its bytes |
 | `file find` | `files`: a list of `path` and the keys of a file in `file list`. `complete`: whether nothing is missing. `incomplete`: a list of `path` and `error`, for each directory that was not listed, or only in part |
 | `file read` | `path`, `localFile`, `bytes` |
@@ -54,6 +55,11 @@ A command that ends by itself writes one document:
 | `snapshot diff` | `counts`: how many variables have each [status](commands.md#snapshot-diff). `differences`: a list of `name`, `status`, `detail`, `old` and `new`, without those that are the same. `valuesLeftOut`: how many of `old` and `new` were too long for the output |
 | `snapshot validate` | The keys of `snapshot diff`, `adsStateName`, `sameAddress`, `onlineChangeDetection`, and what stands between the snapshot and a restore: [`compatible`, `stateSupported`, `needsFlags` and `notChecked`](commands.md#snapshot-validate) |
 | `snapshot restore` | `complete`: whether everything that had to be written of the selected variables is written and verified. `selected`: how many these are. `excluded`: the names of the others, which can still differ. `access`: `handle` or `address`, when there was something to write. `backupFile`. `writes`: a list of `name`, `outcome`, `verification` (`verified`, `differs_now` or `not_verified`), `error`, `old` and `new`. `covered`: names whose bytes a larger one in `writes` has. `valuesLeftOut` as in `snapshot diff`. `error` when it stopped |
+| `project backup` | `file`, the keys of `project inspect` but for `list`, and `missing`: the files without content, as in `list` |
+| `project inspect` | `netId`, `deviceName`, `deviceVersion`, `begin`, `end`, `by`, `changed` (what was new, gone or different at the end), `files` and `bytes` (how many), `complete`, and `list`: `path`, `size`, `modified`, `sha256`, or `missing` with the reason |
+| `project diff` | `counts`: how many files have each [status](commands.md#project-diff). `differences`: a list of `path`, `status`, `detail`, `old` and `new`, each with `size` and `modified`, without those that are the same |
+| `project validate` | The keys of `project diff`, `adsStateName`, `sameDevice`, `compatible` and `needsFlags` |
+| `project restore` | `complete`: whether everything that had to be written is written and was read back. `excluded`, `onlyOnDevice`: paths. `backupFile`. `writes`: a list of `path`, `outcome`, `verified`, `temporaryFile` and `error`. `error`, when it stopped |
 | `system state` | The keys of `state`, `version` (of TwinCAT), `restartIndex`, `platform`, `os`, `flags`, and `flagNames`, of the flags that are known |
 | `system restart` | `device`, the keys of `state` and `restartIndex` after the restart, `seconds`, `outcome` |
 | `system description` | `description`: the XML text |

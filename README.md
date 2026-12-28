@@ -29,6 +29,7 @@ adsctl route list                              # the clients the device answers
 adsctl info --tls-cert me.pem --tls-fingerprint "$FP"  # with Secure ADS (experimental)
 adsctl file read 'C:\Recipes\7.xml' 7.xml      # a file of the device (experimental)
 adsctl snapshot save before.json              # the persistent variables, to compare and restore (experimental)
+adsctl project backup machine.zip             # the boot project, to compare and restore (experimental)
 adsctl info --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.pem --source 192.0.2.30.1.1 -t 192.0.2.10.1.1  # through an MQTT broker (experimental)
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # a simulated device
 ```
@@ -96,6 +97,8 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl route list` | Lists the routes of a device | no |
 | `adsctl route add name netid address` | Adds a route to a device that already has one for you | **yes** |
 | `adsctl route remove name` | Removes a route | **yes** |
+| `adsctl route enable broker` | Enables a route over MQTT that a device has (experimental) | **yes** |
+| `adsctl route disable broker` | Disables one (experimental) | **yes** |
 | `adsctl route add-with-password device` | Adds the first route, with a password **in clear** | **yes** |
 | `adsctl route add-secure device` | Adds the first route with Secure ADS, with a password in TLS (experimental) | **yes** |
 | `adsctl file list pattern` | Lists files and directories of a device (experimental) | no |
@@ -110,6 +113,11 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl snapshot diff old new` | Compares two snapshots, without a device (experimental) | no |
 | `adsctl snapshot validate file` | Compares a snapshot with a PLC, and says what a restore would write and needs (experimental) | no |
 | `adsctl snapshot restore file` | Writes back what differs, after a backup, and verifies it (experimental) | **yes** |
+| `adsctl project backup file.zip` | Saves the boot project of a device to an archive (experimental) | no |
+| `adsctl project inspect file.zip` | Checks an archive and prints what is in it, without a device (experimental) | no |
+| `adsctl project diff old.zip new.zip` | Compares two archives, without a device (experimental) | no |
+| `adsctl project validate file.zip` | Compares an archive with a device, and says what a restore would write and needs (experimental) | no |
+| `adsctl project restore file.zip` | Writes back the files that differ, after a backup, and reads them again (experimental) | **yes** |
 | `adsctl system state` | State and version of the TwinCAT system | no |
 | `adsctl system description` | What the device says about its hardware and system, as XML | no |
 | `adsctl system restart` | Starts TwinCAT again and waits until it runs (experimental) | **yes**, it stops every PLC program |
