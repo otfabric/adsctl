@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/server"
@@ -217,5 +219,31 @@ func TestRegistryExportFails(t *testing.T) {
 	for n := 1; n <= 3; n++ { // the value, that there is no other, and the first key
 		conn := append([]string{"--timeout", "300ms"}, to(newTap(t, d.conn[1], dropNth(adscodec.RegistryLocalMachine.Group(), n)).address)...)
 		tried{5, "timeout", []string{"registry", "export", `HKLM\A`}}.run(t, conn)
+	}
+}
+
+// A name of a device with bytes that are no UTF-8 is escaped in text, and JSON stays valid.
+func TestRegistryListNameNotUTF8(t *testing.T) {
+	t.Parallel()
+	name := []byte{0x9b, '2', 'J', 0x9d, '0', ';', 'T', 0x9c, 0xe2, 0x82}
+	keys := func(_ context.Context, q server.Request) ([]byte, error) {
+		if q.Offset == adscodec.OffsetRegistryKeys {
+			return append(bytes.Clone(name), 0), nil
+		}
+		return nil, adscodec.CodeNotFound
+	}
+	conn := systemDevice(t, func(s *server.Server) error {
+		if err := s.HandleRead(adscodec.RegistryLocalMachine.Group(), keys); err != nil {
+			return err
+		}
+		return s.HandleChange(adscodec.RegistryLocalMachine.Group(), keys)
+	})
+	code, out, errOut := run(t, append([]string{"registry", "list", `HKLM\SOFTWARE`}, conn...)...)
+	if code != 0 || !strings.Contains(out, `\x9b2J\x9d0;T\x9c\xe2\x82  key`+"\n") || !utf8.ValidString(out) {
+		t.Errorf("exit %d, %q\n%s", code, out, errOut)
+	}
+	code, out, errOut = run(t, append([]string{"registry", "list", `HKLM\SOFTWARE`, "--format", "json"}, conn...)...)
+	if code != 0 || !strings.Contains(out, "\"\ufffd2J\ufffd0;T\ufffd\ufffd\ufffd\"\n") || !utf8.ValidString(out) || !json.Valid([]byte(out)) {
+		t.Errorf("exit %d, %q\n%s", code, out, errOut)
 	}
 }

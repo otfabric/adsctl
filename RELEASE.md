@@ -38,6 +38,7 @@ Scripts that look at exit codes, or at `kind` and `code` of a JSON error, need a
 
 - `request --length` takes at most 31 bits on every platform. A larger length is an input error, exit code 3, as for `read --length`. On a 32-bit platform it was refused later, with another message.
 - `serve --discovery` warns when its answers on UDP stop while it still runs. It said nothing before.
+- Text output escapes every byte of a name or text that is no UTF-8, such as `\x9b`, as it does for control characters. Names of registry keys, files and router ports are printed as the device sends them, and such bytes were written unchanged. JSON output is as before: it has U+FFFD for such a byte.
 
 ### Tests
 
