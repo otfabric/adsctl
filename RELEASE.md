@@ -15,7 +15,7 @@ On go-ads v0.26.0. Recordings of ADS traffic explained, the axes of the NC, and 
 - **`axis list`, `status` and `watch`** (experimental) show the axes of the NC: where they are, whether they are ready, and what is wrong with them. **`axis reset` and `axis stop`** need `--yes`, are sent once, and say what is known about the outcome. No command moves an axis.
 - **`--serial`** (experimental) takes every command that connects over a serial line, with the frames that Beckhoff publishes. No other implementation of them is known.
 
-`capture` was tested with recordings of TwinCAT 2 and TwinCAT 3 devices. The rest was tested with simulated devices, and **not with a TwinCAT device**.
+The tests of `capture` here use recordings that they make themselves. The library under it, go-ads, was compared with Wireshark for recordings of TwinCAT 2 and TwinCAT 3 devices. Everything else was tested with simulated devices, and **nothing with a TwinCAT device**.
 
 ---
 
