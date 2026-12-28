@@ -266,7 +266,7 @@ func newProjectDiffCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "diff <old.zip> <new.zip>",
 		Short: "Compare two archives (experimental)",
-		Long: `Compare the files of two archives by their content. It needs no device. The exit code is 11
+		Long: `Compare the files of two archives by their content. It needs no device. The exit code is 1
 when anything differs, and 0 when nothing does.`,
 		Example: `  adsctl project diff before.zip after.zip`,
 		Args:    cobra.ExactArgs(2),

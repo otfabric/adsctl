@@ -94,8 +94,8 @@ func left(before map[string]string, patience time.Duration) (stacks []string) {
 	}
 }
 
-// noneLeft fails the test when a goroutine is there that was not before.
-func noneLeft(t *testing.T, what string, before map[string]string) {
+// checkGoroutines fails the test when a goroutine is there that was not before.
+func checkGoroutines(t *testing.T, what string, before map[string]string) {
 	t.Helper()
 	if stacks := left(before, 10*time.Second); len(stacks) > 0 {
 		t.Errorf("%s: %d goroutines left:\n%s", what, len(stacks), strings.Join(stacks, "\n\n"))
@@ -182,7 +182,7 @@ func TestGoroutinesEnd(t *testing.T) {
 		if code != want {
 			t.Errorf("%s: exit %d, want %d: %s", what, code, want, errOut)
 		}
-		noneLeft(t, what, serving)
+		checkGoroutines(t, what, serving)
 	}
 	code, _, errOut := run(t, append([]string{"watch", "Main.x", "--count", "1"}, conn...)...)
 	check("watch --count", code, errs.ExitOK, errOut)
@@ -209,7 +209,7 @@ func TestGoroutinesEnd(t *testing.T) {
 	if code != errs.ExitTransport {
 		t.Errorf("watch and a lost connection: exit %d: %s", code, &failed)
 	}
-	noneLeft(t, "watch and a lost connection", relayed)
+	checkGoroutines(t, "watch and a lost connection", relayed)
 	out = &script{steps: []step{{`"type":"sample"`, func() { relay.cut(false) }}, {`"type":"gap"`, func() {}}}}
 	failed.Reset()
 	code = Run(t.Context(), append(append([]string{"watch", "Main.x", "--count", "2"}, again...), through...), out, &failed)
@@ -217,7 +217,7 @@ func TestGoroutinesEnd(t *testing.T) {
 		t.Errorf("watch --reconnect and a lost connection: exit %d, %s: %s", code, types, &failed)
 	}
 	relay.cut(true)
-	noneLeft(t, "watch --reconnect and a lost connection", relayed)
+	checkGoroutines(t, "watch --reconnect and a lost connection", relayed)
 
 	cancel()
 	if code := <-served; code != errs.ExitOK {
@@ -225,5 +225,5 @@ func TestGoroutinesEnd(t *testing.T) {
 	}
 	for range lines {
 	}
-	noneLeft(t, "serve", atBroker)
+	checkGoroutines(t, "serve", atBroker)
 }

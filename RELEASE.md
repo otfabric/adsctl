@@ -2,6 +2,53 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.22.0
+
+**Date:** 2026-12-29
+**Previous release:** v0.21.0
+
+On go-ads v0.26.0. Exit codes as the other tools of OT Fabric have them, passwords from files, and tests that look at what a device has afterwards. No new command.
+
+### Breaking
+
+Scripts that look at exit codes, or at `kind` and `code` of a JSON error, need a look. The table of [docs/exitcodes.md](docs/exitcodes.md) is now the one of the organisation.
+
+| Case | Before | Now |
+|---|---|---|
+| The answer is no: `state --is` with another state, `snapshot diff` and `project diff` with a difference, `snapshot validate` and `project validate` when a restore is not possible | exit 11 | exit 1, kind `findings` |
+| A router or the device says that a request of its own had no answer in time: ADS errors 0x719 and 0x745, socket error 10060 | exit 6, `protocol`, `ads_error` | exit 5, `timeout`, `timeout` |
+| A router says that it has no connection to the device, or lost it: ADS error 0x1B, socket errors 10053 and 10054 | exit 6, `protocol`, `ads_error` | exit 4, `transport`, `device_unreachable` |
+| The device has no such way to send notifications: ADS error 0x713 | exit 6, `protocol`, `ads_error` | exit 8, `unsupported`, `unsupported` |
+| `route add-with-password`: the device refuses the login with ADS error 0x704 | exit 6, `protocol`, `ads_error` | exit 9, `permission`, `login_refused` |
+
+- Exit code 11 is not used any more.
+- `adsError` still has the number in each of these cases, and the outcome of a change is what it was: `unknown` for the time-outs and the lost connections.
+- `call` is as before: an ADS error after a method call is exit 6, `ads_error`, whichever number it is, because it can come from the method.
+
+### Added
+
+- **`--password-file`** for `route add-with-password` and `route add-secure`: a file with the password in its first line, or `-` for stdin. `ADSCTL_PASSWORD_FILE` names the file when the flag is not given. `--password-stdin` stays, as another way to write `--password-file -`.
+- **Variables for a broker**: `ADSCTL_MQTT_CA`, `ADSCTL_MQTT_CERT`, `ADSCTL_MQTT_KEY`, `ADSCTL_MQTT_USER` and `ADSCTL_MQTT_PASSWORD_FILE`, for the commands that reach a device. A flag wins over its variable. `discover` and `serve` do not read them.
+- No flag and no variable takes a password itself. An error about such a file names the flag or the variable and the file, and never what is in it.
+- **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** lists the modules in a binary with their licences.
+
+### Fixed
+
+- `request --length` takes at most 31 bits on every platform. A larger length is an input error, exit code 3, as for `read --length`. On a 32-bit platform it was refused later, with another message.
+- `serve --discovery` warns when its answers on UDP stop while it still runs. It said nothing before.
+
+### Tests
+
+- The tests of the binary run with the race detector, with several processes against one `adsctl serve`, with Secure ADS through a forwarding router, and with a signal in the middle of a request. They compare the values at the device and the exact events of `serve`.
+- `read`, `write`, `state` and `watch` run with `--serial` over a pseudo-terminal on Linux and macOS.
+- `watch --reconnect` is cut once with Secure ADS, at an MQTT broker and at the router of the machine: one gap, and no lost sample.
+- No goroutine of adsctl or go-ads is left when a command returns. [ARCHITECTURE.md](ARCHITECTURE.md#goroutines) names the two that end only with the process.
+- A workflow fuzzes every night, `make vet` also runs for 32-bit Linux and for Windows, and Codecov wants 90 % of the lines of a change.
+
+All of this was tested with simulated devices, and **nothing with a TwinCAT device**. The interoperability tests were not run for this release at the time of writing.
+
+---
+
 ## v0.21.0
 
 **Date:** 2026-12-28
