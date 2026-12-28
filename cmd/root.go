@@ -214,8 +214,8 @@ func runWith(ctx context.Context, args []string, stdin io.Reader, t terminal, st
 		return errs.ExitInterrupted
 	case errors.Is(err, errs.ErrPartial):
 		return errs.ExitPartial
-	case errors.Is(err, errs.ErrOther):
-		return errs.ExitOther
+	case errors.Is(err, errs.ErrFindings):
+		return errs.ExitFindings
 	}
 	e := errs.Classify(err)
 	if !a.started && e.Kind != errs.Usage { // cobra's own errors

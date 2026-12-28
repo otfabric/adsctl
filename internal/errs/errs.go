@@ -26,6 +26,7 @@ import (
 // Process exit codes (docs/exitcodes.md).
 const (
 	ExitOK           = 0
+	ExitFindings     = 1
 	ExitUsage        = 2
 	ExitInvalidInput = 3
 	ExitTransport    = 4
@@ -35,7 +36,6 @@ const (
 	ExitUnsupported  = 8
 	ExitPermission   = 9
 	ExitInternal     = 10
-	ExitOther        = 11
 	ExitInterrupted  = 130
 )
 
@@ -44,6 +44,7 @@ type Kind string
 
 // Kinds.
 const (
+	Findings     Kind = "findings"
 	Usage        Kind = "usage"
 	InvalidInput Kind = "invalid_input"
 	Transport    Kind = "transport"
@@ -57,6 +58,7 @@ const (
 )
 
 var exitCodes = map[Kind]int{
+	Findings: ExitFindings,
 	Usage: ExitUsage, InvalidInput: ExitInvalidInput, Transport: ExitTransport, Timeout: ExitTimeout, Protocol: ExitProtocol,
 	Partial: ExitPartial, Unsupported: ExitUnsupported, Permission: ExitPermission, Internal: ExitInternal, Interrupted: ExitInterrupted,
 }
@@ -64,8 +66,10 @@ var exitCodes = map[Kind]int{
 // ErrPartial ends a command that wrote a result in which some items failed.
 var ErrPartial = errors.New("some items failed")
 
-// ErrOther ends a command that wrote a state, which is not the one that was asked for.
-var ErrOther = errors.New("another state")
+// ErrFindings ends a command that wrote its result, and the result reports a
+// problem: another state than the one asked for, a difference, something that
+// stops a restore. Its kind is [Findings].
+var ErrFindings = errors.New("the result reports a problem")
 
 // ErrStopped is ErrPartial when a signal ended the command before all items were sent.
 var ErrStopped = fmt.Errorf("%w: interrupted", ErrPartial)
@@ -78,12 +82,19 @@ const (
 	Accepted = "accepted" // the device answered with success
 )
 
+// The Windows socket errors that TwinCAT passes on as ADS errors.
+const (
+	codeConnectionAborted adscodec.ReturnCode = 10053
+	codeConnectionReset   adscodec.ReturnCode = 10054
+	codeConnectionTimeout adscodec.ReturnCode = 10060
+)
+
 // Codes with which a router or a device says that an answer did not arrive in
 // time or that a connection behind it broke. The request may have been carried
-// out. The last three are the Windows socket errors that TwinCAT passes on.
+// out.
 var noAnswer = map[adscodec.ReturnCode]bool{
 	adscodec.CodeDeviceTimeout: true, adscodec.CodeClientTimeoutElapsed: true,
-	10053: true, 10054: true, 10060: true,
+	codeConnectionAborted: true, codeConnectionReset: true, codeConnectionTimeout: true,
 }
 
 // Error is a failure as adsctl reports it.
@@ -289,10 +300,14 @@ func Classify(err error) *Error {
 		switch code {
 		case adscodec.CodeSymbolNotFound:
 			set(Protocol, "symbol_not_found")
-		case adscodec.CodeServiceNotSupported:
+		case adscodec.CodeServiceNotSupported, adscodec.CodeTransModeNotSupported:
 			set(Unsupported, "unsupported")
 		case adscodec.CodeAccessDenied:
 			set(Permission, "access_denied")
+		case adscodec.CodeDeviceTimeout, adscodec.CodeClientTimeoutElapsed, codeConnectionTimeout:
+			set(Timeout, "timeout") // somebody behind the router did not answer in time
+		case adscodec.CodeHostUnreachable, codeConnectionAborted, codeConnectionReset:
+			set(Transport, "device_unreachable") // the router has no connection to the device, or lost it
 		default:
 			set(Protocol, "ads_error")
 		}

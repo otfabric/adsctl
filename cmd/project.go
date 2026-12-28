@@ -283,7 +283,7 @@ when anything differs, and 0 when nothing does.`,
 			if err := a.result("project diff", text, diff); err != nil || len(diff.Differences) == 0 {
 				return err
 			}
-			return errs.ErrOther
+			return errs.ErrFindings
 		},
 	}
 }
@@ -331,7 +331,7 @@ func newProjectValidateCmd(a *app) *cobra.Command {
 		Long: `Compare every file of an archive with the device by its content, and tell which ones a
 restore would write, and what it needs. Nothing is written.
 
-The exit code is 11 when a restore is not possible: a file is not in the archive, cannot be
+The exit code is 1 when a restore is not possible: a file is not in the archive, cannot be
 read, or belongs to a directory that the device does not have. adsctl cannot make a
 directory, because no request for it is published: make it on the device first. The exit code is
 0 otherwise, also when files differ or a restore needs flags.`,
@@ -351,7 +351,7 @@ directory, because no request for it is published: make it on the device first. 
 				if err := a.result("project validate", text, check); err != nil || check.Compatible {
 					return err
 				}
-				return errs.ErrOther
+				return errs.ErrFindings
 			})
 		},
 	}

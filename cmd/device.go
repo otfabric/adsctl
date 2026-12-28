@@ -367,7 +367,7 @@ A PLC runtime sends its state. The system service of TwinCAT, a router and an Et
 master do not. The device looks every 100 ms, so a state that ends sooner can be missed,
 and a lost connection ends the command.
 
-With --is, the exit code is 11 when the state is another one. With --wait too, adsctl
+With --is, the exit code is 1 when the state is another one. With --wait too, adsctl
 asks twice a second until the device has the state, and connects again as often as it has
 to: a device that restarts does not answer for a while. The exit code is 5 when the time
 is over. Nothing is changed by asking.`,
@@ -398,7 +398,7 @@ is over. Nothing is changed by asking.`,
 				if err := a.showState(s); err != nil || ok {
 					return err
 				}
-				return errs.ErrOther
+				return errs.ErrFindings
 			}
 			if watch {
 				a.stream = true
@@ -416,7 +416,7 @@ is over. Nothing is changed by asking.`,
 		},
 	}
 	t.flags(cmd)
-	cmd.Flags().StringSliceVar(&is, "is", nil, "Exit code 11 unless the device has this `state`, a name or a number; repeatable")
+	cmd.Flags().StringSliceVar(&is, "is", nil, "Exit code 1 unless the device has this `state`, a name or a number; repeatable")
 	cmd.Flags().DurationVar(&wait, "wait", 0, "With --is, how long to wait for the state")
 	_ = cmd.RegisterFlagCompletionFunc("is", cobra.FixedCompletions([]string{"run", "stop", "config"}, cobra.ShellCompDirectiveNoFileComp))
 	cmd.Flags().BoolVar(&watch, "watch", false, "Print each change of the state")

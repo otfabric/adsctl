@@ -326,33 +326,42 @@ func TestOutcomes(t *testing.T) {
 	for _, c := range []struct {
 		code    adscodec.ReturnCode
 		host    string
+		exit    int
+		kind    string
 		outcome string
 		args    []string
 	}{
-		{adscodec.CodeDeviceTimeout, "", "unknown", control},
-		{adscodec.CodeInvalidState, "", "refused", control},
-		{0, "127.0.0.1:1", "not_sent", control},
-		{0, "127.0.0.1:1", "not_sent", []string{"write", "Main.x", "1", "--yes"}},
-		{0, "", "not_sent", []string{"control", "stop"}},
-		{adscodec.CodeSymbolNotFound, "", "not_sent", []string{"write", "Main.nope", "1", "--yes"}},
+		// A router that says that the device did not answer in time is a timeout,
+		// and one that has no connection to it is a failure of the transport.
+		{adscodec.CodeDeviceTimeout, "", errs.ExitTimeout, "timeout/timeout", "unknown", control},
+		{adscodec.CodeClientTimeoutElapsed, "", errs.ExitTimeout, "timeout/timeout", "unknown", control},
+		{10060, "", errs.ExitTimeout, "timeout/timeout", "unknown", control},
+		{10054, "", errs.ExitTransport, "transport/device_unreachable", "unknown", control},
+		{adscodec.CodeHostUnreachable, "", errs.ExitTransport, "transport/device_unreachable", "refused", control},
+		{adscodec.CodeTransModeNotSupported, "", errs.ExitUnsupported, "unsupported/unsupported", "refused", control},
+		{adscodec.CodeInvalidState, "", errs.ExitProtocol, "protocol/ads_error", "refused", control},
+		{0, "127.0.0.1:1", errs.ExitTransport, "transport/network", "not_sent", control},
+		{0, "127.0.0.1:1", errs.ExitTransport, "transport/network", "not_sent", []string{"write", "Main.x", "1", "--yes"}},
+		{0, "", errs.ExitUsage, "usage/confirmation_required", "not_sent", []string{"control", "stop"}},
+		{adscodec.CodeSymbolNotFound, "", errs.ExitProtocol, "protocol/symbol_not_found", "not_sent", []string{"write", "Main.nope", "1", "--yes"}},
 	} {
 		answer.Store(uint32(c.code))
 		if c.host == "" {
 			c.host = ln.Addr().String()
 		}
 		args := append(c.args, "-H", c.host, "-t", "127.0.0.1.1.1")
-		_, out, _ := run(t, append(args, "--format=json")...)
+		exit, out, _ := run(t, append(args, "--format=json")...)
 		var doc struct {
 			Error struct {
-				Outcome  string
-				ADSError uint32
+				Kind, Code, Outcome string
+				ADSError            uint32
 			}
 		}
-		if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Error.Outcome != c.outcome || doc.Error.ADSError != uint32(c.code) {
-			t.Errorf("%v, %v: want %s: %s", c.args, c.code, c.outcome, out)
+		if err := json.Unmarshal([]byte(out), &doc); err != nil || exit != c.exit || doc.Error.Kind+"/"+doc.Error.Code != c.kind || doc.Error.Outcome != c.outcome || doc.Error.ADSError != uint32(c.code) {
+			t.Errorf("%v, %v: exit %d, want %d, %s and %s: %s", c.args, c.code, exit, c.exit, c.kind, c.outcome, out)
 		}
-		if _, _, errOut := run(t, args...); !strings.Contains(errOut, "\noutcome: "+c.outcome+": ") {
-			t.Errorf("%v: %q", c.args, errOut)
+		if exit, _, errOut := run(t, args...); exit != c.exit || !strings.Contains(errOut, "\noutcome: "+c.outcome+": ") {
+			t.Errorf("%v: exit %d, %q", c.args, exit, errOut)
 		}
 	}
 }

@@ -154,7 +154,7 @@ With `--watch` it prints the state of now and then each other one, with the time
 
 | Flag | Meaning |
 |---|---|
-| `--is` | Exit code 11 when the device has another state than this one: a name or a number, repeatable |
+| `--is` | Exit code 1 when the device has another state than this one: a name or a number, repeatable |
 | `--wait` | With `--is`, how long to wait for the state. Exit code 5 when the time is over |
 | `--watch` | Print each change of the state, until Ctrl-C |
 | `--count` | End after this many states |
@@ -657,7 +657,7 @@ After an error, look at [what is known about the file](exitcodes.md#what-happene
 
 ## snapshot diff
 
-`adsctl snapshot diff before.json after.json` compares two snapshots by the names of their variables, with their whole types. It needs no device. The exit code is 11 when anything differs, and 0 when nothing does.
+`adsctl snapshot diff before.json after.json` compares two snapshots by the names of their variables, with their whole types. It needs no device. The exit code is 1 when anything differs, and 0 when nothing does.
 
 | `status` | Meaning |
 |---|---|
@@ -683,7 +683,7 @@ What it says about a restore are four things, and the JSON has a key for each:
 | `needsFlags` | The flags that a restore needs with this device, as it is now |
 | `notChecked` | What only the restore finds out, before it writes: `handles`, whether the device gives one for each variable, and `overlapping_variables`, whether variables that share bytes agree |
 
-The exit code is 11 when `compatible` or `stateSupported` is false, and 0 otherwise, also when values differ or flags are needed. 0 is no promise that a restore works.
+The exit code is 1 when `compatible` or `stateSupported` is false, and 0 otherwise, also when values differ or flags are needed. 0 is no promise that a restore works.
 
 ## snapshot restore
 
@@ -727,7 +727,7 @@ adsctl compares every variable first, and opens those that differ. When one is m
 
 ## project diff
 
-`adsctl project diff before.zip after.zip` compares two archives by the content of their files. It needs no device. The exit code is 11 when anything differs, and 0 when nothing does.
+`adsctl project diff before.zip after.zip` compares two archives by the content of their files. It needs no device. The exit code is 1 when anything differs, and 0 when nothing does.
 
 | `status` | Meaning |
 |---|---|
@@ -744,7 +744,7 @@ adsctl compares every variable first, and opens those that differ. When one is m
 
 `adsctl project validate machine.zip` compares every file of an archive with a device by its content, writes nothing, and says what a restore would write. `OLD` is the archive and `NEW` the device. In the JSON, `compatible` says whether no file stops a restore, and `needsFlags` which flags one needs with this device, as it is now.
 
-The exit code is 11 when a file stops a restore, and 0 otherwise, also when files differ or flags are needed.
+The exit code is 1 when a file stops a restore, and 0 otherwise, also when files differ or flags are needed.
 
 ## project restore
 

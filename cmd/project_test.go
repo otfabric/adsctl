@@ -83,14 +83,14 @@ func TestProject(t *testing.T) {
 		textCase{0, "(missing: left out)", []string{"inspect", at("part.zip")}},
 		textCase{errs.ExitInvalidInput, "no such file", []string{"inspect", at("none")}},
 		textCase{0, "2 files, all the same", []string{"diff", at("a.zip"), at("a.zip")}},
-		textCase{errs.ExitOther, "unreadable: left out", []string{"diff", at("a.zip"), at("part.zip")}},
+		textCase{errs.ExitFindings, "unreadable: left out", []string{"diff", at("a.zip"), at("part.zip")}},
 		textCase{errs.ExitInvalidInput, "no such file", []string{"diff", at("none"), at("a.zip")}},
 		textCase{errs.ExitInvalidInput, "no such file", []string{"diff", at("a.zip"), at("none")}},
 		textCase{errs.ExitInvalidInput, "no such file", []string{"validate", at("none")}},
 		textCase{errs.ExitInvalidInput, "no such file", []string{"restore", at("none")}},
 		textCase{0, "2 files, all the same", []string{"validate", at("a.zip")}},
 		textCase{errs.ExitInvalidInput, "no_match", []string{"validate", at("a.zip"), "--exclude", "nobody", "--format", "json"}},
-		textCase{errs.ExitOther, "1 files stop a restore", []string{"validate", at("part.zip")}},
+		textCase{errs.ExitFindings, "1 files stop a restore", []string{"validate", at("part.zip")}},
 		textCase{0, "nothing to restore", []string{"restore", at("a.zip"), "--yes"}},
 	)
 	if info, err := os.Stat(at("a.zip")); err != nil || info.Mode().Perm() != 0o600 {

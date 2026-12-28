@@ -71,7 +71,7 @@ The signal cancels the context of the command. The command then ends its subscri
 A command returns any error. `Run` turns it into the exit code:
 
 - `errs.ErrPartial`: the result is written and some items failed, 7. `errs.ErrStopped` is the same after a signal, 130.
-- `errs.ErrOther`: the result is written and the answer is no, 11.
+- `errs.ErrFindings`: the result is written and it reports a problem, such as another state or a difference, 1.
 - Anything else goes through `errs.Classify`, which gives it a kind, a stable code, and for an ADS error the number and a hint. The kind selects the exit code.
 - An error of the command line that cobra found is `usage`, 2.
 
