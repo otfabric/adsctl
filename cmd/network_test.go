@@ -129,6 +129,7 @@ func decode(t *testing.T, text string, v any) {
 }
 
 func TestDiscover(t *testing.T) {
+	t.Parallel()
 	b := newBox(t)
 	want := "ADDRESS          NETID          VERSION   OS  NAME\n" + b.udp + "  127.0.0.1.1.1  3.1.4026  -   BOX\n"
 	for _, args := range [][]string{{b.udp}, {"--broadcast", b.udp, "--timeout", "300ms"}} {
@@ -393,6 +394,7 @@ func answering(t *testing.T, do func([]byte) []byte) (string, *atomic.Int32) {
 // Without a valid answer nobody knows whether the route is there, and the
 // password is not sent a second time.
 func TestAddWithPasswordUnknown(t *testing.T) {
+	t.Parallel()
 	malformed := func(b []byte) []byte { // as devices answer a wrong password
 		out := append([]byte{}, b[:20]...)
 		binary.LittleEndian.PutUint32(out[8:], 0x80000006)

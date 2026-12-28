@@ -91,6 +91,7 @@ func TestUTF8StringsFlag(t *testing.T) {
 
 // What a device answers to the question how it stores a STRING.
 func TestTextWithoutAnAnswer(t *testing.T) {
+	t.Parallel()
 	s, address := refusing(t)
 	at := addText(t, s, address)
 	if err := s.SetValue("Main.text", []byte("\xe9\x00\x00\x00\x00\x00\x00\x00\x00\x00")); err != nil {

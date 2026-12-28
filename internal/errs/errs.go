@@ -18,6 +18,7 @@ import (
 	"github.com/otfabric/go-ads/discovery"
 	"github.com/otfabric/go-ads/secure"
 	"github.com/otfabric/go-ads/server"
+	"github.com/otfabric/go-ads/snapshot"
 )
 
 // Process exit codes (docs/exitcodes.md).
@@ -297,6 +298,24 @@ func Classify(err error) *Error {
 	}
 	netErr, isNet := errors.AsType[net.Error](err)
 	switch {
+	case errors.Is(err, snapshot.ErrFile):
+		set(InvalidInput, "snapshot_file")
+	case errors.Is(err, snapshot.ErrLimit):
+		set(Unsupported, "limit")
+	case errors.Is(err, snapshot.ErrNotFound):
+		set(InvalidInput, "no_match")
+	case errors.Is(err, snapshot.ErrNotRestorable):
+		set(InvalidInput, "not_restorable")
+		e.Hint = "adsctl snapshot validate shows them all, and --exclude leaves one out"
+	case errors.Is(err, snapshot.ErrOverlap):
+		set(InvalidInput, "snapshot_overlap")
+		e.Hint = "--exclude leaves out one of the two"
+	case errors.Is(err, snapshot.ErrOtherDevice):
+		set(Usage, "snapshot_other_device")
+		e.Hint = "compare --target. --other-device restores it all the same"
+	case errors.Is(err, snapshot.ErrState):
+		set(Usage, "plc_state")
+		e.Hint = "stop the PLC first, or use --while-running when it runs"
 	case errors.Is(err, client.ErrSkipped): // whatever happened to an item before it
 		set(Partial, "skipped")
 	case errors.Is(err, context.Canceled):
@@ -349,7 +368,7 @@ func Classify(err error) *Error {
 		e.Hint = "the symbols of the device changed while adsctl used them: run the command again"
 	case errors.Is(err, client.ErrNoOnlineChangeDetection):
 		set(Unsupported, "no_online_change_detection")
-		e.Hint = "with --allow-undetected-online-change adsctl calls the method all the same: only while nobody changes the PLC program"
+		e.Hint = "with --allow-undetected-online-change adsctl does it all the same: only while nobody changes the PLC program"
 	case errors.Is(err, adscodec.ErrNoMethod):
 		set(Protocol, "method_not_found")
 		e.Hint = "adsctl methods lists the methods of an instance. The PLC program has to allow calls of a method with the attribute TcRpcEnable"

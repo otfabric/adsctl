@@ -167,6 +167,7 @@ func all(edits ...func([]byte) []byte) func([]byte) []byte {
 }
 
 func TestSumWriteByHandle(t *testing.T) {
+	t.Parallel()
 	const (
 		open, value, closing = adscodec.GroupHandleByName, adscodec.GroupValueByHandle, adscodec.GroupReleaseHandle
 		sumWrite, sumOpen    = adscodec.GroupSumWrite, adscodec.GroupSumReadWrite
@@ -401,6 +402,7 @@ func TestHandleBeforeEntry(t *testing.T) {
 
 // The end does not wait for each handle of a device that no longer answers.
 func TestSumWriteRelease(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		edit   func([]byte) []byte
 		closes int

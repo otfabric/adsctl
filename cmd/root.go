@@ -42,6 +42,7 @@ type app struct {
 	logger      *slog.Logger
 	timeout     time.Duration
 	utf8        bool // every STRING of the device is UTF-8
+	listed      int  // the limit of the values in a table, or 0 for maxListed
 }
 
 func env(name, def string) string {
@@ -95,7 +96,7 @@ Secure ADS has both, and is experimental: see --tls-cert of each command.`,
 	f.CountVarP(&a.verbose, "verbose", "v", "Log connections to stderr")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "Write no warnings or log to stderr")
 	_ = root.RegisterFlagCompletionFunc("format", cobra.FixedCompletions([]string{"text", "json"}, cobra.ShellCompDirectiveNoFileComp))
-	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newSumCmd(a), newMethodsCmd(a), newCallCmd(a), newDiscoverCmd(a), newFingerprintCmd(a), newDoctorCmd(a), newMemoryCmd(a), newRouteCmd(a), newFileCmd(a), newSystemCmd(a), newRegistryCmd(a), newDiagnosisCmd(a), newRealtimeCmd(a), newRouterCmd(a), newLicenseCmd(a), newLogCmd(a), newEtherCATCmd(a), newRequestCmd(a), newServeCmd(a), newVersionCmd(a))
+	root.AddCommand(newInfoCmd(a), newStateCmd(a), newControlCmd(a), newSymbolsCmd(a), newReadCmd(a), newWriteCmd(a), newWatchCmd(a), newSumCmd(a), newMethodsCmd(a), newCallCmd(a), newDiscoverCmd(a), newFingerprintCmd(a), newDoctorCmd(a), newMemoryCmd(a), newRouteCmd(a), newFileCmd(a), newSnapshotCmd(a), newSystemCmd(a), newRegistryCmd(a), newDiagnosisCmd(a), newRealtimeCmd(a), newRouterCmd(a), newLicenseCmd(a), newLogCmd(a), newEtherCATCmd(a), newRequestCmd(a), newServeCmd(a), newVersionCmd(a))
 	return root
 }
 

@@ -11,6 +11,7 @@
 - [discover](#discover), [fingerprint](#fingerprint), [doctor](#doctor)
 - [route list](#route-list), [route add](#route-add), [route remove](#route-remove), [route add-with-password](#route-add-with-password), [route add-secure](#route-add-secure)
 - [file list](#file-list), [file find](#file-find), [file read](#file-read), [file write](#file-write), [file append](#file-append), [file rename](#file-rename), [file delete](#file-delete)
+- [snapshot save](#snapshot-save), [snapshot inspect](#snapshot-inspect), [snapshot diff](#snapshot-diff), [snapshot validate](#snapshot-validate), [snapshot restore](#snapshot-restore)
 - [system state](#system-state), [system description](#system-description), [system restart](#system-restart), [system info](#system-info), [system set-time](#system-set-time), [system shared-cores](#system-shared-cores), [system start-program](#system-start-program), [system shutdown](#system-shutdown)
 - [registry list](#registry-list), [registry read](#registry-read), [registry write](#registry-write), [registry delete](#registry-delete), [registry export](#registry-export), [registry import](#registry-import)
 - [diagnosis list](#diagnosis-list), [diagnosis read](#diagnosis-read), [diagnosis write](#diagnosis-write)
@@ -46,7 +47,7 @@ All except `discover`, `doctor`, `route add-with-password`, `route add-secure`, 
 | `--compat` | none | `dotnet-notification-length`: accept the notifications of the .NET server of Beckhoff, whose length field is 4 too small. Only `watch` needs it |
 | `--utf8-strings` | off | Take every `STRING` for UTF-8. For a PLC project with that setting on a device that does not say so: `adsctl info` shows what it says |
 
-| `--single-requests` | off | Send a request for each item in place of an ADS sum command: for `sum read`, `sum write` and `write --members` on a device without sum commands. Never done without the flag |
+| `--single-requests` | off | Send a request for each item in place of an ADS sum command: for `sum read`, `sum write`, `write --members` and `snapshot` on a device without sum commands. Never done without the flag |
 
 Numbers are decimal, or hexadecimal with `0x`. A leading zero has no meaning: `010` is ten.
 
@@ -568,6 +569,78 @@ After an error, look at [what is known about the file](exitcodes.md#what-happene
 
 `adsctl file delete path --yes` deletes one file. It cannot be undone. There are no patterns, and directories are refused.
 
+## snapshot save
+
+**All `snapshot` commands are experimental**, and no TwinCAT device was tested.
+
+`adsctl snapshot save before.json` saves the persistent variables of a PLC: value, bytes and the whole type of each. Patterns after the file name others, as in [`symbols`](#symbols): `adsctl snapshot save recipes.json 'Recipes.**'`.
+
+| Flag | Meaning |
+|---|---|
+| `--exclude pattern` | Leaves out what matches. It is listed in the file without a value. Repeatable |
+| `--read-twice` | Reads everything a second time, and names what changed in between |
+| `--overwrite` | Replaces the file when it exists |
+
+- **The values are not from one moment.** adsctl reads them one command after the other while the PLC goes on.
+- Pointers, references and interfaces are not saved: an address means nothing after a restart. They and whatever cannot be read are named, and the exit code is 7, unless `--exclude` names them.
+- A file can have what is secret in a plant. Only you can read it, and it is not encrypted.
+- It is no backup of the PLC project.
+
+## snapshot inspect
+
+`adsctl snapshot inspect before.json 'Main.*'` prints where a snapshot is from, and its variables, or those that a pattern names as a whole. It needs no device. When all values together take more than 4 MiB as a table or 16 MiB as JSON, the rest is left out: each variable is still listed, a warning and `valuesLeftOut` have the number, and the exit code is 7. Name fewer variables then.
+
+## snapshot diff
+
+`adsctl snapshot diff before.json after.json` compares two snapshots by the names of their variables, with their whole types. It needs no device. The exit code is 11 when anything differs, and 0 when nothing does.
+
+| `status` | Meaning |
+|---|---|
+| `same`, `differs` | The type is the same; so are the values, or not |
+| `type changed` | Another layout or meaning, also inside a structure. `detail` has the first difference |
+| `type unknown` | Nothing describes a part of the type |
+| `missing` | The second file, or the device, does not have it, or no value of it |
+| `not in the snapshot` | The first file has no value of it |
+| `only there` | Only the second file has it |
+| `read-only` | `validate`: the device does not let clients write it |
+| `left out` | `validate`: by `--exclude` |
+
+## snapshot validate
+
+`adsctl snapshot validate before.json` compares every variable of a snapshot with a PLC, writes nothing, and says what a restore would write. `OLD` is the snapshot and `NEW` the device. `--exclude` leaves variables out.
+
+What it says about a restore are four things, and the JSON has a key for each:
+
+| Key | Meaning |
+|---|---|
+| `compatible` | No variable stops a restore. False when one is missing, read-only, of another type, or has no value in the snapshot |
+| `stateSupported` | The PLC is in Stop or Run. In any other state, no flag makes a restore possible |
+| `needsFlags` | The flags that a restore needs with this device, as it is now |
+| `notChecked` | What only the restore finds out, before it writes: `handles`, whether the device gives one for each variable, and `overlapping_variables`, whether variables that share bytes agree |
+
+The exit code is 11 when `compatible` or `stateSupported` is false, and 0 otherwise, also when values differ or flags are needed. 0 is no promise that a restore works.
+
+## snapshot restore
+
+`adsctl snapshot restore before.json --yes` writes what differs from the snapshot. **It changes a machine.** Without `--yes` it shows the list of `validate` and writes nothing.
+
+adsctl compares every variable first, and opens those that differ. When one is missing, read-only, of another type, cannot be opened, or has no value in the snapshot, it writes nothing at all.
+
+| Flag | Meaning |
+|---|---|
+| `--exclude pattern` | Leaves out variables that stop the restore, or that shall stay. They are neither compared nor written, and the result names them. Repeatable |
+| `--other-device` | The snapshot is of another AMS NetID or port |
+| `--while-running` | The PLC runs. Its program can change a value again, or work with half of them |
+| `--allow-undetected-online-change` | The device has no counter of [online changes](#online-changes). Only while nobody changes the PLC program |
+| `--allow-unverified-addresses` | Allows addresses with a device that has no handles at all, which are index group and offset, and can be those of another variable after an online change. Handles come first all the same. When the device gives some handles, refuses them, or does not answer, nothing is written. As in [`sum write`](#sum-write) |
+| `--backup-file file` | Name of the backup. By default that of the snapshot, with `.before-` and the time |
+
+- **There is no undo.** adsctl saves the values that it replaces to a snapshot first and reads that file back. When that fails, also because the disk does not confirm the file or its name, it writes nothing. No flag turns this off. Restore the backup to go back.
+- It is not atomic. adsctl writes by handle, and `access` in the JSON says whether it did. Before each request that writes, also with `--single-requests`, it looks at the state of the PLC and the revision of its program, and stops when they changed. The device can still change between that look and the write.
+- Nothing is sent twice. After a write without a valid answer, nothing more is sent.
+- Each variable is read again. An `accepted` write is one that the device acknowledged; `verified` says that the value was there afterwards. **The exit code is 0 only when all are both**, and 7 otherwise. That and `complete` are about the selected variables: `excluded` names the others, which can still differ.
+- TwinCAT writes persistent data to disk when it stops, or when the program asks for it. A restore does not make the values outlive a power failure.
+
 ## system state
 
 `adsctl system state` reads the state of the system service of TwinCAT, with its version and the restart index, which changes when TwinCAT starts again. `platform`, `os` and `flags` are numbers as the device sends them: Beckhoff does not say what they mean. The names of the flags come from the source of other implementations. Not every device has this. [`state`](#state) asks the ADS device in `--target`, such as the PLC runtime.
@@ -840,6 +913,18 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project Plc.tmc --project-writabl
 ```
 
 [serve.md](serve.md#a-twincat-project) says what it does not have.
+
+### Keep persistent variables over a download
+
+```sh
+adsctl snapshot save before.json --exclude '**.link'
+# download the new program, and stop the PLC
+adsctl snapshot validate before.json
+adsctl snapshot restore before.json --exclude '**.link' --yes
+adsctl snapshot validate before.json --exclude '**.link'
+```
+
+`validate` names each variable that the new program has otherwise. Leave those out with `--exclude`, and set them by hand.
 
 ### Look at the health of a device
 

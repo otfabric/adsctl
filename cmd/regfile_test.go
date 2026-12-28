@@ -124,6 +124,7 @@ func TestRegistryFile(t *testing.T) {
 
 // Names that could not be in a file, or would change what it says.
 func TestRegistryExportNames(t *testing.T) {
+	t.Parallel()
 	d := newRegistryDevice(t, writes)
 	d.set("A\\x\n[HKEY_LOCAL_MACHINE\\B]", adscodec.RegistryValue{Type: adscodec.RegistryBinary})
 	d.set("A", adscodec.RegistryValue{Name: "x\n\"y", Type: adscodec.RegistryBinary})
@@ -210,6 +211,7 @@ func TestRegistryImportRefused(t *testing.T) {
 }
 
 func TestRegistryExportFails(t *testing.T) {
+	t.Parallel()
 	d := newRegistryDevice(t, writes)
 	d.set("A", adscodec.RegistryValue{Name: "z", Type: adscodec.RegistryBinary})
 	for n := 1; n <= 3; n++ { // the value, that there is no other, and the first key

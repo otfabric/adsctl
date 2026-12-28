@@ -28,6 +28,7 @@ adsctl call 'Main.pump#Start' speed=21.5 --yes  # a method of a function block (
 adsctl route list                              # the clients the device answers
 adsctl info --tls-cert me.pem --tls-fingerprint "$FP"  # with Secure ADS (experimental)
 adsctl file read 'C:\Recipes\7.xml' 7.xml      # a file of the device (experimental)
+adsctl snapshot save before.json              # the persistent variables, to compare and restore (experimental)
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # a simulated device
 ```
 
@@ -103,6 +104,11 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl file append path local-file` | Adds to the end of a file (experimental) | **yes** |
 | `adsctl file rename path new-path` | Renames a file (experimental) | **yes** |
 | `adsctl file delete path` | Deletes one file (experimental) | **yes** |
+| `adsctl snapshot save file [pattern...]` | Saves the persistent variables of a PLC to a file (experimental) | no |
+| `adsctl snapshot inspect file [pattern...]` | Prints what is in a snapshot, without a device (experimental) | no |
+| `adsctl snapshot diff old new` | Compares two snapshots, without a device (experimental) | no |
+| `adsctl snapshot validate file` | Compares a snapshot with a PLC, and says what a restore would write and needs (experimental) | no |
+| `adsctl snapshot restore file` | Writes back what differs, after a backup, and verifies it (experimental) | **yes** |
 | `adsctl system state` | State and version of the TwinCAT system | no |
 | `adsctl system description` | What the device says about its hardware and system, as XML | no |
 | `adsctl system restart` | Starts TwinCAT again and waits until it runs (experimental) | **yes**, it stops every PLC program |

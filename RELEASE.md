@@ -2,6 +2,23 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.18.0
+
+**Date:** 2026-12-28
+**Previous release:** v0.17.0
+
+On go-ads v0.22.1. Save the persistent variables of a PLC, see what changed, and write them back. Commands, exit codes and JSON that existed are the same.
+
+### Added
+
+- **`snapshot save`**, `inspect`, `diff` and `validate` keep persistent variables in a file and compare them. `inspect` and `diff` need no device.
+- **`snapshot restore`** writes back what differs. It checks everything first, saves the values that it replaces, writes by handle, and reads them again. Another device, a PLC that runs and a device that does not tell about online changes or has no handles need a flag each; with the last one, handles still come first. Exit code 0 only when everything that had to be written is written and verified, and what `--exclude` left out is named.
+- `snapshot validate` tells apart whether the variables fit, whether the PLC is in a state for a restore, which flags a restore needs, and what only the restore can find out.
+
+These commands are experimental. They were tested with a simulated PLC and with Beckhoff's .NET server, and **not with a TwinCAT device**.
+
+---
+
 ## v0.17.0
 
 **Date:** 2026-12-28

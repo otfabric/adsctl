@@ -100,6 +100,7 @@ func TestAddresses(t *testing.T) {
 }
 
 func TestMemory(t *testing.T) {
+	t.Parallel()
 	conn := configured(t, specialDevice)
 	tried{0, "Inputs       %I       0xf020  16", []string{"memory"}}.run(t, conn)
 	tried{0, `"indexGroup": 61488,
@@ -229,6 +230,7 @@ func TestPointerOfTwoSizes(t *testing.T) {
 
 // What a write needs before it can fail, and then nothing is written.
 func TestSpecialNotSent(t *testing.T) {
+	t.Parallel()
 	s, address := counting(t)
 	if err := s.AddTypes(adscodec.DataType{Name: "ST", DataType: 65, Size: 2, Members: []adscodec.DataType{{Name: "a", Type: "INT", DataType: 2, Size: 2}}}); err != nil {
 		t.Fatal(err)
@@ -242,6 +244,7 @@ func TestSpecialNotSent(t *testing.T) {
 }
 
 func TestInUse(t *testing.T) {
+	t.Parallel()
 	s, address := counting(t)
 	one := adscodec.DataType{Name: "ARRAY [1..1] OF INT", Type: "INT", DataType: 2, Size: 2, Dimensions: []adscodec.Dimension{{Lower: 1, Length: 1}}}
 	if err := errors.Join(s.AddTypes(one, adscodec.DataType{Name: "ST_List", DataType: 65, Size: 6, Members: []adscodec.DataType{
@@ -302,6 +305,7 @@ func TestCallArguments(t *testing.T) {
 
 // Without sum commands, adsctl changes over only when it is told to.
 func TestSingleRequests(t *testing.T) {
+	t.Parallel()
 	_, address := refusing(t)
 	noSum := all(swap(adscodec.GroupSumRead, r701), swap(adscodec.GroupSumWrite, r701), swap(adscodec.GroupSumReadWrite, r701))
 	tap := func(edit func([]byte) []byte, more ...string) []string {
@@ -432,6 +436,7 @@ func TestVariantBytes(t *testing.T) {
 
 // Each request for the value of a VARIANT can fail, and the program can change meanwhile.
 func TestVariantReadFails(t *testing.T) {
+	t.Parallel()
 	s, address := counting(t)
 	if err := errors.Join(s.AddTypes(adscodec.DataType{Name: adscodec.VariantType, DataType: 65, Size: 24}),
 		s.AddSymbol(server.Symbol{Name: "Main.vv", Type: adscodec.VariantType}),
@@ -531,6 +536,7 @@ func TestServeSpecialConfig(t *testing.T) {
 
 // A device that tells less than the simulator does.
 func TestSpecialUnknown(t *testing.T) {
+	t.Parallel()
 	s, address := counting(t)
 	variant := adscodec.DataType{Name: adscodec.VariantType, DataType: 65, Size: 24}
 	raw := make([]byte, 32) // a value of a type with a GUID that nothing has
@@ -576,6 +582,7 @@ func TestSpecialUnknown(t *testing.T) {
 // of the time are long, since the size is what is tested: with the race detector and coverage
 // the command takes half a minute on a slow computer.
 func TestVariantTooLarge(t *testing.T) {
+	t.Parallel()
 	const elements = 50000
 	a, b := strings.Repeat("a", 200), strings.Repeat("b", 200)
 	s, address := counting(t)

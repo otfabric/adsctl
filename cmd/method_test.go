@@ -114,6 +114,7 @@ const otherTable = 0x203 // reads as another type table
 func to(address string) []string { return []string{"-H", address, "-t", "127.0.0.1.1.1"} }
 
 func TestMethods(t *testing.T) {
+	t.Parallel()
 	s, address := counting(t)
 	block(t, s)
 	code, out, errOut := run(t, append(to(address), "methods", "main.PUMP")...)
@@ -211,6 +212,7 @@ func changing(t *testing.T, s *server.Server, address string, n int) (*tap, *boo
 var start = []string{"call", "Main.pump#Start", "on=true", "speed=0.1", "mode=New", "id=5"}
 
 func TestCall(t *testing.T) {
+	t.Parallel()
 	s, address := counting(t)
 	calls := block(t, s)
 	with := func(id string) []string { return append(slices.Clone(start[:5]), "id="+id, "--yes") }
@@ -268,6 +270,7 @@ func TestCall(t *testing.T) {
 
 // Whatever error the device answers a call with, the method may have run.
 func TestCallErrorAnswer(t *testing.T) {
+	t.Parallel()
 	s, address := counting(t)
 	calls := block(t, s)
 	for i, id := range []string{"701", "711", "723", "745"} {
@@ -295,6 +298,7 @@ func calledHandle(b []byte) []byte {
 
 // The call is lost: it was sent once, and is not repeated.
 func TestCallNoAnswer(t *testing.T) {
+	t.Parallel()
 	s, address := counting(t)
 	block(t, s)
 	p := newTap(t, address, func(b []byte) []byte {
@@ -356,6 +360,7 @@ func TestCallAfterOnlineChange(t *testing.T) {
 
 // Without a counter of online changes nothing is called, unless that is allowed.
 func TestCallWithoutDetection(t *testing.T) {
+	t.Parallel()
 	s, address := refusing(t)
 	calls := block(t, s)
 	args := append(append(to(address), start...), "--yes", "--format=json")
@@ -371,6 +376,7 @@ func TestCallWithoutDetection(t *testing.T) {
 
 // A device that does not release the handle has acknowledged the call all the same.
 func TestCallNotReleased(t *testing.T) {
+	t.Parallel()
 	s, address := counting(t)
 	calls := block(t, s)
 	var handle []byte
@@ -391,6 +397,7 @@ func TestCallNotReleased(t *testing.T) {
 
 // Without the type table there is nothing to list and nothing to call.
 func TestCallNoTypes(t *testing.T) {
+	t.Parallel()
 	s, address := counting(t)
 	calls := block(t, s)
 	for _, args := range [][]string{{"methods", "Main.pump"}, append(slices.Clone(start), "--yes")} {
@@ -404,6 +411,7 @@ func TestCallNoTypes(t *testing.T) {
 // A device can describe methods in a way that go-ads cannot read, here with
 // another version of an entry. The values of the type are still readable.
 func TestMethodsUnreadable(t *testing.T) {
+	t.Parallel()
 	s, address := counting(t)
 	block(t, s)
 	a := &app{out: io.Discard, errOut: io.Discard, timeout: 5 * time.Second, logger: slog.New(slog.DiscardHandler)}

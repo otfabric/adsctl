@@ -20,6 +20,7 @@ import (
 )
 
 func TestCompareState(t *testing.T) {
+	t.Parallel()
 	s, address := plc(t)
 	check(t, address, []textCase{
 		{0, "Run (device state 0)\n", []string{"state", "--is", "run"}},

@@ -49,6 +49,11 @@ A command that ends by itself writes one document:
 | `file read` | `path`, `localFile`, `bytes` |
 | `file write`, `file append` | `path`, `outcome`, and the [report](#files) |
 | `file rename`, `file delete` | `path`, `outcome`, and for a rename `to` |
+| `snapshot save` | `file`, the keys of `snapshot inspect` but for `list`, and `missing`: a list of `name` and `reason` |
+| `snapshot inspect` | `netId`, `port`, `deviceName`, `deviceVersion`, `begin`, `end`, `by`, `commands`, `changing` (names that changed while they were saved), `variables` (their number), `complete`, `list`: the keys of a value in `read`, or `name`, `type` and `missing`, and `valuesLeftOut`: how many values were too long for the output, so that `list` has only the name and type of these |
+| `snapshot diff` | `counts`: how many variables have each [status](commands.md#snapshot-diff). `differences`: a list of `name`, `status`, `detail`, `old` and `new`, without those that are the same. `valuesLeftOut`: how many of `old` and `new` were too long for the output |
+| `snapshot validate` | The keys of `snapshot diff`, `adsStateName`, `sameAddress`, `onlineChangeDetection`, and what stands between the snapshot and a restore: [`compatible`, `stateSupported`, `needsFlags` and `notChecked`](commands.md#snapshot-validate) |
+| `snapshot restore` | `complete`: whether everything that had to be written of the selected variables is written and verified. `selected`: how many these are. `excluded`: the names of the others, which can still differ. `access`: `handle` or `address`, when there was something to write. `backupFile`. `writes`: a list of `name`, `outcome`, `verification` (`verified`, `differs_now` or `not_verified`), `error`, `old` and `new`. `covered`: names whose bytes a larger one in `writes` has. `valuesLeftOut` as in `snapshot diff`. `error` when it stopped |
 | `system state` | The keys of `state`, `version` (of TwinCAT), `restartIndex`, `platform`, `os`, `flags`, and `flagNames`, of the flags that are known |
 | `system restart` | `device`, the keys of `state` and `restartIndex` after the restart, `seconds`, `outcome` |
 | `system description` | `description`: the XML text |

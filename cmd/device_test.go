@@ -27,6 +27,7 @@ import (
 )
 
 func TestDevice(t *testing.T) {
+	t.Parallel()
 	conn, stop := device(t, "--name", "sim", "--allow-control")
 	for _, c := range []struct {
 		code int
@@ -153,6 +154,7 @@ func silent(t *testing.T) string {
 }
 
 func TestNoAnswer(t *testing.T) {
+	t.Parallel()
 	conn := []string{"-H", silent(t), "-t", "127.0.0.1.1.1", "--timeout", "100ms", "--format=json"}
 	for _, c := range []struct {
 		outcome string

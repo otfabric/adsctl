@@ -20,6 +20,7 @@ import (
 )
 
 func TestFileFind(t *testing.T) {
+	t.Parallel()
 	d := newFileDevice(t, server.FileOptions{})
 	deep := filepath.Join(d.dir, "Boot", "deep")
 	long := filepath.Join(append([]string{d.dir, "long"}, slices.Repeat([]string{strings.Repeat("d", 62)}, 4)...)...)
