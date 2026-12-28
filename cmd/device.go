@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/adsmqtt"
+	"github.com/otfabric/go-ads/adsserial"
 	"github.com/otfabric/go-ads/ams"
 	"github.com/otfabric/go-ads/client"
 
@@ -37,7 +39,9 @@ type target struct {
 	tls                  clientTLS
 	mqtt                 mqttFlags
 	broker               *adsmqtt.Config // with ADS over MQTT
-	local                string          // the router of this machine, in place of host and source
+	serial               serialFlags
+	line                 *serialLine // with ADS over a serial line
+	local                string      // the router of this machine, in place of host and source
 	set                  *pflag.FlagSet
 }
 
@@ -61,6 +65,7 @@ func (t *target) flags(cmd *cobra.Command) {
 	f.BoolVar(&t.single, "single-requests", false, "Send a request for each item in place of an ADS sum command, for a device that has none")
 	t.tls.flags(cmd)
 	t.mqtt.flags(f, cmd, true)
+	t.serial.flags(f, cmd)
 	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-notification-length"}, cobra.ShellCompDirectiveNoFileComp))
 	for _, name := range []string{"host", "target", "source", "local-router"} {
 		_ = cmd.RegisterFlagCompletionFunc(name, cobra.NoFileCompletions)
@@ -73,7 +78,7 @@ func (t *target) options(a *app) (ams.Addr, []client.Option, error) {
 	if err := t.atLocalRouter(local); err != nil {
 		return ams.Addr{}, nil, err
 	}
-	if err := t.atBroker(a); err != nil {
+	if err := cmp.Or(t.atLine(), t.atBroker(a)); err != nil {
 		return ams.Addr{}, nil, err
 	}
 	if t.host == "" || t.target == "" {
@@ -118,9 +123,25 @@ func (t *target) options(a *app) (ams.Addr, []client.Option, error) {
 	return addr, opts, nil
 }
 
+// atLine puts a serial line in the place of host, when one is asked for.
+func (t *target) atLine() error {
+	line, err := t.serial.line()
+	if err != nil || line == nil {
+		return err
+	}
+	if wanted, err := t.tls.wanted(); wanted || err != nil {
+		return errs.New(errs.Usage, "usage", "--serial has no Secure ADS: leave out the flags and variables for TLS")
+	}
+	if t.source == "" {
+		return errs.New(errs.Usage, "usage", "--serial needs --source, the AMS address of adsctl: a line has no IP address to make one from")
+	}
+	t.host, t.line = t.serial.port, line
+	return nil
+}
+
 // atBroker puts an MQTT broker in the place of host, when one is asked for.
 func (t *target) atBroker(a *app) error {
-	mqtt, err := t.mqtt.wanted("host", "local-router")
+	mqtt, err := t.mqtt.wanted("host", "local-router", "serial")
 	if err != nil || !mqtt {
 		return err
 	}
@@ -139,8 +160,11 @@ func (t *target) atBroker(a *app) error {
 	return err
 }
 
-// dial connects to the router, or to the broker.
+// dial connects to the router, to the broker, or over the serial line.
 func (t *target) dial(ctx context.Context, opts []client.Option) (*client.Client, error) {
+	if t.line != nil {
+		return adsserial.Dial(ctx, t.line.open, t.line.Config, opts...)
+	}
 	if t.broker != nil {
 		return adsmqtt.Dial(ctx, *t.broker, opts...)
 	}
@@ -148,6 +172,9 @@ func (t *target) dial(ctx context.Context, opts []client.Option) (*client.Client
 }
 
 func (t *target) dialSession(ctx context.Context, wait client.Reconnect, opts []client.Option) (*client.Session, error) {
+	if t.line != nil {
+		return adsserial.DialSession(ctx, t.line.open, t.line.Config, wait, opts...)
+	}
 	if t.broker != nil {
 		return adsmqtt.DialSession(ctx, *t.broker, wait, opts...)
 	}
@@ -178,6 +205,9 @@ func (t *target) atLocalRouter(local bool) error {
 
 // notConnected adds a hint to the error of a first connection.
 func (t *target) notConnected(err error) error {
+	if t.line != nil {
+		return serialHint(err, t.host)
+	}
 	if t.broker != nil {
 		return brokerHint(err)
 	}
@@ -201,6 +231,10 @@ func (t *target) notAnswered(err error, c *client.Client) error {
 			hinted := *e
 			if t.set.Changed("local-router") {
 				hinted.Hint = "the router of this machine gave adsctl an address, and there was no answer at all: does --target exist, and is there a route to it?"
+				return &hinted
+			}
+			if t.line != nil {
+				hinted.Hint = "opened the serial port, and there was no answer at all: does the device speak ADS on this line, with the same speed, format and addresses?"
 				return &hinted
 			}
 			if t.broker != nil {

@@ -97,6 +97,10 @@ A command that ends by itself writes one document:
 | `ethercat frames reset`, `ethercat clocks start`, `stop`, `clear` | `outcome` |
 | `ethercat datagram` | `type`, `position`, `register`, `hex`, `workingCounter`, `outcome` |
 | `ethercat coe list` | `address`, `objects`: a list of indexes |
+| `axis list` | `axes`: a list of `id`, `name`, `nameHex`, `type`, `typeNumber`, `cycle`, `unit`, `unitHex`; `errors` by the ID of an axis |
+| `axis status` | `axis`, as in the list; `state`: `error`, `position`, `setPosition`, `velocity`, `setVelocity`, `overridePercent`, `lag`, `torque`, `setTorque`, `statusWord`, `controlWord`; `status`: `ready`, `failed`, `errorCode`, `flags`, a list of names, `motion`, `motionNumber`, `mode`, `homing`, `coupling`, `monitoring`; `errors` as in `system info`. A value that is not a number is a string, such as `"NaN"` |
+| `axis watch` | Lines with the record `sample`: `time`, the keys of `state`, and `lost`, how many samples were lost before it |
+| `axis reset`, `axis stop` | `axis`, `outcome` |
 | `request` | `indexGroup`, `indexOffset`, `hex`: the answer, `outcome` |
 
 ### Files

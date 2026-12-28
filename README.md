@@ -31,6 +31,7 @@ adsctl file read 'C:\Recipes\7.xml' 7.xml      # a file of the device (experimen
 adsctl snapshot save before.json              # the persistent variables, to compare and restore (experimental)
 adsctl project backup machine.zip             # the boot project, to compare and restore (experimental)
 adsctl info --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.pem --source 192.0.2.30.1.1 -t 192.0.2.10.1.1  # through an MQTT broker (experimental)
+adsctl state --serial /dev/ttyUSB0 --source 192.0.2.30.1.1 -t 192.0.2.10.1.1  # over a serial line (experimental)
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # a simulated device
 ```
 
@@ -157,6 +158,11 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl ethercat datagram type position register [hex]` | Sends an EtherCAT datagram to the bus (experimental) | **yes** |
 | `adsctl ethercat coe list\|read\|write` | Objects of a slave (experimental) | `write` |
 | `adsctl ethercat soe read\|write` | Parameters of a servo drive (experimental) | `write` |
+| `adsctl axis list` | Axes of the NC with type, cycle time and unit (experimental) | no |
+| `adsctl axis status id` | Position, velocity, flags and error of an axis (experimental) | no |
+| `adsctl axis watch id` | Its state as it changes over time (experimental) | no |
+| `adsctl axis reset id` | Resets the error of an axis (experimental) | **yes**, a machine can start again |
+| `adsctl axis stop id` | Stops an axis; no safety function (experimental) | **yes** |
 | `adsctl request` | One ADS ReadWrite request with your own bytes | **yes**, it depends on the index group |
 | `adsctl serve` | Simulates a device, or several behind one address, on TCP or at an MQTT broker, and passes requests on to real ones by rules | its own symbols, or those of a TwinCAT project |
 | `adsctl version` | Prints the version | |

@@ -28,6 +28,12 @@ Start with `adsctl doctor` and the address of the device, or with `adsctl info -
 - **A timeout, and the broker is fine**: nobody answered. Compare the network name, letter by letter, and the NetID with `adsctl discover --mqtt`. The device also has to let the NetID in `--source` in.
 - **The connection comes and goes**: somebody else uses the same `--mqtt-client-id`.
 
+## ADS over a serial line does not work
+
+- **`cannot use the serial port`**: the port does not exist, another program has it, or you may not use it. On Linux, the user usually has to be in the group `dialout`.
+- **A timeout with the hint about this line**: speed, format or addresses differ from those of the device, two wires are not crossed, or the device does not speak ADS there.
+- **Some requests work, and longer ones end the connection or are an error**: a request or an answer has 223 bytes at most.
+
 ## `--local-router` does not work
 
 | What you see | What to do |

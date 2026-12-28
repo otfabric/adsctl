@@ -14,7 +14,13 @@ require (
 require (
 	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/otfabric/go-ads/adsserial v0.1.0
+	github.com/otfabric/go-serial v0.7.0
 	golang.org/x/net v0.55.0 // indirect
 	golang.org/x/sync v0.19.0 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 )
+
+replace github.com/otfabric/go-ads => /private/tmp/claude-501/s/467861358036/scratchpad/gt25
+
+replace github.com/otfabric/go-ads/adsserial => /private/tmp/claude-501/s/467861358036/scratchpad/serialmod
