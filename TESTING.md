@@ -4,7 +4,8 @@
 |---|---|
 | `make check` | Everything the pull request gate runs, except the release platforms and the interoperability tests |
 | `make test` | Tests with the race detector, `e2e` among them |
-| `make e2e` | Builds the binary and tests processes, signals, blocked and closed pipes, and exit codes |
+| `make vet` | `go vet` for this machine, for 32-bit Linux (`GOARCH=arm`) and for Windows |
+| `make e2e` | Builds the binary with the race detector and tests processes, signals, blocked and closed pipes, and exit codes |
 | `make fuzz` | Runs the fuzz targets for 10 s each (`FUZZTIME`) |
 | `make interop` | Interoperability tests; needs Docker |
 | `make coverage coverage-pkg-check` | The coverage gates: 85 % in total, 70 % per package |
@@ -14,7 +15,7 @@ No test needs hardware, and none was run against a TwinCAT device.
 
 ## Prerequisites
 
-Go 1.26 or later, [golangci-lint](https://golangci-lint.run/) and [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) for `make check`. `make interop` needs Docker, and pulls the images. `make interop` sets `INTEROP_REQUIRED=1`: an image that cannot be pulled fails the tests then. Without the variable, `go test -tags interop ./interop` skips them.
+Go 1.26 or later, a C compiler for the race detector, [golangci-lint](https://golangci-lint.run/) and [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) for `make check`. `make interop` needs Docker, and pulls the images. `make interop` sets `INTEROP_REQUIRED=1`: an image that cannot be pulled fails the tests then. Without the variable, `go test -tags interop ./interop` skips them.
 
 ## What each kind of test shows
 
@@ -28,6 +29,12 @@ There are four kinds. They do not show the same thing.
 | Recordings and files of other programs | `cmd/capture_test.go`, `cmd/testdata/regedit` | none | See [Recordings](#recordings) |
 
 The end-to-end tests of `cmd` run whole commands in the process, on a loopback port. `e2e` builds the binary and runs it as a process.
+
+- **The binary has the race detector in it.** A data race in a process of `e2e` ends that process with a report, and the test fails. `e2e` runs several processes against one `adsctl serve`, a device with Secure ADS behind a forwarding router, and a signal in the middle of a request. `TestNotices` compares [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with the modules in the binary: a dependency that changes needs its line there.
+- **A test checks what the device has afterwards**, and not only the exit code: after a write, the value at the server or a read through another way, and the events of `adsctl serve`. A refused command is checked for its text or its JSON error, and for the value that stayed.
+- **No goroutine stays after a command.** `cmd/goroutines_test.go` compares the goroutines of adsctl, go-ads, go-serial and the MQTT library before and after `serve` and `watch`, and the tests of `cmd` fail as a whole when one is left at their end. [ARCHITECTURE.md](ARCHITECTURE.md#goroutines) names the two that end only with the process.
+- **A serial port of the system.** On Linux and macOS, `cmd/serialline_test.go` runs `read`, `write`, `state` and `watch` with `--serial` over a pseudo-terminal, so the port is opened and set up by go-serial as a real one is. Other platforms have the tests with a pipe only. A pseudo-terminal has no baud rate and no parity: no test shows that these settings reach a device.
+- **A wait is for a condition**, not for a time: a test that needs another process or goroutine to have done something asks until it has, with a limit.
 
 `cmd/reconnect_test.go` injects failures: a relay between adsctl and the device cuts and refuses connections, a device behind a router gets another program with the same or other types, a program changes without notice, and the output stops until samples are lost. Each checks the exit code, the order of samples and gaps, and that the numbers of the summary add up. An overflow at the same moment as `--count`, `--duration` or a signal is forced by output that is blocked until the queue is full.
 
@@ -65,7 +72,7 @@ The commands for the services of the system, which are `registry`, `diagnosis`, 
 
 `snapshot save`, `snapshot validate` and `snapshot restore` run against the .NET server with `--single-requests`, for two variables. That server has no sum commands and no counter of online changes, so this shows the reads and writes one by one, and nothing about a restore on TwinCAT.
 
-These commands and flags are tested with devices made with go-ads only, and with no reference: `snapshot inspect` and `snapshot diff`, which need no device; all of `project`; all of `axis`; `--serial`, with go-ads at both ends of a pipe; `route enable` and `route disable`; and `capture`, as [Recordings](#recordings) says.
+These commands and flags are tested with devices made with go-ads only, and with no reference: `snapshot inspect` and `snapshot diff`, which need no device; all of `project`; all of `axis`; `--serial`, with go-ads at both ends of a pipe or a pseudo-terminal; `route enable` and `route disable`; and `capture`, as [Recordings](#recordings) says.
 
 `memory`, the inputs and outputs, `VARIANT`, unions, `write --pointer` and the elements in use of an array are tested against devices made with go-ads only, and so is `control`, except `control stop`, which the .NET server takes; `route add` and `route remove` against a device made with go-ads; a search by broadcast on the loopback address only.
 
@@ -78,11 +85,11 @@ There is no recording of a TwinCAT device in this repository.
 
 ## Coverage
 
-`make coverage` counts every package of the module in one profile, and fails below 85 %. `make coverage-pkg-check` fails when a package is below 70 %. `codecov.yml` has the same 85 % for the project, with 1 % of tolerance, and 70 % for the lines of a change. It excludes no file, and neither does the Makefile. The interoperability tests have a build tag and add nothing to the number.
+`make coverage` counts every package of the module in one profile, and fails below 85 %. `make coverage-pkg-check` fails when a package is below 70 %. `codecov.yml` has the same 85 % for the project, with 1 % of tolerance, and 90 % for the lines of a change. It excludes no file, and neither does the Makefile. The interoperability tests have a build tag and add nothing to the number.
 
 ## A finding of the fuzzer
 
-The fuzz targets are `FuzzValue`, `FuzzStructure` and `FuzzParseJSON` in `cmd`. `make fuzz` finds them by itself, and CI runs each for 10 s.
+The fuzz targets are `FuzzValue`, `FuzzStructure` and `FuzzParseJSON` in `cmd`. `make fuzz` finds them by itself, and CI runs each for 10 s. The workflow `Nightly` runs each for 5 minutes every night, and keeps an input that fails as an artifact.
 
 1. Go writes the input that failed to `cmd/testdata/fuzz/<target>/<name>`, and prints the command that runs it again: `go test -run '<target>/<name>' ./cmd`.
 2. Correct the code, not the target, and run that command until it passes.

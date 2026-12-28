@@ -156,8 +156,8 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl ethercat set-state state [address]` | Asks a master or a slave for another state (experimental) | **yes**, outputs can go off |
 | `adsctl ethercat frames reset`, `adsctl ethercat clocks start\|stop\|clear` | Resets counters, or runs statistics (experimental) | **yes** |
 | `adsctl ethercat datagram type position register [hex]` | Sends an EtherCAT datagram to the bus (experimental) | **yes** |
-| `adsctl ethercat coe list\|read\|write` | Objects of a slave (experimental) | `write` |
-| `adsctl ethercat soe read\|write` | Parameters of a servo drive (experimental) | `write` |
+| `adsctl ethercat coe list\|read\|write` | Objects of a slave (experimental) | **yes** for `write` |
+| `adsctl ethercat soe read\|write` | Parameters of a servo drive (experimental) | **yes** for `write` |
 | `adsctl capture summary file` | Explains a recording of ADS traffic: who asked what, how long it took, what failed (experimental) | no |
 | `adsctl capture list file` | Each request of a recording, or those that failed, were slow or had no answer (experimental) | no |
 | `adsctl axis list` | Axes of the NC with type, cycle time and unit (experimental) | no |
@@ -189,6 +189,7 @@ A command that can change a device sends nothing without `--yes`, and no passwor
 | [LIMITATIONS.md](LIMITATIONS.md) | What adsctl cannot do |
 | [TESTING.md](TESTING.md) | Tests, what each kind shows, and the implementations adsctl is tested against |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How a command is built, and how a change gets its outcome |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | The modules in a binary, and their licences |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [RELEASE.md](RELEASE.md) | |
 
 ## License
