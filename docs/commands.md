@@ -588,7 +588,7 @@ After an error, look at [what is known about the file](exitcodes.md#what-happene
 
 ## snapshot inspect
 
-`adsctl snapshot inspect before.json 'Main.*'` prints where a snapshot is from, and its variables, or those that a pattern names as a whole. It needs no device.
+`adsctl snapshot inspect before.json 'Main.*'` prints where a snapshot is from, and its variables, or those that a pattern names as a whole. It needs no device. When all values together take more than 4 MiB as a table or 16 MiB as JSON, the rest is left out: each variable is still listed, a warning and `valuesLeftOut` have the number, and the exit code is 7. Name fewer variables then.
 
 ## snapshot diff
 
@@ -607,7 +607,18 @@ After an error, look at [what is known about the file](exitcodes.md#what-happene
 
 ## snapshot validate
 
-`adsctl snapshot validate before.json` compares every variable of a snapshot with a PLC, writes nothing, and says what a restore would write and which flags it needs. `OLD` is the snapshot and `NEW` the device. The exit code is 0 when no variable stops a restore, also when values differ, and 11 when one does. `--exclude` leaves variables out.
+`adsctl snapshot validate before.json` compares every variable of a snapshot with a PLC, writes nothing, and says what a restore would write. `OLD` is the snapshot and `NEW` the device. `--exclude` leaves variables out.
+
+What it says about a restore are four things, and the JSON has a key for each:
+
+| Key | Meaning |
+|---|---|
+| `compatible` | No variable stops a restore. False when one is missing, read-only, of another type, or has no value in the snapshot |
+| `stateSupported` | The PLC is in Stop or Run. In any other state, no flag makes a restore possible |
+| `needsFlags` | The flags that a restore needs with this device, as it is now |
+| `notChecked` | What only the restore finds out, before it writes: `handles`, whether the device gives one for each variable, and `overlapping_variables`, whether variables that share bytes agree |
+
+The exit code is 11 when `compatible` or `stateSupported` is false, and 0 otherwise, also when values differ or flags are needed. 0 is no promise that a restore works.
 
 ## snapshot restore
 
@@ -617,17 +628,17 @@ adsctl compares every variable first, and opens those that differ. When one is m
 
 | Flag | Meaning |
 |---|---|
-| `--exclude pattern` | Leaves out variables that stop the restore, or that shall stay. Repeatable |
+| `--exclude pattern` | Leaves out variables that stop the restore, or that shall stay. They are neither compared nor written, and the result names them. Repeatable |
 | `--other-device` | The snapshot is of another AMS NetID or port |
 | `--while-running` | The PLC runs. Its program can change a value again, or work with half of them |
 | `--allow-undetected-online-change` | The device has no counter of [online changes](#online-changes). Only while nobody changes the PLC program |
-| `--allow-unverified-addresses` | The device gives no handles. adsctl then writes by index group and offset, which can be those of another variable after an online change |
+| `--allow-unverified-addresses` | Allows addresses with a device that has no handles at all, which are index group and offset, and can be those of another variable after an online change. Handles come first all the same. When the device gives some handles, refuses them, or does not answer, nothing is written. As in [`sum write`](#sum-write) |
 | `--backup-file file` | Name of the backup. By default that of the snapshot, with `.before-` and the time |
 
-- **There is no undo.** adsctl saves the values that it replaces to a snapshot first and reads that file back. When that fails, it writes nothing. No flag turns this off. Restore the backup to go back.
-- It is not atomic. adsctl writes by handle. Before each request that writes, also with `--single-requests`, it looks at the state of the PLC and the revision of its program, and stops when they changed. The device can still change between that look and the write.
+- **There is no undo.** adsctl saves the values that it replaces to a snapshot first and reads that file back. When that fails, also because the disk does not confirm the file or its name, it writes nothing. No flag turns this off. Restore the backup to go back.
+- It is not atomic. adsctl writes by handle, and `access` in the JSON says whether it did. Before each request that writes, also with `--single-requests`, it looks at the state of the PLC and the revision of its program, and stops when they changed. The device can still change between that look and the write.
 - Nothing is sent twice. After a write without a valid answer, nothing more is sent.
-- Each variable is read again. An `accepted` write is one that the device acknowledged; `verified` says that the value was there afterwards. **The exit code is 0 only when all are both**, and 7 otherwise.
+- Each variable is read again. An `accepted` write is one that the device acknowledged; `verified` says that the value was there afterwards. **The exit code is 0 only when all are both**, and 7 otherwise. That and `complete` are about the selected variables: `excluded` names the others, which can still differ.
 - TwinCAT writes persistent data to disk when it stops, or when the program asks for it. A restore does not make the values outlive a power failure.
 
 ## system state

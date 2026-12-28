@@ -7,11 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -138,6 +140,21 @@ func TestSnapshot(t *testing.T) {
 		{0, "needs --while-running", []string{"snapshot", "validate", at("a.json")}},
 		{errs.ExitUsage, "--while-running", []string{"snapshot", "restore", at("a.json"), "--yes"}},
 		{0, "1 of 1 variables", []string{"snapshot", "restore", at("a.json"), "--yes", "--while-running", "--exclude", "Main.axis"}},
+		{0, `"--while-running"`, []string{"snapshot", "validate", at("a.json"), "--format", "json"}},
+	})
+	// Main.axis still differs: what was left out is named, and the rest is complete.
+	restore := []string{"snapshot", "restore", at("a.json"), "--yes", "--while-running", "--exclude", "Main.axis"}
+	check(t, address, []textCase{
+		{0, "the device has the values of the 1 selected variables\n1 variables were excluded, not compared and not written: Main.axis", restore},
+		{0, "\"complete\": true,\n    \"selected\": 1,\n    \"excluded\": [\n      \"Main.axis\"\n    ]", append(restore, "--format", "json")},
+	})
+	// In no other state is a restore possible, whatever the flags.
+	s.SetState(adscodec.DeviceState{ADS: adscodec.StateConfig})
+	check(t, address, []textCase{
+		{errs.ExitOther, "NOT possible in this state", []string{"snapshot", "validate", at("a.json")}},
+		{errs.ExitOther, "\"compatible\": true,\n    \"stateSupported\": false,\n    \"needsFlags\": [],", []string{"snapshot", "validate", at("a.json"), "--format", "json"}},
+		{errs.ExitUsage, "NOT possible in this state", []string{"snapshot", "restore", at("a.json")}},
+		{errs.ExitUsage, "it is in Config", restore},
 	})
 }
 
@@ -199,12 +216,30 @@ func TestSnapshotNoHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	noHandle := func() string { return newTap(t, address, swap(adscodec.GroupHandleByName, 0x7777)).address }
+	agreed := "--allow-unverified-addresses"
 	restore := []string{"snapshot", "restore", name, "--yes"}
 	check(t, noHandle(), []textCase{{errs.ExitInvalidInput, "Main.count: no handle", restore}})
 	check(t, noHandle(), []textCase{{errs.ExitInvalidInput, "needs --allow-unverified-addresses", restore}})
 	check(t, address, []textCase{{0, "= 9 ", []string{"read", "Main.count"}}})
-	check(t, noHandle(), []textCase{{0, "1 of 1 variables are written and verified", append(restore, "--allow-unverified-addresses")}})
+	check(t, noHandle(), []textCase{{0, "1 of 1 variables are written and verified, by address", append(restore, agreed)}})
 	check(t, address, []textCase{{0, "= 7 ", []string{"read", "Main.count"}}})
+
+	// With a device that has handles, the flag changes nothing.
+	for _, flags := range [][]string{nil, {agreed}} {
+		if err := s.SetValue("Main.count", []byte{9, 0, 0, 0}); err != nil {
+			t.Fatal(err)
+		}
+		check(t, address, []textCase{{0, `"access": "handle"`, append(append(restore, "--format", "json"), flags...)}})
+	}
+	// Only one of two has no handle: nothing is written.
+	if err := errors.Join(s.SetValue("Main.count", []byte{9, 0, 0, 0}), s.SetValue("Main.axis", []byte{0, 0, 0, 0, 1, 0, 0, 0})); err != nil {
+		t.Fatal(err)
+	}
+	first := newTap(t, address, func(b []byte) []byte {
+		return bytes.Replace(b, le(adscodec.GroupHandleByName), le(0x7777), 1)
+	})
+	check(t, first.address, []textCase{{errs.ExitInvalidInput, "has some or refused them", append(restore, agreed)}})
+	check(t, address, []textCase{{0, "= 9 ", []string{"read", "Main.count"}}})
 }
 
 // A variable that cannot be read is named, and the exit code says that the file lacks it.
@@ -271,6 +306,81 @@ func TestSnapshotIncomplete(t *testing.T) {
 	}
 }
 
+// The name of a file lasts only when its directory is on the disk. Not every file system can
+// do that, and one that fails is no such file system.
+func TestSyncDir(t *testing.T) {
+	broken := &os.PathError{Op: "sync", Path: "d", Err: syscall.EIO}
+	for _, c := range []struct{ err, want error }{{nil, nil}, {&os.PathError{Op: "sync", Path: "d", Err: syscall.EINVAL}, nil}, {syscall.ENOTSUP, nil}, {broken, broken}} {
+		if err := syncDir(t.TempDir(), func(*os.File) error { return c.err }); !errors.Is(err, c.want) {
+			t.Errorf("%v: %v, want %v", c.err, err, c.want)
+		}
+	}
+	// A directory in which files can be made and that cannot be opened.
+	dir := t.TempDir()
+	s, address := kept(t, 851)
+	name, backup := filepath.Join(t.TempDir(), "a.json"), filepath.Join(dir, "b.json")
+	check(t, address, []textCase{{0, "saved 2", []string{"snapshot", "save", name}}})
+	if err := errors.Join(s.SetValue("Main.count", []byte{9, 0, 0, 0}), os.Chmod(dir, 0o300)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	check(t, address, []textCase{
+		{errs.ExitInternal, "may not last a power failure", []string{"snapshot", "restore", name, "--yes", "--backup-file", backup}},
+		{0, "= 9 ", []string{"read", "Main.count"}},
+	})
+}
+
+// The values of a result have a limit together. The variables stay, and what is left out is
+// counted.
+func TestShown(t *testing.T) {
+	types, err := adscodec.NewTypes(nil, adscodec.TypeLimits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	y := adscodec.Symbol{Name: "Main.a", Type: "INT", Size: 2, DataType: 2}
+	for _, asJSON := range []bool{false, true} {
+		size := len("258")
+		if asJSON {
+			size = len("0201") + len("258") + 2*len("Main.aINT")
+		}
+		l := &shown{limit: 2 * size, left: 2 * size, json: asJSON}
+		for i := range 4 {
+			if v := l.value(types, y, []byte{2, 1}); (v != nil) != (i < 2) || l.text(v, []byte{2, 1}) != map[bool]string{true: "258", false: "(not shown)"}[i < 2] {
+				t.Errorf("JSON %t, value %d: %+v", asJSON, i, v)
+			}
+		}
+		if l.dropped != 2 || l.value(types, y, nil) != nil || l.dropped != 2 || l.text(nil, nil) != "-" {
+			t.Errorf("JSON %t: %+v", asJSON, l)
+		}
+	}
+	// 5 MiB as text: more than the table of a snapshot has, and the JSON has it.
+	s := &snapshot.Snapshot{Types: types, Taken: snapshot.Taken{Begin: time.Now(), End: time.Now(), By: "test"}, Device: snapshot.Device{Address: ams.Addr{Port: 851}}}
+	for i := range 5 {
+		long := adscodec.Symbol{Name: "Main.s" + string(rune('0'+i)), Type: "STRING(1048575)", DataType: 30, Size: 1 << 20}
+		s.Variables = append(s.Variables, snapshot.Variable{Symbol: long, Data: append(bytes.Repeat([]byte{'x'}, 1<<20-1), 0)})
+	}
+	name := filepath.Join(t.TempDir(), "a.json")
+	if err := keep(s, name, false); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := run(t, "snapshot", "inspect", name); code != errs.ExitPartial || len(out) > 5<<20 || !strings.Contains(out, "(not shown)") || !strings.Contains(errOut, "values are not shown") {
+		t.Errorf("exit %d, %d bytes, %s", code, len(out), errOut)
+	}
+	if code, out, errOut := run(t, "snapshot", "inspect", name, "--format", "json"); code != 0 || !strings.Contains(out, `"valuesLeftOut": 0`) {
+		t.Errorf("exit %d, %d bytes, %s", code, len(out), errOut)
+	}
+	for i := range 11 { // of more than 10 names, the rest is a number
+		s.Variables = append(s.Variables, snapshot.Variable{Symbol: adscodec.Symbol{Name: fmt.Sprint("M.v", i)}})
+	}
+	p := &snapshot.Plan{}
+	for _, v := range s.Variables[5:] {
+		p.Variables = append(p.Variables, snapshot.Difference{Name: v.Symbol.Name, Status: snapshot.LeftOut})
+	}
+	if out, text := (&app{errOut: io.Discard}).newSnapshotRestore(s, &snapshot.Result{Plan: p}, "", nil); len(out.Excluded) != 11 || out.Selected != 0 || !strings.Contains(text, "M.v9 and 1 more") {
+		t.Errorf("%+v, %s", out, text)
+	}
+}
+
 // What the result says of a restore that did not go to its end.
 func TestSnapshotRestoreResult(t *testing.T) {
 	y := adscodec.Symbol{Name: "Main.a", Type: "INT", Size: 2, DataType: 2}
@@ -281,21 +391,22 @@ func TestSnapshotRestoreResult(t *testing.T) {
 	s := &snapshot.Snapshot{Types: types, Variables: []snapshot.Variable{{Symbol: y, Data: []byte{1, 0}}}}
 	r := &snapshot.Result{Covered: []string{"Main.a.x"}, Plan: &snapshot.Plan{Variables: []snapshot.Difference{{Name: "Main.a", Status: snapshot.Differs, Old: []byte{1, 0}, New: []byte{2, 0}}}},
 		Writes: []snapshot.Write{{Name: "Main.a", Outcome: snapshot.Refused, Verification: snapshot.NotVerified, Err: adscodec.CodeAccessDenied}}}
-	out, text := newSnapshotRestore(s, r, "b.json", nil)
+	a := &app{errOut: io.Discard}
+	out, text := a.newSnapshotRestore(s, r, "b.json", nil)
 	doc, err := json.Marshal(out)
 	if err != nil || out.Complete || !strings.Contains(text, "NOT complete") || !strings.Contains(text, "refused") ||
 		!strings.Contains(string(doc), `"verification":"not_verified","error":{"kind":"permission"`) || !strings.Contains(string(doc), `"covered":["Main.a.x"]`) {
 		t.Errorf("%s\n%s, %v", text, doc, err)
 	}
 	r.Writes[0].Outcome, r.Writes[0].Verification = snapshot.Written, snapshot.Verified
-	if out, _ := newSnapshotRestore(s, r, "b.json", context.Canceled); out.Complete || out.Error == nil {
+	if out, _ := a.newSnapshotRestore(s, r, "b.json", context.Canceled); out.Complete || out.Error == nil {
 		t.Errorf("%+v", out)
 	}
 	for _, c := range []struct {
 		err  error
 		want error
 	}{{nil, nil}, {adscodec.CodeBusy, errs.ErrPartial}, {context.Canceled, errs.ErrStopped}} {
-		out, _ := newSnapshotRestore(s, r, "b.json", c.err)
+		out, _ := a.newSnapshotRestore(s, r, "b.json", c.err)
 		if err := out.end(c.err); !errors.Is(err, c.want) {
 			t.Errorf("%v: %v", c.err, err)
 		}
