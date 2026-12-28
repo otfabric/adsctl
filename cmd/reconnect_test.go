@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -563,8 +564,14 @@ func TestWatchOverflowAndEnd(t *testing.T) {
 				out := &script{steps: []step{{`"type":"sample"`, func() {
 					// One is on this line, one waits for it, 256 are in the queue. After the
 					// overflow no more come, because it ends the subscription.
-					for last := uint64(0); s.Stats().Notifications < 259 || s.Stats().Notifications > last; time.Sleep(time.Second) {
-						last = s.Stats().Notifications
+					subscribed := func() bool {
+						return slices.ContainsFunc(s.Clients(), func(c server.ClientInfo) bool { return c.Subscriptions > 0 })
+					}
+					for begin := time.Now(); s.Stats().Notifications < 259 || subscribed(); time.Sleep(5 * time.Millisecond) {
+						if time.Since(begin) > 40*time.Second {
+							t.Error("the subscription did not overflow and end")
+							break
+						}
 					}
 					if strings.Contains(c.end, "signal") {
 						cancel()

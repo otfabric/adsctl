@@ -89,6 +89,25 @@ func serveWith(t *testing.T, args ...string) (string, func() string) {
 
 const route = "127.0.0.1.1.1=127.0.0.1"
 
+// eventually runs a command until its output is what the test waits for: for
+// what another process or goroutine does in its own time. limits are the
+// values of --timeout or --duration to try, each longer than the one before,
+// so that a machine that is slow gets its time and one that is not loses none.
+func eventually(t *testing.T, flag string, limits []string, good func(code int, stdout, stderr string) bool, args ...string) {
+	t.Helper()
+	var code int
+	var out, errOut string
+	for _, limit := range limits {
+		if code, out, errOut = run(t, append(append([]string{}, args...), flag, limit)...); good(code, out, errOut) {
+			return
+		}
+	}
+	t.Errorf("%v with %s up to %s: exit %d, %q, stderr %q", args, flag, limits[len(limits)-1], code, out, errOut)
+}
+
+// growing are time limits for eventually.
+var growing = []string{"200ms", "1s", "5s", "15s"}
+
 // device serves symbols of several types and returns the flags to reach it.
 func device(t *testing.T, args ...string) (conn []string, stop func() string) {
 	t.Helper()

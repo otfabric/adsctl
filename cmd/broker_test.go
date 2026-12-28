@@ -208,3 +208,12 @@ func topicMatches(filter, topic string) bool {
 	}
 	return len(f) == len(t)
 }
+
+// drop ends the connection of one client, and leaves the others.
+func (b *broker) drop(clientID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if m := b.members[clientID]; m != nil {
+		_ = m.conn.Close()
+	}
+}

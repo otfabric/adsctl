@@ -77,7 +77,10 @@ func TestWaitForRestart(t *testing.T) {
 			return
 		}
 		go func() { _ = r.Serve(ln) }()
-		time.Sleep(600 * time.Millisecond)
+		// The PLC comes once the router has answered that it has none.
+		for begin := time.Now(); r.Stats().Requests == 0 && time.Since(begin) < 20*time.Second; {
+			time.Sleep(5 * time.Millisecond)
+		}
 		s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
 		if err == nil {
 			err = r.Add(s)

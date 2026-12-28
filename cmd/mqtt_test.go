@@ -56,7 +56,7 @@ func TestMQTT(t *testing.T) {
 	want(0, "Main.x = 8", b.client("watch", "Main.x", "--count", "1")...)
 	want(0, "Main.x = 8", b.client("watch", "Main.x", "--count", "1", "--reconnect")...)
 	want(0, "Router         "+b.ln.Addr().String(), b.client("info")...)
-	want(0, mqttDevice, b.flags("discover", "--timeout", "200ms")...)
+	eventually(t, "--timeout", growing, func(code int, out, _ string) bool { return code == 0 && strings.Contains(out, mqttDevice) }, b.flags("discover")...)
 	want(5, "is the device on the network Line1", b.flags("state", "--source", "192.0.2.77.1.1", "-t", mqttDevice, "--timeout", "300ms")...)
 	b.serveNothing(t)
 	want(4, "no connection to the MQTT broker", "state", "--mqtt", "127.0.0.1:1", "--mqtt-network", "n", "--mqtt-insecure-plain", "--source", mqttClient, "-t", mqttDevice)
@@ -191,10 +191,10 @@ func TestServeSaysGoodbye(t *testing.T) {
 	b := startBroker(t)
 	_, stop := b.serveDevice(t)
 	for _, online := range []string{"yes", "no"} {
-		_, out, _ := run(t, b.flags("discover", "--timeout", "100ms")...)
-		if rest, ok := strings.CutPrefix(strings.Join(strings.Fields(out), " "), "NETID ONLINE NAME TWINCAT SYSTEM "+mqttDevice+" "); !ok || !strings.HasPrefix(rest, online+" ") {
-			t.Errorf("want online %s: %s", online, out)
-		}
+		eventually(t, "--timeout", growing, func(code int, out, _ string) bool {
+			rest, ok := strings.CutPrefix(strings.Join(strings.Fields(out), " "), "NETID ONLINE NAME TWINCAT SYSTEM "+mqttDevice+" ")
+			return code == 0 && ok && strings.HasPrefix(rest, online+" ")
+		}, b.flags("discover")...)
 		stop()
 	}
 }

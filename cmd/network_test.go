@@ -134,11 +134,14 @@ func TestDiscover(t *testing.T) {
 	t.Parallel()
 	b := newBox(t)
 	want := "ADDRESS          NETID          VERSION   OS  NAME\n" + b.udp + "  127.0.0.1.1.1  3.1.4026  -   BOX\n"
-	for _, args := range [][]string{{b.udp}, {"--broadcast", b.udp, "--timeout", "300ms"}} {
-		if code, out, errOut := run(t, append([]string{"discover"}, args...)...); code != 0 || strings.Join(strings.Fields(out), " ") != strings.Join(strings.Fields(want), " ") {
-			t.Errorf("%v: exit %d, %q, %q", args, code, out, errOut)
-		}
+	same := func(code int, out, _ string) bool {
+		return code == 0 && strings.Join(strings.Fields(out), " ") == strings.Join(strings.Fields(want), " ")
 	}
+	if code, out, errOut := run(t, "discover", b.udp); !same(code, out, errOut) {
+		t.Errorf("exit %d, %q, %q", code, out, errOut)
+	}
+	// A search by broadcast listens for as long as --timeout says.
+	eventually(t, "--timeout", growing, same, "discover", "--broadcast", b.udp)
 	_, out, _ := run(t, "discover", b.udp, "--format=json")
 	var doc struct {
 		Command string
