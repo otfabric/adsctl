@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -86,7 +87,7 @@ func layoutTypes(types []serveType, symbols []serveSymbol) ([]adscodec.DataType,
 func (l *layout) place(name string) (placed, error) {
 	if n, err := adscodec.SizeOf(name); err == nil {
 		id, err := adscodec.DataTypeID(name)
-		p := placed{uint32(n), uint32(n), id}
+		p := placed{byteSize(n), byteSize(n), id}
 		if v, _ := adscodec.DecodeValue(name, make([]byte, n)); v == "" { // a string aligns its characters
 			p.align = 1
 			if strings.HasPrefix(strings.ToUpper(name), "W") {
@@ -163,7 +164,7 @@ func (l *layout) declare(t serveType) (e adscodec.DataType, p placed, err error)
 }
 
 func (l *layout) structure(e adscodec.DataType, members []serveMember, union bool) (adscodec.DataType, placed, error) {
-	end, align := uint64(0), uint64(1)
+	end, size, align := uint64(0), uint32(0), uint32(1)
 	up := func(n, to uint64) uint64 { return (n + to - 1) / to * to }
 	names := map[string]bool{}
 	for _, m := range members {
@@ -181,12 +182,15 @@ func (l *layout) structure(e adscodec.DataType, members []serveMember, union boo
 			at = 0
 		}
 		e.Members = append(e.Members, adscodec.DataType{Name: m.Name, Type: m.Type, Comment: m.Comment, Offset: uint32(at), Size: p.size, DataType: p.id})
-		end, align = max(end, at+uint64(p.size)), max(align, uint64(p.align))
-		if end > maxTypeSize {
+		end, align = max(end, at+uint64(p.size)), max(align, p.align)
+		// The structure ends where its own alignment does, which is what has to fit.
+		whole := up(end, uint64(align))
+		if whole > maxTypeSize {
 			return e, p, errs.Invalid("more than %d bytes", maxTypeSize)
 		}
+		size = uint32(whole)
 	}
-	return e, placed{uint32(up(end, align)), uint32(align), typeIDOther}, nil
+	return e, placed{size, align, typeIDOther}, nil
 }
 
 // typeFlagAddress marks a type that is an address.
@@ -205,7 +209,7 @@ func (l *layout) array(bounds, element string) (e adscodec.DataType, p placed, e
 		return e, p, err
 	}
 	e.Type = element
-	size := uint64(p.size)
+	size, fits := uint64(p.size), p.size
 	for text := range strings.SplitSeq(bounds, ",") {
 		m := dimensionText.FindStringSubmatch(text)
 		if m == nil {
@@ -216,12 +220,14 @@ func (l *layout) array(bounds, element string) (e adscodec.DataType, p placed, e
 		if err1 != nil || err2 != nil || high < low {
 			return e, p, errs.Invalid("array bounds %q", text)
 		}
-		n := uint64(high - low + 1)
-		if size *= n; size > maxTypeSize {
+		// Both bounds have 32 bits and high is not under low, so the count is 1 to 2^32.
+		n := uint64(max(high-low, 0)) + 1
+		if size *= n; n > math.MaxUint32 || size > maxTypeSize {
 			return e, p, errs.Invalid("more than %d bytes", maxTypeSize)
 		}
+		fits = uint32(size)
 		e.Dimensions = append(e.Dimensions, adscodec.Dimension{Lower: int32(low), Length: uint32(n)})
 	}
-	p.size = uint32(size)
+	p.size = fits
 	return e, p, nil
 }

@@ -26,7 +26,7 @@ func parseState(s string) (adscodec.State, error) {
 			return n, nil
 		}
 	}
-	n, err := parseUint("state", s, 16)
+	n, err := parseUint16("state", s)
 	if err != nil {
 		return 0, errs.Invalid("state %q: want a name such as run or config, or a number of at most 16 bits", s)
 	}

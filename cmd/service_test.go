@@ -435,6 +435,9 @@ func TestServicesArguments(t *testing.T) {
 		{3, "parameter", []string{"ethercat", "soe", "write", "1", "x", "1", "--type", "INT", "--yes"}},
 		{2, "--group and --offset go together", []string{"request", "--yes"}},
 		{3, "--length", []string{"request", "-g", "1", "-o", "1", "-l", "x", "--yes"}},
+		// A length is an int of the library, on 32-bit platforms too: 31 bits, as read --length.
+		{3, `--length "2147483648": want a number of at most 31 bits`, []string{"request", "-g", "1", "-o", "1", "-l", "2147483648", "--yes"}},
+		{3, `--length "0x80000000": want a number of at most 31 bits`, []string{"read", "-g", "1", "-o", "1", "-l", "0x80000000"}},
 		{3, "--hex", []string{"request", "-g", "1", "-o", "1", "--hex", "x", "--yes"}},
 		{2, "add --yes", []string{"request", "-g", "1", "-o", "1"}},
 		{4, "connection refused", []string{"router", "status"}},

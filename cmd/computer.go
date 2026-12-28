@@ -199,7 +199,7 @@ operating system may not work.`,
 	}, atSystem, func(args []string) (asked, error) {
 		cores := client.SharedCores{Reset: args[0] == "reset", Confirm: true}
 		if !cores.Reset {
-			n, err := parseUint("cores", args[0], 16)
+			n, err := parseUint16("cores", args[0])
 			if err != nil {
 				return nil, err
 			}
@@ -323,10 +323,11 @@ func (t *given) show(name string, b []byte) (value, error) {
 	if t.typ == "" {
 		return v, nil
 	}
-	if n, _ := adscodec.SizeOf(t.typ); n != len(b) {
+	n, _ := adscodec.SizeOf(t.typ)
+	if n != len(b) {
 		return v, errs.New(errs.Protocol, "invalid_answer", "%s has %d bytes, and %s has %d", name, len(b), t.typ, n)
 	}
-	return newValue(nil, adscodec.Symbol{Name: name, Type: t.typ, Size: uint32(len(b))}, b), nil
+	return newValue(nil, adscodec.Symbol{Name: name, Type: t.typ, Size: byteSize(n)}, b), nil
 }
 
 // parse returns the bytes for the text of a value.
@@ -366,17 +367,17 @@ func (o *object) dictionary(where string, args []string) (func(*client.Client, a
 
 func (o *object) name(text string) (client.Object, string, error) {
 	index, sub, found := strings.Cut(text, ":")
-	i, err := parseUint("index", index, 16)
+	i, err := parseUint16("index", index)
 	if err != nil {
 		return client.Object{}, "", err
 	}
-	s := uint64(0)
+	s := uint8(0)
 	if found {
-		if s, err = parseUint("subindex", sub, 8); err != nil {
+		if s, err = parseUint8("subindex", sub); err != nil {
 			return client.Object{}, "", err
 		}
 	}
-	return client.Object{Index: uint16(i), Subindex: uint8(s), Complete: o.complete}, fmt.Sprintf("%#04x:%02x", i, s), nil
+	return client.Object{Index: i, Subindex: s, Complete: o.complete}, fmt.Sprintf("%#04x:%02x", i, s), nil
 }
 
 func (o *object) reads(a *app, cmd *cobra.Command, where string) *cobra.Command {

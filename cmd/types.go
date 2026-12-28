@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -428,7 +429,7 @@ func (r *renderer) string(s string) {
 			continue
 		}
 		for _, u := range utf16.Encode([]rune{c}) {
-			r.add(`\u` + hex.EncodeToString([]byte{byte(u >> 8), byte(u)}))
+			r.add(`\u` + hex.EncodeToString(binary.BigEndian.AppendUint16(nil, u)))
 		}
 	}
 }

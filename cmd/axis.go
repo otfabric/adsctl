@@ -31,11 +31,11 @@ are those that Beckhoff documents; no device was tested.`, "  adsctl axis list -
 }
 
 func parseAxis(s string) (uint32, error) {
-	n, err := parseUint("axis", s, 32)
+	n, err := parseUint32("axis", s)
 	if err == nil && (n == 0 || n > adscodec.MaxAxisID) {
 		err = errs.New(errs.Usage, "usage", "axis %d: the ID is from 1 to %d", n, adscodec.MaxAxisID)
 	}
-	return uint32(n), err
+	return n, err
 }
 
 type axisInfo struct {

@@ -418,6 +418,7 @@ func TestServeTypesRefused(t *testing.T) {
 		`{"types":[{"name":"A","base":"REAL","values":{"x":1}}]}`:                                                                                "enumeration",
 		`{"types":[{"name":"A","members":[{"name":"x","type":"ARRAY [0..9999999] OF BYTE"},{"name":"y","type":"ARRAY [1..9999999] OF BYTE"}]}]}`: "more than",
 		`{"symbols":[{"name":"a","type":"ARRAY [0..99999999] OF INT"}]}`:                                                                         "more than",
+		`{"symbols":[{"name":"a","type":"ARRAY [-2147483648..2147483647] OF BYTE"}]}`:                                                            "more than", // 2^32 elements: one more than a length holds
 		`{"symbols":[{"name":"a","type":"ARRAY [2..1] OF INT"}]}`:                                                                                "array bounds",
 		`{"symbols":[{"name":"a","type":"ARRAY [x] OF INT"}]}`:                                                                                   "want lower..upper",
 		`{"symbols":[{"name":"a","type":"ARRAY [0..1] OF INT","value":[1]}]}`:                                                                    "1 elements, want 2",

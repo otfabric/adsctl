@@ -436,7 +436,7 @@ func controlled(name string) (adscodec.State, error) {
 			return s, nil
 		}
 	}
-	n, err := parseUint("state", name, 16)
+	n, err := parseUint16("state", name)
 	if err != nil {
 		return 0, errs.New(errs.Usage, "usage", "state %q: want run, stop, reset, config or reconfig, or a number of at most 16 bits", name)
 	}
@@ -586,12 +586,11 @@ func (l *location) parse() (group, offset uint32, err error) {
 	if l.group == "" || l.offset == "" {
 		return 0, 0, errs.New(errs.Usage, "usage", "--group and --offset go together")
 	}
-	g, err := parseUint("--group", l.group, 32)
-	if err != nil {
+	if group, err = parseUint32("--group", l.group); err != nil {
 		return 0, 0, err
 	}
-	o, err := parseUint("--offset", l.offset, 32)
-	return uint32(g), uint32(o), err
+	offset, err = parseUint32("--offset", l.offset)
+	return group, offset, err
 }
 
 // located is the value at an index group and offset.
@@ -615,7 +614,7 @@ func (a *app) readLocation(cmd *cobra.Command, t *target, l *location, length st
 			return errs.New(errs.Unsupported, "unsupported_type", "%w: read the bytes with --length", err)
 		}
 	} else {
-		u, err := parseUint("--length", length, 31)
+		u, err := parseLength("--length", length)
 		if err != nil {
 			return err
 		}

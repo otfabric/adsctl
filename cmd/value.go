@@ -19,18 +19,73 @@ import (
 	"github.com/otfabric/adsctl/internal/output"
 )
 
-// parseUint takes decimal and 0x numbers. A leading zero is not octal.
-func parseUint(what, s string, bits int) (uint64, error) {
-	digits, base := s, 10
+// radix returns the digits of a number and their base: decimal, or hex after 0x. A leading
+// zero is not octal.
+func radix(s string) (string, int) {
 	if len(s) > 2 && (s[:2] == "0x" || s[:2] == "0X") {
-		digits, base = s[2:], 16
+		return s[2:], 16
 	}
+	return s, 10
+}
+
+func notNumber(what, s string, bits int) error {
+	return errs.Invalid("%s %q: want a number of at most %d bits, decimal or 0x", what, s, bits)
+}
+
+// parseUint takes decimal and 0x numbers.
+func parseUint(what, s string, bits int) (uint64, error) {
+	digits, base := radix(s)
 	n, err := strconv.ParseUint(digits, base, bits)
 	if err != nil {
-		return 0, errs.Invalid("%s %q: want a number of at most %d bits, decimal or 0x", what, s, bits)
+		return 0, notNumber(what, s, bits)
 	}
 	return n, nil
 }
+
+// parseUint8, parseUint16 and parseUint32 are parseUint for a number of that many bits, in the
+// type that holds them: the conversion stands next to the parsing that makes it fit.
+func parseUint8(what, s string) (uint8, error) {
+	digits, base := radix(s)
+	n, err := strconv.ParseUint(digits, base, 8)
+	if err != nil {
+		return 0, notNumber(what, s, 8)
+	}
+	return uint8(n), nil
+}
+
+func parseUint16(what, s string) (uint16, error) {
+	digits, base := radix(s)
+	n, err := strconv.ParseUint(digits, base, 16)
+	if err != nil {
+		return 0, notNumber(what, s, 16)
+	}
+	return uint16(n), nil
+}
+
+func parseUint32(what, s string) (uint32, error) {
+	digits, base := radix(s)
+	n, err := strconv.ParseUint(digits, base, 32)
+	if err != nil {
+		return 0, notNumber(what, s, 32)
+	}
+	return uint32(n), nil
+}
+
+// parseLength takes a number of bytes. It has 31 bits, so that it is an int on every
+// platform, 32-bit ones included, and a length of ADS.
+func parseLength(what, s string) (uint32, error) {
+	digits, base := radix(s)
+	n, err := strconv.ParseUint(digits, base, 31)
+	if err != nil {
+		return 0, notNumber(what, s, 31)
+	}
+	return uint32(n), nil
+}
+
+// byteSize is the size of an elementary type, or of bytes that were compared with one, as
+// the 32 bits that ADS has for a size. No such size comes near the ends; one that did would
+// be the nearest end, not another number.
+func byteSize(n int) uint32 { return uint32(min(uint64(max(n, 0)), math.MaxUint32)) }
 
 // parseHex takes hex digits, with or without spaces between the bytes.
 func parseHex(what, s string) ([]byte, error) {

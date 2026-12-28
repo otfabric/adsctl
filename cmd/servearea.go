@@ -179,7 +179,7 @@ func withVariants(entries []adscodec.DataType) []adscodec.DataType {
 	for _, name := range []string{"BOOL", "BYTE", "WORD", "DWORD", "LWORD", "SINT", "USINT", "INT", "UINT", "DINT", "UDINT", "LINT", "ULINT", "REAL", "LREAL"} {
 		n, _ := adscodec.SizeOf(name)
 		id, _ := adscodec.DataTypeID(name)
-		entries = append(entries, adscodec.DataType{Name: name, DataType: id, Size: uint32(n)})
+		entries = append(entries, adscodec.DataType{Name: name, DataType: id, Size: byteSize(n)})
 	}
 	entries = append(entries, adscodec.DataType{Name: adscodec.VariantType, DataType: typeIDOther, Size: 24})
 	call := func(typ *string) { // it by the name that clients know

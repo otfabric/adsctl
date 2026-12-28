@@ -122,10 +122,10 @@ more.`,
 		if args[0] == "all" {
 			return resetLatencies, nil
 		}
-		n, err := parseUint("core", args[0], 32)
+		n, err := parseUint32("core", args[0])
 		return func(ctx context.Context, c *client.Client, id ams.NetID) (string, any, error) {
-			l, err := c.Realtime(id).ResetLatency(ctx, uint32(n))
-			shown := latency{uint32(n), l.Current, l.Maximum, l.Limit}
+			l, err := c.Realtime(id).ResetLatency(ctx, n)
+			shown := latency{n, l.Current, l.Maximum, l.Limit}
 			return "reset the latency of core " + args[0] + ": " + shown.String(), struct {
 				latency
 				outcome
@@ -184,11 +184,11 @@ func resetLatencies(ctx context.Context, c *client.Client, id ams.NetID) (string
 }
 
 func taskPort(s string) (uint16, error) {
-	n, err := parseUint("port", s, 16)
+	n, err := parseUint16("port", s)
 	if err == nil && n == 0 {
 		err = errs.Invalid("port 0: want the AMS port of a task, such as 350")
 	}
-	return uint16(n), err
+	return n, err
 }
 
 func newRealtimeTaskCmd(a *app) *cobra.Command {
@@ -383,11 +383,11 @@ found is how many there are.`,
 		}
 		var kind [4]uint16
 		for i, p := range parts {
-			n, err := parseUint("PCI number", p, 16)
+			n, err := parseUint16("PCI number", p)
 			if err != nil {
 				return nil, err
 			}
-			kind[i] = uint16(n)
+			kind[i] = n
 		}
 		return func(ctx context.Context, c *client.Client, id ams.NetID) (string, any, error) {
 			list, found, err := c.RouterService(id).SearchPCI(ctx, adscodec.PCIID{Vendor: kind[0], Device: kind[1], SubVendor: kind[2], SubSystem: kind[3]})
