@@ -143,7 +143,7 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl ethercat coe list\|read\|write` | Objects of a slave (experimental) | `write` |
 | `adsctl ethercat soe read\|write` | Parameters of a servo drive (experimental) | `write` |
 | `adsctl request` | One ADS ReadWrite request with your own bytes | **yes**, it depends on the index group |
-| `adsctl serve` | Simulates a device, or several behind one address | its own symbols |
+| `adsctl serve` | Simulates a device, or several behind one address | its own symbols, or those of a TwinCAT project |
 | `adsctl version` | Prints the version | |
 | `adsctl completion` | Generates a shell completion script | |
 

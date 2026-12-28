@@ -804,7 +804,7 @@ A file that `adstool` exported has the bytes of each `dword` the other way round
 
 ## serve
 
-`adsctl serve` simulates a device, or several behind one address. See [serve.md](serve.md).
+`adsctl serve` simulates a device, or several behind one address, with symbols of your own or [those of a TwinCAT project](serve.md#a-twincat-project). See [serve.md](serve.md).
 
 ## version
 
@@ -830,6 +830,16 @@ adsctl symbols
 adsctl write Main.counter 6 --yes
 adsctl read Main.counter Main.name
 ```
+
+### Try it with your own project
+
+TwinCAT writes a `.tmc` file when it builds a PLC project. `serve` plays a device with its symbols, all zero at first:
+
+```sh
+adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project Plc.tmc --project-writable
+```
+
+[serve.md](serve.md#a-twincat-project) says what it does not have.
 
 ### Look at the health of a device
 

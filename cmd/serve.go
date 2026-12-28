@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -48,10 +49,11 @@ type serveDevice struct {
 	Symbols []serveSymbol `json:"symbols"`
 	Areas   []serveArea   `json:"areas"`
 	Version *serveVersion `json:"version"`
+	Project *serveProject `json:"project"`
 }
 
 func (d serveDevice) empty() bool {
-	return d.Address == "" && d.Name == "" && d.Types == nil && d.Symbols == nil && d.Areas == nil && d.Version == nil
+	return d.Address == "" && d.Name == "" && d.Types == nil && d.Symbols == nil && d.Areas == nil && d.Version == nil && d.Project == nil
 }
 
 // defaultName is that of a device without another one.
@@ -155,7 +157,19 @@ func readConfig(name string) (c serveConfig, err error) {
 	if _, err := d.Token(); !errors.Is(err, io.EOF) {
 		return c, errs.Invalid("--config %s: text after the document", name)
 	}
+	c.beside(name)
+	for i := range c.Devices {
+		c.Devices[i].beside(name)
+	}
 	return c, nil
+}
+
+// beside looks for the project next to the configuration file, and not in the directory
+// that adsctl was started in.
+func (d *serveDevice) beside(config string) {
+	if d.Project != nil && !filepath.IsAbs(d.Project.File) {
+		d.Project.File = filepath.Join(filepath.Dir(config), d.Project.File)
+	}
 }
 
 type eventRecord struct {
@@ -189,10 +203,10 @@ func newEvent(e server.Event) (eventRecord, string) {
 }
 
 func newServeCmd(a *app) *cobra.Command {
-	var listen, discover, address, name, config string
+	var listen, discover, address, name, config, tmcFile string
 	var symbols, routes, compat []string
 	var protect serverTLS
-	var anyClient, allowControl bool
+	var anyClient, allowControl, writable bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Play an ADS device with virtual symbols",
@@ -203,10 +217,11 @@ It lets in only the clients named with --route: an AMS NetID and the IP address 
 connects from. ADS cannot prove either. Clients can write symbols with rw only, and
 change the ADS state with --allow-control only.
 
-Symbols come from --symbol name:type[:rw][=value], or from the JSON file of
---config, which can also declare structures and enumerations, and several devices
-behind one address (docs/serve.md).`,
+Symbols come from --symbol name:type[:rw][=value], from the .tmc file of a TwinCAT
+project with --project, or from the JSON file of --config, which can also declare
+structures and enumerations, and several devices behind one address (docs/serve.md).`,
 		Example: `  adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5
+  adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project Plc.tmc --project-writable
   adsctl serve --config device.json --listen 192.0.2.10:48898`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -227,7 +242,7 @@ behind one address (docs/serve.md).`,
 				if !c.empty() {
 					return errs.Invalid("--config %s: devices, or one device next to the routes, not both", config)
 				}
-				for _, n := range []string{"address", "name", "symbol"} {
+				for _, n := range []string{"address", "name", "symbol", "project"} {
 					if cmd.Flags().Changed(n) {
 						return errs.New(errs.Usage, "usage", "--%s is for one device, and the file has a list of devices", n)
 					}
@@ -238,6 +253,15 @@ behind one address (docs/serve.md).`,
 			}
 			if c.Name == "" || cmd.Flags().Changed("name") {
 				c.Name = name
+			}
+			if cmd.Flags().Changed("project") {
+				c.Project = &serveProject{File: tmcFile}
+			}
+			if writable {
+				if c.Project == nil {
+					return errs.New(errs.Usage, "usage", "--project-writable needs a project")
+				}
+				c.Project.Writable = true
 			}
 			for _, s := range symbols {
 				sym, err := parseSymbol(s)
@@ -273,6 +297,8 @@ behind one address (docs/serve.md).`,
 	f.StringVar(&address, "address", "127.0.0.1.1.1:851", "AMS `address` of the device, NetID[:port]")
 	f.StringVar(&name, "name", defaultName, "Name of the device, at most 16 bytes")
 	f.StringVar(&config, "config", "", "JSON `file` with the device, or with several")
+	f.StringVar(&tmcFile, "project", "", "Types and symbols of a TwinCAT project, from its .tmc `file`")
+	f.BoolVar(&writable, "project-writable", false, "Let clients write the symbols of the project")
 	f.StringArrayVar(&symbols, "symbol", nil, "Symbol `name:type[:rw][=value]`; repeatable")
 	f.StringArrayVar(&routes, "route", nil, "Client to let in, `netid=ip`; repeatable")
 	f.StringSliceVar(&compat, "compat", nil, "Accept a known `deviation`: dotnet-add-notification")
@@ -280,57 +306,102 @@ behind one address (docs/serve.md).`,
 	f.BoolVar(&allowControl, "allow-control", false, "Let clients change the ADS state")
 	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-add-notification"}, cobra.ShellCompDirectiveNoFileComp))
 	_ = cmd.RegisterFlagCompletionFunc("config", cobra.FixedCompletions([]string{"json"}, cobra.ShellCompDirectiveFilterFileExt))
+	_ = cmd.RegisterFlagCompletionFunc("project", cobra.FixedCompletions([]string{"tmc"}, cobra.ShellCompDirectiveFilterFileExt))
 	for _, n := range []string{"listen", "discovery", "address", "name", "symbol", "route"} {
 		_ = cmd.RegisterFlagCompletionFunc(n, cobra.NoFileCompletions)
 	}
 	return cmd
 }
 
-// device makes one of the devices.
-func (d serveDevice) device(opts []server.Option, control bool) (*server.Server, error) {
-	addr, err := parseAddr("address", d.Address, plcPort)
+// device makes one of the devices, and returns how many symbols it has.
+func (a *app) device(d serveDevice, opts []server.Option, control bool) (*server.Server, int, error) {
+	s, p, err := d.server(opts, control)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	s, err := server.New(addr, append([]server.Option{server.WithInfo(d.info())}, opts...)...)
-	if err != nil {
-		return nil, errs.Invalid("%w", err)
-	}
-	entries, err := layoutTypes(d.Types, d.Symbols)
-	if err != nil {
-		return nil, err
-	}
-	if d.findVariants() {
-		entries = withVariants(entries)
-	}
-	types, err := adscodec.NewTypes(entries, adscodec.TypeLimits{})
-	if err = errors.Join(err, s.AddTypes(entries...)); err != nil {
-		return nil, errs.Invalid("types: %w", err)
-	}
-	for _, sym := range d.Symbols {
-		v, err := sym.symbol(types)
-		if err != nil {
-			return nil, err
+	n := len(d.Symbols)
+	if p != nil {
+		n += len(p.symbols)
+		if p.left != 0 {
+			a.warn("%s", p.note())
 		}
-		if err = s.AddSymbol(v); err == nil && sym.VariantType != "" {
-			err = sym.setVariant(s, types)
-		}
-		if err != nil {
-			return nil, errs.Invalid("%w", err)
+		for _, v := range d.Symbols {
+			if v.Type == "" { // a value for one of the project
+				n--
+			}
 		}
 	}
-	for _, area := range d.Areas {
-		if err := area.add(s); err != nil {
-			return nil, errs.Invalid("area %q: %w", area.Area, err)
-		}
-	}
-	if control {
+	return s, n, nil
+}
+
+func (d serveDevice) server(opts []server.Option, control bool) (*server.Server, *project, error) {
+	s, p, err := d.described(opts)
+	if err == nil && control {
 		s.HandleControl(func(_ context.Context, r server.Request) ([]byte, error) {
 			s.SetState(adscodec.DeviceState{ADS: r.ADSState, Device: r.DeviceState})
 			return nil, nil
 		})
 	}
-	return s, nil
+	return s, p, err
+}
+
+// described makes the device with its types, symbols and areas.
+func (d serveDevice) described(opts []server.Option) (*server.Server, *project, error) {
+	addr, err := parseAddr("address", d.Address, plcPort)
+	if err != nil {
+		return nil, nil, err
+	}
+	s, err := server.New(addr, append([]server.Option{server.WithInfo(d.info())}, opts...)...)
+	if err != nil {
+		return nil, nil, errs.Invalid("%w", err)
+	}
+	entries, err := layoutTypes(d.Types, d.Symbols)
+	if err != nil {
+		return nil, nil, err
+	}
+	if d.findVariants() {
+		entries = withVariants(entries)
+	}
+	var p *project
+	if d.Project != nil {
+		if p, err = readProject(d.Project.File); err != nil {
+			return nil, nil, err
+		}
+		entries = p.typesWith(entries)
+	}
+	types, err := adscodec.NewTypes(entries, adscodec.TypeLimits{})
+	if err = errors.Join(err, s.AddTypes(entries...)); err != nil {
+		return nil, nil, errs.Invalid("types: %w", err)
+	}
+	if p != nil {
+		if err := s.AddSymbols(p.symbols, d.Project.Writable); err != nil {
+			return nil, nil, errs.Invalid("project: %w", err)
+		}
+	}
+	for _, sym := range d.Symbols {
+		if p != nil && sym.Type == "" {
+			if err := p.setValue(s, types, sym); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
+		v, err := sym.symbol(types)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err = s.AddSymbol(v); err == nil && sym.VariantType != "" {
+			err = sym.setVariant(s, types)
+		}
+		if err != nil {
+			return nil, nil, errs.Invalid("%w", err)
+		}
+	}
+	for _, area := range d.Areas {
+		if err := area.add(s); err != nil {
+			return nil, nil, errs.Invalid("area %q: %w", area.Area, err)
+		}
+	}
+	return s, p, nil
 }
 
 // netID returns the NetID of the device, which is that of the router for TLS.
@@ -411,7 +482,7 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, protect
 		if d.Address == "" { // --address is the default of a single one
 			return errs.Invalid("device %d of the file has no address", i+1)
 		}
-		s, err := d.device(opts, control)
+		s, n, err := a.device(d, opts, control)
 		if err == nil {
 			err = router.Add(s)
 		}
@@ -424,8 +495,8 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, protect
 		if i == 0 {
 			first = s.Addr()
 		}
-		symbols += len(d.Symbols)
-		list, names = append(list, servedDevice{s.Addr().String(), d.Name, len(d.Symbols)}), append(names, s.Addr().String())
+		symbols += n
+		list, names = append(list, servedDevice{s.Addr().String(), d.Name, n}), append(names, s.Addr().String())
 	}
 	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", c.Listen)
 	if err != nil {
@@ -436,7 +507,7 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, protect
 		text += ", Secure ADS with the certificate " + fingerprint
 	}
 	if discover != "" {
-		conn, r, err := responder(ctx, discover, first.NetID, list[0].Name, devices[0].info())
+		conn, r, err := responder(ctx, discover, first.NetID, list[0].Name, fingerprint, devices[0].info())
 		if err != nil {
 			_ = ln.Close()
 			return err
@@ -484,8 +555,8 @@ func (a *app) serve(ctx context.Context, discover string, c serveConfig, protect
 
 // responder answers discovery requests for the device. It refuses requests for
 // routes: the server takes its routes when it starts.
-func responder(ctx context.Context, address string, id ams.NetID, name string, i adscodec.DeviceInfo) (net.PacketConn, *discovery.Responder, error) {
-	r, err := discovery.NewResponder(discovery.Info{NetID: id, Name: name, Version: discovery.Version{Major: i.Major, Minor: i.Minor, Build: i.Build}}, nil)
+func responder(ctx context.Context, address string, id ams.NetID, name, fingerprint string, i adscodec.DeviceInfo) (net.PacketConn, *discovery.Responder, error) {
+	r, err := discovery.NewResponder(discovery.Info{NetID: id, Name: name, Version: discovery.Version{Major: i.Major, Minor: i.Minor, Build: i.Build}, Fingerprint: fingerprint}, nil)
 	if err != nil {
 		return nil, nil, err
 	}
