@@ -51,9 +51,9 @@ func TestClassify(t *testing.T) {
 		{adscodec.CodeInvalidData, 6, "ads_error", Refused},
 		{adscodec.CodeTransModeNotSupported, 8, "unsupported", Refused},
 		// A router or a device that says that somebody behind it did not answer in time.
-		{fmt.Errorf("x: %w", adscodec.CodeDeviceTimeout), 5, "timeout", Unknown},
-		{adscodec.CodeClientTimeoutElapsed, 5, "timeout", Unknown},
-		{adscodec.ReturnCode(10060), 5, "timeout", Unknown},
+		{fmt.Errorf("x: %w", adscodec.CodeDeviceTimeout), 5, "device_timeout", Unknown},
+		{adscodec.CodeClientTimeoutElapsed, 5, "device_timeout", Unknown},
+		{adscodec.ReturnCode(10060), 5, "device_timeout", Unknown},
 		// A router that has no connection to the device, or lost it.
 		{adscodec.CodeHostUnreachable, 4, "device_unreachable", Refused},
 		{adscodec.ReturnCode(10053), 4, "device_unreachable", Unknown},

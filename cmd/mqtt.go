@@ -261,7 +261,7 @@ func brokerHint(err error) error {
 	case e.Kind == errs.Internal: // the broker answered with another refusal, or not with MQTT
 		e.Kind, e.Code = errs.Transport, "network"
 	}
-	if e.Hint == "" && (e.Kind == errs.Timeout || e.Kind == errs.Transport) {
+	if e.Hint == "" && e.Unanswered() {
 		e.Hint = "no connection to the MQTT broker: check --mqtt, the network, --mqtt-ca, the login, and its right to the topics of --mqtt-network"
 	}
 	return &e

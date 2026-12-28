@@ -118,6 +118,17 @@ func (e *Error) Unwrap() error { return e.cause }
 // ExitCode returns the exit code of the process for e.
 func (e *Error) ExitCode() int { return exitCodes[e.Kind] }
 
+// Answered reports whether the error is an ADS error that a router or the
+// device sent: the request arrived somewhere, whatever the kind of the error
+// is. A timeout or a lost connection of adsctl itself is not answered.
+func (e *Error) Answered() bool { return e.ADSError != nil }
+
+// Unanswered reports whether adsctl got no answer at all: a timeout or a
+// failure of the transport that is not an ADS error of a router or the device.
+func (e *Error) Unanswered() bool {
+	return !e.Answered() && (e.Kind == Timeout || e.Kind == Transport)
+}
+
 // New returns an error of a kind.
 func New(kind Kind, code, format string, args ...any) *Error {
 	err := fmt.Errorf(format, args...)
@@ -305,7 +316,9 @@ func Classify(err error) *Error {
 		case adscodec.CodeAccessDenied:
 			set(Permission, "access_denied")
 		case adscodec.CodeDeviceTimeout, adscodec.CodeClientTimeoutElapsed, codeConnectionTimeout:
-			set(Timeout, "timeout") // somebody behind the router did not answer in time
+			// Somebody behind the router did not answer in time. The code is not
+			// "timeout": that one is for a request of adsctl without any answer.
+			set(Timeout, "device_timeout")
 		case adscodec.CodeHostUnreachable, codeConnectionAborted, codeConnectionReset:
 			set(Transport, "device_unreachable") // the router has no connection to the device, or lost it
 		default:

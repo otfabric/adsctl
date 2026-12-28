@@ -213,7 +213,7 @@ func (t *target) notConnected(err error) error {
 	}
 	e := *errs.Classify(err)
 	switch {
-	case e.Hint != "" || e.Kind != errs.Timeout && e.Kind != errs.Transport:
+	case e.Hint != "" || !e.Unanswered():
 	case t.set.Changed("local-router"):
 		e.Hint = "no AMS router at " + t.host + " of this machine: is TwinCAT started? For a router somewhere else, use --host, or --local-router=ADDRESS for another place on this machine"
 	case t.tls.cert != "":
@@ -227,7 +227,7 @@ func (t *target) notConnected(err error) error {
 // notAnswered adds a hint to an error when the first connection had no answer.
 func (t *target) notAnswered(err error, c *client.Client) error {
 	if err != nil && c != nil && c.Stats().Answers == 0 {
-		if e := errs.Classify(err); e.Kind == errs.Timeout || e.Kind == errs.Transport {
+		if e := errs.Classify(err); e.Unanswered() {
 			hinted := *e
 			if t.set.Changed("local-router") {
 				hinted.Hint = "the router of this machine gave adsctl an address, and there was no answer at all: does --target exist, and is there a route to it?"

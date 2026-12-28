@@ -99,7 +99,7 @@ func pause(ctx context.Context) error {
 // comesBack reports whether an error is one that a device gives while it starts.
 func comesBack(err error) bool {
 	e := errs.Classify(err)
-	return e.Kind == errs.Timeout || e.Kind == errs.Transport && !strings.HasPrefix(e.Code, "tls_") ||
+	return e.Unanswered() && !strings.HasPrefix(e.Code, "tls_") ||
 		errors.Is(err, adscodec.CodeTargetPortNotFound) || errors.Is(err, adscodec.CodeTargetMachineNotFound) || errors.Is(err, adscodec.CodeNotReady)
 }
 

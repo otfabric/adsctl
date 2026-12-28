@@ -114,14 +114,15 @@ func (t *typeTable) loadToShow(ctx context.Context, typ string) error {
 	if err == nil || errors.Is(err, client.ErrStaleTypes) {
 		return err
 	}
-	switch e := errs.Classify(err); e.Kind {
-	case errs.Transport, errs.Timeout, errs.Interrupted:
+	// An ADS error is an answer, also one about a timeout of the device: it has
+	// no usable type table then. Without any answer the command ends.
+	e := errs.Classify(err)
+	if e.Unanswered() || e.Kind == errs.Interrupted {
 		return err
-	default:
-		t.failed = true
-		t.a.warn("structures, arrays, enumerations and text of an unknown encoding are shown as bytes: the device gives no usable type table: %s", output.Safe(e.Message))
-		return nil
 	}
+	t.failed = true
+	t.a.warn("structures, arrays, enumerations and text of an unknown encoding are shown as bytes: the device gives no usable type table: %s", output.Safe(e.Message))
+	return nil
 }
 
 // loadToWrite is load for a value to write.
@@ -131,7 +132,7 @@ func (t *typeTable) loadToWrite(ctx context.Context, typ string) error {
 		return nil
 	}
 	e := *errs.Classify(err)
-	if e.Kind == errs.Protocol || e.Kind == errs.Unsupported {
+	if e.Kind == errs.Protocol || e.Kind == errs.Unsupported || e.Answered() && e.Kind != errs.Permission {
 		if !errors.Is(err, client.ErrStaleTypes) {
 			e.Hint = "without the type table of the device, only the bytes can be written, with --hex"
 		}

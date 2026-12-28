@@ -186,7 +186,9 @@ the first gap instead.`,
 // limited reports whether a limit or a signal ended a watch, and not a failure.
 func limited(err error) bool {
 	if e, ok := errors.AsType[*errs.Error](err); ok {
-		return e.Kind == errs.Timeout // fewer samples than --count within --duration
+		// Fewer samples than --count within --duration. An ADS error of a device
+		// that says that it had a timeout is a failure.
+		return e.Kind == errs.Timeout && !e.Answered()
 	}
 	return err == nil || errors.Is(err, context.Canceled)
 }

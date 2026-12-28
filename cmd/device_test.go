@@ -333,9 +333,9 @@ func TestOutcomes(t *testing.T) {
 	}{
 		// A router that says that the device did not answer in time is a timeout,
 		// and one that has no connection to it is a failure of the transport.
-		{adscodec.CodeDeviceTimeout, "", errs.ExitTimeout, "timeout/timeout", "unknown", control},
-		{adscodec.CodeClientTimeoutElapsed, "", errs.ExitTimeout, "timeout/timeout", "unknown", control},
-		{10060, "", errs.ExitTimeout, "timeout/timeout", "unknown", control},
+		{adscodec.CodeDeviceTimeout, "", errs.ExitTimeout, "timeout/device_timeout", "unknown", control},
+		{adscodec.CodeClientTimeoutElapsed, "", errs.ExitTimeout, "timeout/device_timeout", "unknown", control},
+		{10060, "", errs.ExitTimeout, "timeout/device_timeout", "unknown", control},
 		{10054, "", errs.ExitTransport, "transport/device_unreachable", "unknown", control},
 		{adscodec.CodeHostUnreachable, "", errs.ExitTransport, "transport/device_unreachable", "refused", control},
 		{adscodec.CodeTransModeNotSupported, "", errs.ExitUnsupported, "unsupported/unsupported", "refused", control},
