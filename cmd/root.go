@@ -22,6 +22,9 @@ import (
 	"github.com/otfabric/adsctl/internal/output"
 )
 
+// defaultTimeout is that of --timeout. The tests have a longer one: see TestMain.
+var defaultTimeout = 5 * time.Second
+
 // SetBuildMeta is called from main before Execute; values come from ldflags -X main.*.
 func SetBuildMeta(version, tag, commit, buildDate string) {
 	buildinfo.Set(version, tag, commit, buildDate)
@@ -92,7 +95,7 @@ Secure ADS has both: see --tls-cert of each command.`,
 	}
 	f := root.PersistentFlags()
 	f.StringVar(&a.format, "format", env("ADSCTL_FORMAT", "text"), "Output `format`: text or json (env ADSCTL_FORMAT)")
-	f.DurationVar(&a.timeout, "timeout", 5*time.Second, "Time limit of connecting and of each request")
+	f.DurationVar(&a.timeout, "timeout", defaultTimeout, "Time limit of connecting and of each request")
 	f.CountVarP(&a.verbose, "verbose", "v", "Log connections to stderr")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "Write no warnings or log to stderr")
 	_ = root.RegisterFlagCompletionFunc("format", cobra.FixedCompletions([]string{"text", "json"}, cobra.ShellCompDirectiveNoFileComp))
