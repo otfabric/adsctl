@@ -4,12 +4,16 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.23.1
 
-**Status:** draft
+**Date:** 2026-12-30
 
 **Previous release:** v0.23.0
 
+On go-ads v0.29.0, adsmqtt v0.2.1 and adsserial v0.2.1. No command, option, exit code or JSON changes.
+
 ### Changed
 
+- `serve`, when it forwards to other devices, refuses requests about files whose form is not published, with the ADS error 0x723.
+- A snapshot file whose types have more members than the limit, inherited ones included, is refused.
 - `github.com/spf13/pflag` v1.1.0 and `golang.org/x/sync` v0.25.0.
 
 ---
