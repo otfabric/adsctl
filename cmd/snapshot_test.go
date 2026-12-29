@@ -484,11 +484,42 @@ func TestSnapshotRestoreCut(t *testing.T) {
 // A snapshot above the default limits of the library is read with --large only, and the
 // command that writes one says so.
 func TestSnapshotLarge(t *testing.T) {
-	list := make([]server.Symbol, snapshot.DefaultVariables+1)
-	for i := range list {
-		list[i] = server.Symbol{Name: fmt.Sprint("Many.v", i), Type: "BYTE", Writable: true}
+	t.Parallel()
+	t.Run("variables", func(t *testing.T) {
+		if withRace {
+			t.Skip("with the race detector only the large file: this runs in the jobs without it")
+		}
+		t.Parallel()
+		list := make([]server.Symbol, snapshot.DefaultVariables+1)
+		for i := range list {
+			list[i] = server.Symbol{Name: fmt.Sprint("Many.v", i), Type: "BYTE", Writable: true}
+		}
+		snapshotLarge(t, list)
+	})
+	t.Run("file", func(t *testing.T) {
+		t.Parallel()
+		const each = 1 << 20
+		many := adscodec.DataType{Name: fmt.Sprintf("ARRAY [1..%d] OF BYTE", each), Type: "BYTE", DataType: 17, Size: each, Dimensions: []adscodec.Dimension{{Lower: 1, Length: each}}}
+		list := make([]server.Symbol, 8)
+		for i := range list {
+			list[i] = server.Symbol{Name: fmt.Sprint("Many.v", i), Type: many.Name, Size: each, Writable: true}
+		}
+		snapshotLarge(t, list, many)
+	})
+}
+
+// snapshotLarge saves the variables, and uses the file without and with --large.
+func snapshotLarge(t *testing.T, list []server.Symbol, types ...adscodec.DataType) {
+	t.Helper()
+	s, address := kept(t, 851)
+	if err := s.AddTypes(types...); err != nil {
+		t.Fatal(err)
 	}
-	_, address := kept(t, 851, list...)
+	for _, v := range list {
+		if err := s.AddSymbol(v); err != nil {
+			t.Fatal(err)
+		}
+	}
 	conn := []string{"-H", address, "-t", "127.0.0.1.1.1", "--timeout", "30s"}
 	file := filepath.Join(t.TempDir(), "a.json")
 	if code, _, stderr := run(t, append([]string{"snapshot", "save", file, "Many.*"}, conn...)...); code != errs.ExitOK || !strings.Contains(stderr, "need --large") {
