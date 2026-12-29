@@ -43,7 +43,7 @@ type foundFiles struct {
 func newFileFindCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "find <path>",
-		Short: "List a directory of a device with everything below it (experimental)",
+		Short: "List a directory of a device with everything below it",
 		Long: `List a file or directory, and everything below it, with whole paths. --max-depth 1 stops at
 what is directly in the directory, and --max-depth 0 only looks whether the path exists.
 End the path with a separator for the root of a drive, which has no entry itself: adsctl
@@ -152,10 +152,11 @@ func find(ctx context.Context, files *client.Files, received func() uint64, path
 	}
 	var first []adscodec.FileEntry // of a root, which is listed once
 	if noEntry(name) {
-		// There is no entry to look for, so its content has to prove that it exists.
+		// There is no entry to look for. The library looks up a directory that lists nothing,
+		// but a root has to prove with its content that it exists.
 		var err error
 		first, err = list(path)
-		if err == nil && len(first) == 0 {
+		if root := name == "" || strings.HasSuffix(name, ":"); root && err == nil && len(first) == 0 {
 			err = fmt.Errorf("%q is empty or does not exist, which the device does not tell apart: %w", path, adscodec.CodeNotFound)
 		}
 		if err != nil {

@@ -65,11 +65,11 @@ adsctl info --local-router -t 192.0.2.10.1.1
 - The router is the Unix socket of TwinCAT/BSD or Beckhoff RT Linux when there is one, and otherwise 127.0.0.1:48898. For another place, write the address after an equals sign: `--local-router=127.0.0.1:48900`, or `--local-router=unix:/path`.
 - `--target` can also be another device to which that router has a route.
 - `ADSCTL_HOST` and `ADSCTL_SOURCE` are not used then. The flags `--host` and `--source` are an error, and so is everything for TLS.
-- It is experimental: it was tested with the router of Beckhoff's .NET packages, and with no TwinCAT router.
+- It was tested with the router of Beckhoff's .NET packages, and with no TwinCAT router.
 
 ## Secure ADS
 
-With `--tls-cert`, the same commands use ADS in TLS on port 8016. **This is experimental**: it was tested with Beckhoff's .NET router and AdsLib, and not with a TwinCAT router. Do not rely on it in production.
+With `--tls-cert`, the same commands use ADS in TLS on port 8016. It was tested with Beckhoff's .NET router and AdsLib, and not with a TwinCAT router. Try it with your router before you rely on it.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -91,7 +91,7 @@ With `--tls-cert`, the same commands use ADS in TLS on port 8016. **This is expe
 
 ## ADS over MQTT
 
-With `--mqtt` and `--mqtt-network`, the same commands reach a device through an MQTT broker, as TwinCAT 3 can. **This is experimental**: it was tested with Mosquitto, the MQTT router of Beckhoff's .NET packages and the client aioads, and not with a TwinCAT device.
+With `--mqtt` and `--mqtt-network`, the same commands reach a device through an MQTT broker, as TwinCAT 3 can. It was tested with Mosquitto, the MQTT router of Beckhoff's .NET packages and the client aioads, and not with a TwinCAT device.
 
 ```sh
 adsctl read Main.speed --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.pem --source 192.0.2.30.1.1 -t 192.0.2.10.1.1
@@ -119,7 +119,7 @@ adsctl read Main.speed --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.p
 
 ## ADS over a serial line
 
-With `--serial`, the same commands reach a device over a serial line, with the frames that Beckhoff publishes for it. **This is experimental**: no other implementation with these frames is known, so it was tested with go-ads at both ends, and not with a TwinCAT device.
+With `--serial`, the same commands reach a device over a serial line, with the frames that Beckhoff publishes for it. No other implementation with these frames is known, so it was tested with go-ads at both ends, and not with a TwinCAT device.
 
 ```sh
 adsctl state --serial /dev/ttyUSB0 --serial-baud 115200 --source 192.0.2.30.1.1 -t 192.0.2.10.1.1
@@ -411,7 +411,7 @@ With `--reconnect`, a lost connection does not end the command. adsctl connects 
 
 ## methods
 
-`adsctl methods instance` lists the methods that the device describes for the type of a symbol, with inputs, return value, outputs and comment. It calls nothing. The column `CALLABLE` is `yes`, or `no` with the reason. **Experimental**, as [`call`](#call) is.
+`adsctl methods instance` lists the methods that the device describes for the type of a symbol, with inputs, return value, outputs and comment. It calls nothing. The column `CALLABLE` is `yes`, or `no` with the reason. As [`call`](#call) is.
 
 - TwinCAT describes methods that have the attribute [`TcRpcEnable`](https://infosys.beckhoff.com/content/1033/tc3_plc_intro/7145472907.html) in the PLC program. Whether that includes those that a function block inherits was not tested.
 - `yes` means that adsctl can convert the inputs and the result. It does not mean that a call is safe for the machine.
@@ -423,7 +423,7 @@ With `--reconnect`, a lost connection does not end the command. adsctl connects 
 
 `adsctl call instance#method input=value... --yes` calls a method once and prints its return value and outputs. **It runs code in the PLC and can move a machine.** Put the address in quotes where your shell takes `#` for a comment.
 
-**Experimental**: tested with the ADS server of Beckhoff's .NET packages and with devices made with go-ads, and not with a TwinCAT device.
+It was tested with the ADS server of Beckhoff's .NET packages and with devices made with go-ads, and not with a TwinCAT device.
 
 | Flag | Meaning |
 |---|---|
@@ -503,7 +503,7 @@ Whoever has a route can read and change the device. `accepted` means that the de
 
 ## route enable and route disable
 
-**Experimental**, and not tested with a TwinCAT device. `adsctl route disable broker.example --topic Line1 --yes` disables a route over MQTT that is in the configuration of a device, and `adsctl route enable broker.example --topic Line1 --yes` enables it again. Neither adds or removes one.
+`adsctl route disable broker.example --topic Line1 --yes` disables a route over MQTT that is in the configuration of a device, and `adsctl route enable broker.example --topic Line1 --yes` enables it again. Neither adds or removes one. They were not tested with a TwinCAT device.
 
 | Flag | Meaning |
 |---|---|
@@ -554,13 +554,13 @@ Whoever has a route can read and change the device. `accepted` means that the de
 - adsctl compares the fingerprint before it sends the user name and the password. Read it on the device itself: a wrong one sends them to somebody else. A CA is not enough here.
 - The login is sent once. Without a valid answer the outcome is `unknown`, and `adsctl info` with the same certificate shows whether there is a route.
 - When the router has another NetID than `--target`, the error is `other_device` and the outcome `accepted`: the route is there.
-- **It is experimental**, and was tested with devices made with go-ads only: no other server that takes a login is known.
+- It was tested with devices made with go-ads only: no other server that takes a login is known.
 
 ## file list
 
-**All `file` commands are experimental.** Beckhoff does not publish the bytes of these requests, and no TwinCAT device was tested.
+Beckhoff does not publish the bytes of these requests, and no TwinCAT device was tested.
 
-`adsctl file list 'C:\Recipes\*'` lists names, sizes and times (UTC). `*` stands for any characters and `?` for one, in the last part of the path only. The list is empty when nothing fits, and also when the directory does not exist: the device gives the same answer.
+`adsctl file list 'C:\Recipes\*'` lists names, sizes and times (UTC). `*` stands for any characters and `?` for one, in the last part of the path only. The list is empty when nothing fits. A directory that does not exist is an error with exit code 6, except for the root of a drive: the device gives the same answer for an empty one.
 
 For every `file` command:
 
@@ -640,7 +640,7 @@ After an error, look at [what is known about the file](exitcodes.md#what-happene
 
 ## snapshot save
 
-**All `snapshot` commands are experimental**, and no TwinCAT device was tested.
+No TwinCAT device was tested.
 
 `adsctl snapshot save before.json` saves the persistent variables of a PLC: value, bytes and the whole type of each. Patterns after the file name others, as in [`symbols`](#symbols): `adsctl snapshot save recipes.json 'Recipes.**'`.
 
@@ -654,6 +654,7 @@ After an error, look at [what is known about the file](exitcodes.md#what-happene
 - Pointers, references and interfaces are not saved: an address means nothing after a restart. They and whatever cannot be read are named, and the exit code is 7, unless `--exclude` names them.
 - A file can have what is secret in a plant. Only you can read it, and it is not encrypted.
 - It is no backup of the PLC project.
+- **A file of more than 8 MiB, or with more than 20,000 variables or 10,000 types and members, is read with `--large` only**, by `inspect`, `diff`, `validate` and `restore`: reading it can take more memory than a small gateway has. `save` and `restore` warn when they wrote such a file. The most is 256 MiB, or 32 MiB on a 32-bit system.
 
 ## snapshot inspect
 
@@ -712,7 +713,7 @@ adsctl compares every variable first, and opens those that differ. When one is m
 
 ## project backup
 
-**All `project` commands are experimental**, and no TwinCAT device was tested.
+No TwinCAT device was tested.
 
 `adsctl project backup machine.zip` saves all files of the boot directory of a device, with the directories below it: the program that runs after the next start, its configuration, and the persistent data. The archive is a ZIP with a manifest and a SHA-256 for each file.
 
@@ -791,13 +792,13 @@ adsctl compares every file first. When one is not in the archive, cannot be read
 - The request is sent once. When `--wait` ends first, the outcome is `unknown`: read `adsctl system state`.
 - A device that does not count its starts is not asked: `no_restart_counter`.
 - [`control`](#control) with `reset` asks the ADS device in `--target`, such as one PLC runtime, and does not wait.
-- It is experimental, and was tested with simulated devices only.
+- It was tested with simulated devices only.
 
 ## system info
 
 `adsctl system info` reads the name and platform of the computer, the name of the active TwinCAT project, the version of TwinCAT, and the clock, in UTC and as it shows. The device does not tell its time zone. Not every device tells each of them: the others are shown with exit code 7.
 
-This command and those below, up to [`request`](#request), are **experimental**. They reach services of the TwinCAT system at AMS ports of their own, so a port in `--target` is not used. Beckhoff documents some of the requests; the rest comes from the source of other implementations. They were tested with simulated devices and not with a TwinCAT device. Those that change something need `--yes`, are sent once, and have an [outcome](exitcodes.md).
+This command and those below, up to [`request`](#request), reach services of the TwinCAT system at AMS ports of their own, so a port in `--target` is not used. Beckhoff documents some of the requests; the rest comes from the source of other implementations. They were tested with simulated devices and not with a TwinCAT device. Those that change something need `--yes`, are sent once, and have an [outcome](exitcodes.md).
 
 ## system set-time
 
@@ -996,7 +997,7 @@ A file that `adstool` exported has the bytes of each `dword` the other way round
 
 ## capture summary
 
-`adsctl capture summary problem.pcapng` explains a recording of ADS traffic, from Wireshark, tcpdump or Network Monitor. It needs no device and no rights. It prints the requests of each client to each device, how many failed, how long the answers took, the subscriptions with their samples, and what is missing in the recording. **The `capture` commands are experimental.** The tests here use recordings that they make themselves. go-ads, which reads the file, was compared with Wireshark for recordings of TwinCAT 2 and TwinCAT 3 devices.
+`adsctl capture summary problem.pcapng` explains a recording of ADS traffic, from Wireshark, tcpdump or Network Monitor. It needs no device and no rights. It prints the requests of each client to each device, how many failed, how long the answers took, the subscriptions with their samples, and what is missing in the recording. The tests here use recordings that they make themselves. go-ads, which reads the file, was compared with Wireshark for recordings of TwinCAT 2 and TwinCAT 3 devices.
 
 - The times are from the request to its answer, **where the recording was made**: at the client, the network is in them.
 - A request without an answer is not lost for certain: the answer can have come after the recording.
@@ -1021,7 +1022,7 @@ With several of `--failed`, `--unanswered` and `--slower`, a request that fits o
 
 ## axis list
 
-`adsctl axis list` lists the axes of the NC, at AMS port 500, with ID, name, type, cycle time and unit. **All `axis` commands are experimental**: the requests are those that Beckhoff documents, they were tested with devices made with go-ads, and no TwinCAT device was tested. **No command moves an axis**: a movement needs the interlocks of the PLC program, which can offer it as a variable or a [method](#call).
+`adsctl axis list` lists the axes of the NC, at AMS port 500, with ID, name, type, cycle time and unit. The requests are those that Beckhoff documents, they were tested with devices made with go-ads, and no TwinCAT device was tested. **No command moves an axis**: a movement needs the interlocks of the PLC program, which can offer it as a variable or a [method](#call).
 
 ## axis status
 

@@ -93,7 +93,7 @@ func newSystemRestartCmd(a *app) *cobra.Command {
 	var wait time.Duration
 	cmd := &cobra.Command{
 		Use:   "restart",
-		Short: "Start TwinCAT again and wait until it runs (experimental)",
+		Short: "Start TwinCAT again and wait until it runs",
 		Long: `Ask the system service of a device to start TwinCAT again, in run mode, or in config
 mode with --config. That stops every PLC program and every axis of the device, and with
 them possibly a machine. Then adsctl waits, over a lost connection too, until the device

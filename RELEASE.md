@@ -2,6 +2,31 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.23.0
+
+**Date:** 2026-12-29
+**Previous release:** v0.22.0
+
+On go-ads v0.28.0, adsmqtt v0.2.0 and adsserial v0.2.0, the releases of their hardening round. adsctl is no longer marked as experimental. No new command. Nothing here was validated on a TwinCAT device.
+
+### Breaking
+
+- **A snapshot of more than 8 MiB, 20,000 variables or 10,000 types and members needs `--large`** in `snapshot inspect`, `diff`, `validate` and `restore`. Without it the exit code is 8, `limit`, with a hint. It was read before, with much more memory. `snapshot save` and `snapshot restore` warn when they wrote such a file. On a 32-bit system a file has 32 MiB at most.
+- **`file list` of a directory that does not exist is an error** with exit code 6. It was an empty list. The root of a drive is as before: a device gives the same answer for an empty one.
+- **`project` refuses paths with a device name of Windows**, such as `CON` or `LPT1.txt`, or with the form of a short name, such as `PROGRA~1`. `project save` names such a file as left out, and an archive with one is refused.
+- **A snapshot file or an archive with a member that the format does not have, or that is there twice or in other letters, is refused.** Files that adsctl wrote are read as before.
+
+### Added
+
+- **`capture summary` counts `droppedFrames`** in `quality`: frames that the recorder of a program had no room for.
+
+### Changed
+
+- `serve` answers as the independent references of go-ads and the recorded traffic of TwinCAT 3 expect in more places: failed items of a sum read, elementary types by name, and arrays of elementary types. [The notes of go-ads v0.28.0](https://github.com/otfabric/go-ads/blob/main/RELEASE.md) have each.
+- Large arrays are saved in a snapshot without their value as text: the bytes are there, and decide in a comparison and a restore.
+
+---
+
 ## v0.22.0
 
 **Date:** 2026-12-29

@@ -103,13 +103,15 @@ func TestFileFind(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(d.dir, "empty"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := ask(d.conn, 0, `empty\`); got != "" {
-		t.Error(got)
+	for _, empty := range []string{`empty\`, `empty\.\`} {
+		if got, _ := ask(d.conn, 0, empty); got != "" {
+			t.Error(empty, got)
+		}
 	}
 	for _, depth := range []string{"0", "1", "64"} {
 		tried{6, "file", []string{"file", "find", `nothing\`, "--max-depth", depth}}.run(t, d.conn)
 		tried{6, "file", []string{"file", "find", `Boot\nothing\\`, "--max-depth", depth}}.run(t, d.conn)
-		tried{6, "empty or does not exist", []string{"file", "find", `nothing\.\`, "--max-depth", depth}}.run(t, d.conn)
+		tried{6, "no directory", []string{"file", "find", `nothing\.\`, "--max-depth", depth}}.run(t, d.conn)
 		tried{3, "is a file", []string{"file", "find", `Boot\a\`, "--max-depth", depth}}.run(t, d.conn)
 	}
 	// What came before a list failed counts too: of the first directory in many, the device gives

@@ -223,6 +223,7 @@ func newComputer(t *testing.T) *computer {
 }
 
 func TestServicesRead(t *testing.T) {
+	t.Parallel()
 	c := newComputer(t)
 	for _, s := range []tried{
 		{0, "Name        CX-1\nPlatform    x64\nProject     Line\\x1b4\nTwinCAT     3.1.4024.11\nTime        2026-12-28T14:30:00.5Z\nLocal time  2026-12-28T15:30:00\n", []string{"system", "info"}},

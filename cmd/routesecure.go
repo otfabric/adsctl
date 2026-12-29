@@ -22,7 +22,7 @@ func newRouteAddSecureCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add-secure <device>",
 		Short: "Add the first route to a device with Secure ADS, with a user name and password in TLS",
-		Long: `Log in once at a device with Secure ADS (experimental), so that it adds a route for the
+		Long: `Log in once at a device with Secure ADS, so that it adds a route for the
 certificate in --tls-cert. After that, the other commands connect with that certificate
 and without a password.
 

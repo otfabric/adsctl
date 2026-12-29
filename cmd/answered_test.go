@@ -61,6 +61,7 @@ func TestAnsweredIsNoSilence(t *testing.T) {
 // shown as bytes, and a write of a typed value says that only bytes can be
 // written. Without any answer the command ends with the timeout.
 func TestTypeTableAnsweredWithTimeout(t *testing.T) {
+	t.Parallel()
 	s, address := kept(t, 851)
 	if err := s.HandleRead(0x9001, func(context.Context, server.Request) ([]byte, error) { return nil, adscodec.CodeClientTimeoutElapsed }); err != nil {
 		t.Fatal(err)

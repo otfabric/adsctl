@@ -360,7 +360,7 @@ func TestShown(t *testing.T) {
 		}
 	}
 	// Five texts of 1 KiB, and a table that may have 4 KiB of them. The JSON has another limit.
-	s := &snapshot.Snapshot{Types: types, Taken: snapshot.Taken{Begin: time.Now(), End: time.Now(), By: "test"}, Device: snapshot.Device{Address: ams.Addr{Port: 851}}}
+	s := &snapshot.Snapshot{Types: types, Taken: snapshot.Taken{Begin: time.Now(), End: time.Now(), By: "test"}, Device: snapshot.Device{Addr: ams.Addr{Port: 851}}}
 	for i := range 5 {
 		long := adscodec.Symbol{Name: "Main.s" + string(rune('0'+i)), Type: "STRING(1023)", DataType: 30, Size: 1 << 10}
 		s.Variables = append(s.Variables, snapshot.Variable{Symbol: long, Data: append(bytes.Repeat([]byte{'x'}, 1<<10-1), 0)})
@@ -476,7 +476,72 @@ func TestSnapshotRestoreCut(t *testing.T) {
 	if code != errs.ExitPartial || r.Complete || r.Error == nil || len(r.Writes) != 1 || r.Writes[0].Outcome != errs.Unknown || r.Writes[0].Verification != "not_verified" || !strings.Contains(errOut, "the restore stopped") {
 		t.Errorf("exit %d, %s%s", code, out, errOut)
 	}
-	if saved, err := openSnapshot(r.Backup); err != nil || !bytes.Equal(saved.Variables[0].Data, []byte{9, 0, 0, 0}) {
+	if saved, err := openSnapshot(r.Backup, false); err != nil || !bytes.Equal(saved.Variables[0].Data, []byte{9, 0, 0, 0}) {
 		t.Errorf("the backup: %v", err)
+	}
+}
+
+// A snapshot above the default limits of the library is read with --large only, and the
+// command that writes one says so.
+func TestSnapshotLarge(t *testing.T) {
+	t.Parallel()
+	t.Run("variables", func(t *testing.T) {
+		if withRace {
+			t.Skip("with the race detector only the large file: this runs in the jobs without it")
+		}
+		t.Parallel()
+		list := make([]server.Symbol, snapshot.DefaultVariables+1)
+		for i := range list {
+			list[i] = server.Symbol{Name: fmt.Sprint("Many.v", i), Type: "BYTE", Writable: true}
+		}
+		snapshotLarge(t, list)
+	})
+	t.Run("file", func(t *testing.T) {
+		t.Parallel()
+		const each = 1 << 20
+		many := adscodec.DataType{Name: fmt.Sprintf("ARRAY [1..%d] OF BYTE", each), Type: "BYTE", DataType: 17, Size: each, Dimensions: []adscodec.Dimension{{Lower: 1, Length: each}}}
+		list := make([]server.Symbol, 8)
+		for i := range list {
+			list[i] = server.Symbol{Name: fmt.Sprint("Many.v", i), Type: many.Name, Size: each, Writable: true}
+		}
+		snapshotLarge(t, list, many)
+	})
+}
+
+// snapshotLarge saves the variables, and uses the file without and with --large.
+func snapshotLarge(t *testing.T, list []server.Symbol, types ...adscodec.DataType) {
+	t.Helper()
+	s, address := kept(t, 851)
+	if err := s.AddTypes(types...); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range list {
+		if err := s.AddSymbol(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conn := []string{"-H", address, "-t", "127.0.0.1.1.1", "--timeout", "30s"}
+	file := filepath.Join(t.TempDir(), "a.json")
+	if code, _, stderr := run(t, append([]string{"snapshot", "save", file, "Many.*"}, conn...)...); code != errs.ExitOK || !strings.Contains(stderr, "need --large") {
+		t.Fatalf("save: %d, %s", code, stderr)
+	}
+	for _, args := range [][]string{
+		{"snapshot", "inspect", file, "Many.v7"},
+		{"snapshot", "diff", file, file},
+		append([]string{"snapshot", "validate", file}, conn...),
+		append([]string{"snapshot", "restore", file, "--yes"}, conn...),
+	} {
+		if code, _, stderr := run(t, args...); code != errs.ExitUnsupported || !strings.Contains(stderr, "--large reads a larger snapshot") {
+			t.Errorf("%v: %d, %s", args, code, stderr)
+		}
+		if code, _, stderr := run(t, append(args, "--large")...); code != errs.ExitOK {
+			t.Errorf("%v --large: %d, %s", args, code, stderr)
+		}
+	}
+	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := run(t, "snapshot", "inspect", file, "--large"); code != errs.ExitInvalidInput || strings.Contains(stderr, "--large") {
+		t.Errorf("no snapshot: %d, %s", code, stderr)
 	}
 }

@@ -24,10 +24,10 @@ import (
 )
 
 func newFileCmd(a *app) *cobra.Command {
-	cmd := group("file", "List, read and change files of a device (experimental)", `Files of a TwinCAT device, through its system service at AMS port 10000: a port in
+	cmd := group("file", "List, read and change files of a device", `Files of a TwinCAT device, through its system service at AMS port 10000: a port in
 --target is not used.
 
-This is experimental. Beckhoff does not publish the bytes of these requests, and no
+Beckhoff does not publish the bytes of these requests, and no
 TwinCAT device was tested.
 
 A path is that of the device, such as 'C:\TwinCAT\3.1\Boot\x.xml': put it in quotes,
@@ -115,11 +115,11 @@ func fileRow(name string, e adscodec.FileEntry) []string {
 func newFileListCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list <pattern>",
-		Short: "List files and directories of a device (experimental)",
+		Short: "List files and directories of a device",
 		Long: `List what fits a pattern, with * for any characters and ? for one in the last part of
 the path. A path without them lists the one file or directory with that name. The list is
-empty when nothing fits, and also when the directory does not exist: the device gives the
-same answer.`,
+empty when nothing fits. A directory that does not exist is an error, except for the root of
+a drive: the device gives the same answer for an empty one.`,
 		Example: `  adsctl file list 'C:\Recipes\*' -H 192.0.2.10 -t 192.0.2.10.1.1`,
 		Args:    cobra.ExactArgs(1),
 	}
@@ -148,7 +148,7 @@ same answer.`,
 func newFileReadCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "read <path> [local-file]",
-		Short: "Read a file of a device to stdout or to a local file (experimental)",
+		Short: "Read a file of a device to stdout or to a local file",
 		Long: `Read a file. Without a local file, or with -, its bytes go to stdout as they are; after
 an error a part of them can be there.
 
@@ -351,7 +351,7 @@ const verifyUsage = "Compare the size only, and not the content: does not notice
 func newFileWriteCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "write <path> <local-file>",
-		Short: "Write a file of a device from a local file or stdin (experimental)",
+		Short: "Write a file of a device from a local file or stdin",
 		Long: `Write a whole file, from a local file, or from stdin with -.
 
 adsctl writes a temporary file next to it on the device, reads it back, compares its
@@ -395,7 +395,7 @@ func (a *app) upload(ctx context.Context, f *files, command string, args []strin
 func newFileAppendCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "append <path> <local-file>",
-		Short: "Add to the end of a file of a device (experimental)",
+		Short: "Add to the end of a file of a device",
 		Long: `Add the content of a local file, or of stdin with -, to the end of a file. It is
 created when it does not exist.
 
@@ -423,7 +423,7 @@ compare what was there before.`,
 func newFileRenameCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rename <path> <new-path>",
-		Short: "Rename a file of a device (experimental)",
+		Short: "Rename a file of a device",
 		Long: `Rename or move a file. A file that has the new name already is replaced only with
 --overwrite. Directories are refused.
 
@@ -449,7 +449,7 @@ is there.`,
 func newFileDeleteCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "delete <path>",
-		Short: "Delete one file of a device (experimental)",
+		Short: "Delete one file of a device",
 		Long: `Delete one file. It cannot be undone. There are no patterns, and directories are
 refused.`,
 		Example: `  adsctl file delete 'C:\Recipes\7.old' --yes -H 192.0.2.10 -t 192.0.2.10.1.1`,

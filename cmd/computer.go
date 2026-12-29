@@ -29,7 +29,7 @@ func localTimeOf(t time.Time) string { return strings.TrimSuffix(timeOf(t), "Z")
 func newSystemInfoCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:   "info",
-		Short: "Read the name, platform, project, version and clock of the computer (experimental)",
+		Short: "Read the name, platform, project, version and clock of the computer",
 		Long: `Read what the system service says about the computer: its name and platform, the name of
 the active TwinCAT project, the version of TwinCAT, and its clock.
 
@@ -86,7 +86,7 @@ func newSystemSetTimeCmd(a *app) *cobra.Command {
 	var local bool
 	cmd := a.changes(&cobra.Command{
 		Use:   "set-time <time|now>",
-		Short: "Set the clock of the device (experimental)",
+		Short: "Set the clock of the device",
 		Long: `Set the clock of a device to a time as 2026-12-28T14:30:00Z, or to that of this computer
 with now. A program that measures with the clock sees a jump, and certificates and logs go
 by it. The request takes some time on its way, for which adsctl does not correct.
@@ -126,7 +126,7 @@ func newSystemShutdownCmd(a *app) *cobra.Command {
 	var how client.ShutDown
 	cmd := a.changes(&cobra.Command{
 		Use:   "shutdown",
-		Short: "Shut down or restart the computer (experimental)",
+		Short: "Shut down or restart the computer",
 		Long: `Ask a device to shut down its computer, or to restart it with --restart. Every program on
 it ends, also the PLC, and with it possibly a machine. After a shutdown somebody has to
 switch the device on again.
@@ -162,7 +162,7 @@ func newSystemStartProgramCmd(a *app) *cobra.Command {
 	var p client.StartProgram
 	cmd := a.changes(&cobra.Command{
 		Use:   "start-program <path>",
-		Short: "Start a program on the computer (experimental)",
+		Short: "Start a program on the computer",
 		Long: `Start a program on the computer of a device, with a path of the device. The program can do
 anything there. The device tells whether it started it, and not what became of it. Only
 printable ASCII can be sent.`,
@@ -189,7 +189,7 @@ printable ASCII can be sent.`,
 func newSystemSharedCoresCmd(a *app) *cobra.Command {
 	return a.changes(&cobra.Command{
 		Use:   "shared-cores <count|reset>",
-		Short: "Set how many processor cores the operating system uses (experimental)",
+		Short: "Set how many processor cores the operating system uses",
 		Long: `Set the number of processor cores that the operating system uses too. The others are for
 TwinCAT only. With reset the operating system gets all of them back. It holds from the next
 start of the computer on: adsctl realtime status shows it then. With too few cores the
@@ -221,10 +221,10 @@ operating system may not work.`,
 const atDiagnosis = "a hardware diagnosis (MDP) at AMS port 10000, which industrial PCs of Beckhoff have"
 
 func newDiagnosisCmd(a *app) *cobra.Command {
-	cmd := group("diagnosis", "Read the hardware diagnosis of an industrial PC (experimental)", `The hardware diagnosis of an industrial PC of Beckhoff, the modular device profile (MDP):
+	cmd := group("diagnosis", "Read the hardware diagnosis of an industrial PC", `The hardware diagnosis of an industrial PC of Beckhoff, the modular device profile (MDP):
 temperatures, fans, memory, network and more. Beckhoff documents the tables of each module.
 
-This is experimental: no device was tested.`, "  adsctl diagnosis list -H 192.0.2.10 -t 192.0.2.10.1.1")
+No device was tested.`, "  adsctl diagnosis list -H 192.0.2.10 -t 192.0.2.10.1.1")
 	cmd.AddCommand(newDiagnosisListCmd(a), newDiagnosisReadCmd(a), newDiagnosisWriteCmd(a))
 	return cmd
 }
@@ -232,7 +232,7 @@ This is experimental: no device was tested.`, "  adsctl diagnosis list -H 192.0.
 func newDiagnosisListCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:     "list",
-		Short:   "List the modules of the hardware diagnosis (experimental)",
+		Short:   "List the modules of the hardware diagnosis",
 		Long:    "List the modules with their type and ID. An ID can be another one after a start of the\ndevice. TABLES is the index of the first table of the module, for adsctl diagnosis read.",
 		Example: "  adsctl diagnosis list -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.NoArgs,
@@ -264,7 +264,7 @@ func newDiagnosisReadCmd(a *app) *cobra.Command {
 	o := object{}
 	return o.reads(a, &cobra.Command{
 		Use:     "read <index:subindex>",
-		Short:   "Read an entry of a table of the hardware diagnosis (experimental)",
+		Short:   "Read an entry of a table of the hardware diagnosis",
 		Example: "  adsctl diagnosis read 0xF9F0:2 --type UINT -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.ExactArgs(1),
 	}, atDiagnosis)
@@ -274,7 +274,7 @@ func newDiagnosisWriteCmd(a *app) *cobra.Command {
 	o := object{}
 	return o.writes(a, &cobra.Command{
 		Use:     "write <index:subindex> <value>",
-		Short:   "Write an entry of a table of the hardware diagnosis (experimental)",
+		Short:   "Write an entry of a table of the hardware diagnosis",
 		Long:    "Write an entry. Some configure the computer, such as its IP address.",
 		Example: "  adsctl diagnosis write 0x8011:2 01 --hex --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.ExactArgs(2),

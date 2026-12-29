@@ -152,7 +152,7 @@ type registryKeyValues struct {
 func newRegistryExportCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:   "export <key>",
-		Short: "Print a key with everything below it, as a .reg file (experimental)",
+		Short: "Print a key with everything below it, as a .reg file",
 		Long: `Print a key with all its values and keys, in the form of the registry editor of Windows
 with the first line REGEDIT4. adsctl registry import reads it, and so does Windows.
 
@@ -483,7 +483,7 @@ func newRegistryImportCmd(a *app) *cobra.Command {
 	var remove bool
 	cmd := a.changes(&cobra.Command{
 		Use:   "import <file>",
-		Short: "Write the values of a .reg file (experimental)",
+		Short: "Write the values of a .reg file",
 		Long: `Write the values of a file of the registry editor of Windows, or of stdin with -. The whole
 file is checked before anything is sent. Then each value is one request, in the order of the
 file. adsctl stops at the first one that is not accepted: the others are not_sent, and

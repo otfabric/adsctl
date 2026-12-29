@@ -618,6 +618,9 @@ func TestCallResultTogether(t *testing.T) {
 		{errs.ExitPartial, "Three", "text"}, {errs.ExitPartial, "Three", "json"},
 		{0, "Wide", "text"}, {errs.ExitPartial, "Wide", "json"},
 	} {
+		if withRace && c.format == "text" {
+			continue // the same data once is enough there; the jobs without the race detector have both
+		}
 		calls.Store(0)
 		// The amount of data is what is tested, not the time: with the race detector and
 		// coverage a call takes many seconds, also in the device.

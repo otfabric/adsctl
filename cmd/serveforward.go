@@ -65,7 +65,7 @@ func (f serveForward) forwarding() (out server.Forwarding, err error) {
 		return out, errs.Invalid("source: %w", err)
 	}
 	if out.Address = f.Address; f.Wait != "" {
-		if out.Wait, err = time.ParseDuration(f.Wait); err != nil || out.Wait <= 0 {
+		if out.Timeout, err = time.ParseDuration(f.Wait); err != nil || out.Timeout <= 0 {
 			return out, errs.Invalid("wait %q: want a time such as 2s", f.Wait)
 		}
 	}

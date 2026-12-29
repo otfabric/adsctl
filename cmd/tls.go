@@ -46,7 +46,7 @@ func (f *tlsFlags) flags(cmd *cobra.Command, other string, lookup func(name, def
 		}
 		p.StringVar(v, name, def, usage)
 	}
-	file(&f.cert, "tls-cert", "ADSCTL_TLS_CERT", "Use Secure ADS (experimental), with the certificate in this PEM `file`")
+	file(&f.cert, "tls-cert", "ADSCTL_TLS_CERT", "Use Secure ADS, with the certificate in this PEM `file`")
 	file(&f.key, "tls-key", "ADSCTL_TLS_KEY", "PEM `file` with the key of --tls-cert, when that has none")
 	file(&f.ca, "tls-ca", "ADSCTL_TLS_CA", "PEM `file` with the CA that signed the certificate of "+other)
 	p.BoolVar(&f.legacy, "tls-allow-legacy-common-name", false, "With --tls-ca, take the common name of a certificate without alternative names")

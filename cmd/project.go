@@ -25,7 +25,7 @@ import (
 )
 
 func newProjectCmd(a *app) *cobra.Command {
-	cmd := group("project", "Back up, compare and restore the boot project (experimental)", `Keep the boot directory of a TwinCAT device in an archive, see what changed since, and
+	cmd := group("project", "Back up, compare and restore the boot project", `Keep the boot directory of a TwinCAT device in an archive, see what changed since, and
 put it back. It has the program that runs after the next start, its configuration and the
 persistent data.
 
@@ -33,7 +33,7 @@ An archive is a ZIP with a manifest and a checksum for each file. It is not from
 adsctl reads one file after the other. It is no replacement for the project in TwinCAT
 XAE, which has the source.
 
-This is experimental, and no TwinCAT device was tested. An archive can have know-how and
+No TwinCAT device was tested. An archive can have know-how and
 secrets of a plant: adsctl makes it readable only for you, and does not encrypt it.`, `  adsctl project backup machine.zip -H 192.0.2.10 -t 192.0.2.10.1.1`)
 	cmd.AddCommand(newProjectBackupCmd(a), newProjectInspectCmd(a), newProjectDiffCmd(a), newProjectValidateCmd(a), newProjectRestoreCmd(a))
 	return cmd
@@ -103,7 +103,7 @@ func newProjectBackupCmd(a *app) *cobra.Command {
 	var overwrite bool
 	cmd := &cobra.Command{
 		Use:   "backup <file.zip>",
-		Short: "Save the boot project of a device to an archive (experimental)",
+		Short: "Save the boot project of a device to an archive",
 		Long: `Save all files of the boot directory of a device, with the directories below it. Nothing
 on the device is changed.
 
@@ -180,7 +180,7 @@ func newArchivedFile(f bootproject.File) archivedFile {
 func newProjectInspectCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "inspect <file.zip>",
-		Short: "Print what is in an archive, and check it (experimental)",
+		Short: "Print what is in an archive, and check it",
 		Long: `Print where an archive is from and its files, once all of it has the right checksums. It
 needs no device. The checksums find damage, and do not prove who made the archive.`,
 		Example: `  adsctl project inspect machine.zip`,
@@ -215,7 +215,7 @@ needs no device. The checksums find damage, and do not prove who made the archiv
 
 // projectSide is a file on one side of a comparison.
 type projectSide struct {
-	Size     int64  `json:"size"`
+	Size     uint64 `json:"size"`
 	Modified string `json:"modified"`
 }
 
@@ -265,7 +265,7 @@ func compareProjects(list []bootproject.Difference) (projectDiff, string) {
 func newProjectDiffCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "diff <old.zip> <new.zip>",
-		Short: "Compare two archives (experimental)",
+		Short: "Compare two archives",
 		Long: `Compare the files of two archives by their content. It needs no device. The exit code is 1
 when anything differs, and 0 when nothing does.`,
 		Example: `  adsctl project diff before.zip after.zip`,
@@ -327,7 +327,7 @@ func newProjectValidateCmd(a *app) *cobra.Command {
 	var except []string
 	cmd := &cobra.Command{
 		Use:   "validate <file.zip>",
-		Short: "Compare an archive with a device, and write nothing (experimental)",
+		Short: "Compare an archive with a device, and write nothing",
 		Long: `Compare every file of an archive with the device by its content, and tell which ones a
 restore would write, and what it needs. Nothing is written.
 
@@ -450,7 +450,7 @@ func newProjectRestoreCmd(a *app) *cobra.Command {
 	var o bootproject.RestoreOptions
 	cmd := &cobra.Command{
 		Use:   "restore <file.zip>",
-		Short: "Write the files of an archive back to a device (experimental)",
+		Short: "Write the files of an archive back to a device",
 		Long: `Write the files of an archive that the device does not have, or has with other content. It
 REPLACES THE PROGRAM that the machine runs after its next start: look at adsctl project
 validate first. Without --yes adsctl shows the same list and writes nothing.

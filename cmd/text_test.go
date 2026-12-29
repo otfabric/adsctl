@@ -150,6 +150,7 @@ func TestPatternsAndRanges(t *testing.T) {
 }
 
 func TestWatchState(t *testing.T) {
+	t.Parallel()
 	s, address := plc(t)
 	time.AfterFunc(300*time.Millisecond, func() { s.SetState(adscodec.DeviceState{ADS: adscodec.StateStop, Device: 3}) })
 	check(t, address, []textCase{

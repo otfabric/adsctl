@@ -27,7 +27,7 @@ const (
 )
 
 func newEtherCATCmd(a *app) *cobra.Command {
-	cmd := group("ethercat", "Look at EtherCAT masters and slaves, and change their state (experimental)", `The EtherCAT masters of a TwinCAT device and their slaves.
+	cmd := group("ethercat", "Look at EtherCAT masters and slaves, and change their state", `The EtherCAT masters of a TwinCAT device and their slaves.
 
 A master has a NetID of its own: adsctl ethercat masters lists them, with the NetID of the
 device in --target. Every other command takes the NetID of the master there. A slave is
@@ -42,7 +42,7 @@ No device was tested.`, `  adsctl ethercat masters -H 192.0.2.10 -t 192.0.2.10.1
 func newMastersCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:     "masters",
-		Short:   "List the I/O devices, such as EtherCAT masters, with their NetIDs (experimental)",
+		Short:   "List the I/O devices, such as EtherCAT masters, with their NetIDs",
 		Long:    "List the I/O devices of TwinCAT. Not every type of device has a NetID, which the commands\nabout an EtherCAT master need.",
 		Example: "  adsctl ethercat masters -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.NoArgs,
@@ -97,7 +97,7 @@ func (s slaveState) text() string {
 func newSlavesCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:   "slaves",
-		Short: "List the slaves of an EtherCAT master with their states (experimental)",
+		Short: "List the slaves of an EtherCAT master with their states",
 		Long: `List the slaves of a master. The list takes several requests, and is no snapshot: when the
 slaves are not the same before and after, adsctl ends with an error.`,
 		Example: "  adsctl ethercat slaves -H 192.0.2.10 -t 192.0.2.10.2.1",
@@ -147,7 +147,7 @@ func slaveAddress(s string) (uint16, error) {
 func newEtherCATStateCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:     "state [address]",
-		Short:   "Read the state of an EtherCAT master, or of one slave (experimental)",
+		Short:   "Read the state of an EtherCAT master, or of one slave",
 		Example: "  adsctl ethercat state 1001 -H 192.0.2.10 -t 192.0.2.10.2.1",
 		Args:    cobra.MaximumNArgs(1),
 	}, atMaster, func(args []string) (asked, error) {
@@ -179,7 +179,7 @@ var etherCATStates = map[string]adscodec.EtherCATState{
 func newSetStateCmd(a *app) *cobra.Command {
 	return a.changes(&cobra.Command{
 		Use:   "set-state <init|preop|boot|safeop|op> [address]",
-		Short: "Ask an EtherCAT master, or one slave, for another state (experimental)",
+		Short: "Ask an EtherCAT master, or one slave, for another state",
 		Long: `Ask a master for another state, and with it all its slaves, or one slave with its address.
 Outputs can change or go off, and with them a machine. The device took the request then:
 adsctl ethercat state tells when the state is there.`,
@@ -218,7 +218,7 @@ adsctl ethercat state tells when the state is there.`,
 func newErrorsCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:     "errors <address>",
-		Short:   "Read the CRC errors of each port of a slave (experimental)",
+		Short:   "Read the CRC errors of each port of a slave",
 		Example: "  adsctl ethercat errors 1001 -H 192.0.2.10 -t 192.0.2.10.2.1",
 		Args:    cobra.ExactArgs(1),
 	}, atMaster, func(args []string) (asked, error) {
@@ -236,7 +236,7 @@ func newErrorsCmd(a *app) *cobra.Command {
 func newFramesCmd(a *app) *cobra.Command {
 	cmd := a.asks(&cobra.Command{
 		Use:     "frames",
-		Short:   "Read how many frames a master sent and lost (experimental)",
+		Short:   "Read how many frames a master sent and lost",
 		Example: "  adsctl ethercat frames -H 192.0.2.10 -t 192.0.2.10.2.1",
 		Args:    cobra.NoArgs,
 	}, atMaster, func([]string) (asked, error) {
@@ -253,7 +253,7 @@ func newFramesCmd(a *app) *cobra.Command {
 	})
 	cmd.AddCommand(a.changes(&cobra.Command{
 		Use:     "reset",
-		Short:   "Set the counters to 0, also for others who read them (experimental)",
+		Short:   "Set the counters to 0, also for others who read them",
 		Example: "  adsctl ethercat frames reset --yes -H 192.0.2.10 -t 192.0.2.10.2.1",
 		Args:    cobra.NoArgs,
 	}, atMaster, func([]string) (asked, error) {
@@ -267,7 +267,7 @@ func newFramesCmd(a *app) *cobra.Command {
 func newClocksCmd(a *app) *cobra.Command {
 	cmd := a.asks(&cobra.Command{
 		Use:   "clocks",
-		Short: "Read how far the distributed clocks are apart (experimental)",
+		Short: "Read how far the distributed clocks are apart",
 		Long: `Read the statistics of the distributed clocks. A master counts after adsctl ethercat clocks
 start, and gives an error before. No source gives the units and the limits of the classes.`,
 		Example: "  adsctl ethercat clocks -H 192.0.2.10 -t 192.0.2.10.2.1",
@@ -299,7 +299,7 @@ start, and gives an error before. No source gives the units and the limits of th
 	} {
 		cmd.AddCommand(a.changes(&cobra.Command{
 			Use:     k.name,
-			Short:   k.short + " (experimental)",
+			Short:   k.short,
 			Example: "  adsctl ethercat clocks " + k.name + " --yes -H 192.0.2.10 -t 192.0.2.10.2.1",
 			Args:    cobra.NoArgs,
 		}, atMaster, func([]string) (asked, error) {
@@ -322,7 +322,7 @@ var datagramTypes = map[string]adscodec.EtherCATCommandType{
 func newDatagramCmd(a *app) *cobra.Command {
 	return a.changes(&cobra.Command{
 		Use:   "datagram <type> <position> <register> [hex]",
-		Short: "Send an EtherCAT datagram with 4 bytes to the bus (experimental)",
+		Short: "Send an EtherCAT datagram with 4 bytes to the bus",
 		Long: `Send a datagram to the bus while the machine runs, and print it as it came back with its
 working counter. The type is that of EtherCAT: APRD, FPRD, BRD or LRD to read, and APWR,
 APRW, FPWR, FPRW, BWR, BRW, LWR or LRW, which write the 4 bytes in hex. A write can change
@@ -381,7 +381,7 @@ For a logical address, position is its lower half and register its upper half.`,
 }
 
 func newCoECmd(a *app) *cobra.Command {
-	cmd := group("coe", "Read and write objects of a slave, CANopen over EtherCAT (experimental)", `The object dictionary of an EtherCAT slave. An object is index:subindex, such as 0x1018:1;
+	cmd := group("coe", "Read and write objects of a slave, CANopen over EtherCAT", `The object dictionary of an EtherCAT slave. An object is index:subindex, such as 0x1018:1;
 the subindex is 0 without one.`, "  adsctl ethercat coe read 1001 0x1018:1 --type UDINT -H 192.0.2.10 -t 192.0.2.10.2.1")
 	cmd.AddCommand(newCoEListCmd(a), newCoEReadCmd(a), newCoEWriteCmd(a))
 	return cmd
@@ -390,7 +390,7 @@ the subindex is 0 without one.`, "  adsctl ethercat coe read 1001 0x1018:1 --typ
 func newCoEListCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:     "list <address>",
-		Short:   "List the indexes of the objects of a slave (experimental)",
+		Short:   "List the indexes of the objects of a slave",
 		Example: "  adsctl ethercat coe list 1001 -H 192.0.2.10 -t 192.0.2.10.2.1",
 		Args:    cobra.ExactArgs(1),
 	}, atSlave, func(args []string) (asked, error) {
@@ -413,7 +413,7 @@ func newCoEReadCmd(a *app) *cobra.Command {
 	o := object{}
 	cmd := o.reads(a, &cobra.Command{
 		Use:     "read <address> <index:subindex>",
-		Short:   "Read an object of a slave (experimental)",
+		Short:   "Read an object of a slave",
 		Example: "  adsctl ethercat coe read 1001 0x1008 --type 'STRING(20)' -H 192.0.2.10 -t 192.0.2.10.2.1",
 		Args:    cobra.ExactArgs(2),
 	}, atSlave)
@@ -425,7 +425,7 @@ func newCoEWriteCmd(a *app) *cobra.Command {
 	o := object{}
 	cmd := o.writes(a, &cobra.Command{
 		Use:     "write <address> <index:subindex> <value>",
-		Short:   "Write an object of a slave (experimental)",
+		Short:   "Write an object of a slave",
 		Long:    "Write an object. It can configure a drive or an output that is in use.",
 		Example: "  adsctl ethercat coe write 1001 0x8010:1 4000 --type UINT --yes -H 192.0.2.10 -t 192.0.2.10.2.1",
 		Args:    cobra.ExactArgs(3),
@@ -439,7 +439,7 @@ func completeFlag(cmd *cobra.Command, o *object) {
 }
 
 func newSoECmd(a *app) *cobra.Command {
-	cmd := group("soe", "Read and write parameters of a servo drive, SoE (experimental)", `The parameters (IDN) of a servo drive over EtherCAT, such as S-0-0036, P-0-0100, or the
+	cmd := group("soe", "Read and write parameters of a servo drive, SoE", `The parameters (IDN) of a servo drive over EtherCAT, such as S-0-0036, P-0-0100, or the
 number 36.`, "  adsctl ethercat soe read 1001 S-0-0036 --type INT -H 192.0.2.10 -t 192.0.2.10.2.1")
 	cmd.AddCommand(newSoEReadCmd(a), newSoEWriteCmd(a))
 	return cmd
@@ -508,7 +508,7 @@ func newSoEReadCmd(a *app) *cobra.Command {
 	p := driveParameter{}
 	cmd := a.asks(&cobra.Command{
 		Use:     "read <address> <parameter>",
-		Short:   "Read a parameter of a drive, or a part of it (experimental)",
+		Short:   "Read a parameter of a drive, or a part of it",
 		Example: "  adsctl ethercat soe read 1001 S-0-0036 --type INT -H 192.0.2.10 -t 192.0.2.10.2.1",
 		Args:    cobra.ExactArgs(2),
 	}, atSlave, func(args []string) (asked, error) {
@@ -530,7 +530,7 @@ func newSoEWriteCmd(a *app) *cobra.Command {
 	p := driveParameter{}
 	cmd := a.changes(&cobra.Command{
 		Use:     "write <address> <parameter> <value>",
-		Short:   "Write a parameter of a drive (experimental)",
+		Short:   "Write a parameter of a drive",
 		Long:    "Write the value of a parameter. It can configure a drive that is moving.",
 		Example: "  adsctl ethercat soe write 1001 S-0-0036 100 --type INT --yes -H 192.0.2.10 -t 192.0.2.10.2.1",
 		Args:    cobra.ExactArgs(3),

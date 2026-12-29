@@ -30,7 +30,7 @@ type serialLine struct {
 
 func (f *serialFlags) flags(p *pflag.FlagSet, cmd *cobra.Command) {
 	f.set = p
-	p.StringVar(&f.port, "serial", "", "Use ADS over the serial line at this `port` (experimental), such as /dev/ttyUSB0 or COM3, in place of --host")
+	p.StringVar(&f.port, "serial", "", "Use ADS over the serial line at this `port`, such as /dev/ttyUSB0 or COM3, in place of --host")
 	p.IntVar(&f.baud, "serial-baud", int(serial.Baud9600), "`Speed` of the line")
 	p.StringVar(&f.format, "serial-format", "8N1", "`Form` of a byte: 8 data bits, parity N, E or O, and stop bits")
 	p.Uint8Var(&f.address, "serial-address", 0, "`Address` of adsctl on the line, for one with more than two devices")

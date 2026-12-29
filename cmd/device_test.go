@@ -182,6 +182,7 @@ func TestNoAnswer(t *testing.T) {
 }
 
 func TestWatchEnds(t *testing.T) {
+	t.Parallel()
 	conn, stop := device(t)
 	for _, c := range []struct {
 		code int

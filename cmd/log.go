@@ -21,7 +21,7 @@ import (
 const atLog = "a logger at AMS port 100"
 
 func newLogCmd(a *app) *cobra.Command {
-	cmd := group("log", "Follow the messages of the TwinCAT logger, or write one (experimental)", `The logger of a TwinCAT device, at AMS port 100. No device was tested.`, "  adsctl log watch -H 192.0.2.10 -t 192.0.2.10.1.1")
+	cmd := group("log", "Follow the messages of the TwinCAT logger, or write one", `The logger of a TwinCAT device, at AMS port 100. No device was tested.`, "  adsctl log watch -H 192.0.2.10 -t 192.0.2.10.1.1")
 	cmd.AddCommand(newLogWatchCmd(a), newLogWriteCmd(a))
 	return cmd
 }
@@ -143,7 +143,7 @@ func newLogWatchCmd(a *app) *cobra.Command {
 	var duration time.Duration
 	cmd := &cobra.Command{
 		Use:   "watch",
-		Short: "Print the messages of the logger as they come (experimental)",
+		Short: "Print the messages of the logger as they come",
 		Long: `Print a line for each message that the logger gets, until a signal ends it. Messages from
 before are not there. They can have names and values of the application.
 
@@ -172,7 +172,7 @@ func newLogWriteCmd(a *app) *cobra.Command {
 	var box bool
 	cmd := a.changes(&cobra.Command{
 		Use:   "write <text>",
-		Short: "Write a message to the logger (experimental)",
+		Short: "Write a message to the logger",
 		Long: `Write a message to the logger. The logger does not answer: the outcome is unknown, also
 when nothing went wrong, and nobody knows whether the logger took it. With --message-box a
 window opens on the device.`,

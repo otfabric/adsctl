@@ -209,7 +209,7 @@ func newMethodsCmd(a *app) *cobra.Command {
 	var t target
 	cmd := &cobra.Command{
 		Use:   "methods instance",
-		Short: "List the methods of a function block instance (experimental)",
+		Short: "List the methods of a function block instance",
 		Long: `List the methods that the device describes for the type of a symbol, with their
 inputs, return value and outputs, and whether adsctl can call them. Nothing is
 called.
@@ -382,7 +382,7 @@ func newCallCmd(a *app) *cobra.Command {
 	var yes, undetected bool
 	cmd := &cobra.Command{
 		Use:   "call instance#method [input=value...]",
-		Short: "Call a method of a function block instance (experimental)",
+		Short: "Call a method of a function block instance",
 		Long: `Call a method of a function block instance once, and print what it returned. It
 runs code in the PLC and can move a machine. The PLC program has to allow calls of
 the method, with the attribute TcRpcEnable.
@@ -402,7 +402,7 @@ when it changed. A device without a counter of online changes does not tell abou
 all of them: adsctl then calls nothing, unless --allow-undetected-online-change is
 given.
 
-Experimental: tested with the ADS server of Beckhoff's .NET packages, and not with
+It was tested with the ADS server of Beckhoff's .NET packages, and not with
 a TwinCAT device.`,
 		Example: "  adsctl call 'Main.pump#Start' speed=21.5 id=17 --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.MinimumNArgs(1),

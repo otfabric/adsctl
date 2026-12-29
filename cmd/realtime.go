@@ -32,7 +32,7 @@ func numeral[T ~uint8 | ~uint16 | ~uint32 | ~uint64](n T) string {
 }
 
 func newRealtimeCmd(a *app) *cobra.Command {
-	cmd := group("realtime", "Read the load, latency and tasks of the real-time system (experimental)", `The real-time system of a TwinCAT device, at AMS port 200, and its tasks, which have ports
+	cmd := group("realtime", "Read the load, latency and tasks of the real-time system", `The real-time system of a TwinCAT device, at AMS port 200, and its tasks, which have ports
 of their own. Beckhoff does not publish these requests.`, "  adsctl realtime status -H 192.0.2.10 -t 192.0.2.10.1.1")
 	cmd.AddCommand(newRealtimeStatusCmd(a), newRealtimeResetLatencyCmd(a), newRealtimeTaskCmd(a), newRealtimeResetExceededCmd(a))
 	return cmd
@@ -52,7 +52,7 @@ func (l latency) String() string {
 func newRealtimeStatusCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:   "status",
-		Short: "Read the load, the processor cores and the latency (experimental)",
+		Short: "Read the load, the processor cores and the latency",
 		Long: `Read how much of the processor the real-time system uses and may use, how the processor
 cores are divided, and how late it starts on each of its cores. No source gives the unit
 of the latency; TwinCAT shows microseconds.
@@ -109,7 +109,7 @@ when it tells none.`,
 func newRealtimeResetLatencyCmd(a *app) *cobra.Command {
 	return a.changes(&cobra.Command{
 		Use:   "reset-latency <core>|all",
-		Short: "Start the maximum of the latency of processor cores anew (experimental)",
+		Short: "Start the maximum of the latency of processor cores anew",
 		Long: `Start the maximum latency of a processor core anew, also for others who read it. The output
 is what the device answers.
 
@@ -195,7 +195,7 @@ func newRealtimeTaskCmd(a *app) *cobra.Command {
 	var cycle, interval time.Duration
 	cmd := a.asks(&cobra.Command{
 		Use:   "task <port>",
-		Short: "Read what a task counts, or its load with --cycle (experimental)",
+		Short: "Read what a task counts, or its load with --cycle",
 		Long: `Read the counters of a task by its AMS port, which the TwinCAT project shows: its cycles, the
 time that it computed, and how many cycles took too long.
 
@@ -264,7 +264,7 @@ in between, and prints the load in that time. The device does not tell the cycle
 func newRealtimeResetExceededCmd(a *app) *cobra.Command {
 	return a.changes(&cobra.Command{
 		Use:     "reset-exceeded <port>",
-		Short:   "Set the count of cycles that took too long to 0 (experimental)",
+		Short:   "Set the count of cycles that took too long to 0",
 		Long:    "Set the count of cycles that took too long to 0 for a task, also for others who read it.",
 		Example: "  adsctl realtime reset-exceeded 350 --yes -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.ExactArgs(1),
@@ -280,7 +280,7 @@ func newRealtimeResetExceededCmd(a *app) *cobra.Command {
 }
 
 func newRouterCmd(a *app) *cobra.Command {
-	cmd := group("router", "Read the memory and ports of the AMS router, or find PCI devices (experimental)", `The AMS router of a TwinCAT device, at AMS port 1. Its routes are with adsctl route.
+	cmd := group("router", "Read the memory and ports of the AMS router, or find PCI devices", `The AMS router of a TwinCAT device, at AMS port 1. Its routes are with adsctl route.
 Beckhoff does not publish these requests.`, "  adsctl router status -H 192.0.2.10 -t 192.0.2.10.1.1")
 	cmd.AddCommand(newRouterStatusCmd(a), newRouterPortsCmd(a), newRouterPCICmd(a))
 	return cmd
@@ -289,7 +289,7 @@ Beckhoff does not publish these requests.`, "  adsctl router status -H 192.0.2.1
 func newRouterStatusCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:     "status",
-		Short:   "Read the memory of the router (experimental)",
+		Short:   "Read the memory of the router",
 		Example: "  adsctl router status -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.NoArgs,
 	}, atRouter, func([]string) (asked, error) {
@@ -329,7 +329,7 @@ func deviceText(b []byte) (text, digits string) {
 func newRouterPortsCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:     "ports",
-		Short:   "List the ports that are registered at the router (experimental)",
+		Short:   "List the ports that are registered at the router",
 		Example: "  adsctl router ports -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.NoArgs,
 	}, atRouter, func([]string) (asked, error) {
@@ -370,7 +370,7 @@ func newRouterPortsCmd(a *app) *cobra.Command {
 func newRouterPCICmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:   "pci <vendor:device[:subvendor:subsystem]>",
-		Short: "Find the PCI devices of a kind (experimental)",
+		Short: "Find the PCI devices of a kind",
 		Long: `Find the PCI devices with a vendor and device number, such as 0x15EC:0x5000 for the EtherCAT
 master of Beckhoff, and optionally a subsystem. A device reports a limited number of them:
 found is how many there are.`,
@@ -416,7 +416,7 @@ found is how many there are.`,
 }
 
 func newLicenseCmd(a *app) *cobra.Command {
-	cmd := group("license", "Read the licences and the system ID of a device (experimental)", `The licence server of a TwinCAT device, at AMS port 30. The IDs identify the device, so treat
+	cmd := group("license", "Read the licences and the system ID of a device", `The licence server of a TwinCAT device, at AMS port 30. The IDs identify the device, so treat
 the output as private.`, "  adsctl license list -H 192.0.2.10 -t 192.0.2.10.1.1")
 	cmd.AddCommand(newLicenseListCmd(a), newLicenseSystemCmd(a))
 	return cmd
@@ -439,7 +439,7 @@ func licenseStatus(s adscodec.LicenseStatus) string {
 func newLicenseListCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:     "list",
-		Short:   "List the licences of a device (experimental)",
+		Short:   "List the licences of a device",
 		Long:    "List the licences, with the name and order number of each product. A name that the device\ndoes not tell is not shown.",
 		Example: "  adsctl license list -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.NoArgs,
@@ -496,7 +496,7 @@ func newLicenseListCmd(a *app) *cobra.Command {
 func newLicenseSystemCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:     "system",
-		Short:   "Read the system ID, platform level and volume licence (experimental)",
+		Short:   "Read the system ID, platform level and volume licence",
 		Long:    "Read the ID that licences of a device are made for, the number of its platform level and\nthat of its volume licence. The exit code is 7 when the device tells only some of them.",
 		Example: "  adsctl license system -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.NoArgs,

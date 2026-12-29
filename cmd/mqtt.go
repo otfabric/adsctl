@@ -62,7 +62,7 @@ func (f *mqttFlags) flags(p *pflag.FlagSet, cmd *cobra.Command, variables bool) 
 		}
 		return ""
 	}
-	p.StringVar(&f.broker, "mqtt", "", "Use ADS over MQTT (experimental), through the broker at this `address`; port 8883 by default"+ofBroker)
+	p.StringVar(&f.broker, "mqtt", "", "Use ADS over MQTT, through the broker at this `address`; port 8883 by default"+ofBroker)
 	p.StringVar(&f.network, "mqtt-network", "", "`Name` of the network at the broker, with which all topics begin"+ofNetwork)
 	p.StringVar(&f.ca, "mqtt-ca", "", "PEM `file` with the CA that signed the certificate of the broker"+of("mqtt-ca"))
 	p.StringVar(&f.cert, "mqtt-cert", "", "PEM `file` with a certificate for the broker, if it wants one"+of("mqtt-cert"))
