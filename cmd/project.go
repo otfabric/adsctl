@@ -215,7 +215,7 @@ needs no device. The checksums find damage, and do not prove who made the archiv
 
 // projectSide is a file on one side of a comparison.
 type projectSide struct {
-	Size     int64  `json:"size"`
+	Size     uint64 `json:"size"`
 	Modified string `json:"modified"`
 }
 

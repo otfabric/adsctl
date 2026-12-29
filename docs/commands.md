@@ -654,6 +654,7 @@ No TwinCAT device was tested.
 - Pointers, references and interfaces are not saved: an address means nothing after a restart. They and whatever cannot be read are named, and the exit code is 7, unless `--exclude` names them.
 - A file can have what is secret in a plant. Only you can read it, and it is not encrypted.
 - It is no backup of the PLC project.
+- **A file of more than 8 MiB, or with more than 20,000 variables or 10,000 types and members, is read with `--large` only**, by `inspect`, `diff`, `validate` and `restore`: reading it can take more memory than a small gateway has. `save` and `restore` warn when they wrote such a file. The most is 256 MiB, or 32 MiB on a 32-bit system.
 
 ## snapshot inspect
 

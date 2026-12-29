@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -54,18 +55,44 @@ func snapshotError(err error) error {
 	return &e
 }
 
-// openSnapshot reads a file.
-func openSnapshot(name string) (*snapshot.Snapshot, error) {
+// largeFlag lets a command read a snapshot above the default limits of the library.
+func largeFlag(cmd *cobra.Command, large *bool) {
+	cmd.Flags().BoolVar(large, "large", false, "Read also a snapshot file of more than 8 MiB, 20,000 variables or 10,000 types and members. It takes more memory")
+}
+
+// openSnapshot reads a file, with the default limits of the library or the most it has.
+func openSnapshot(name string, large bool) (*snapshot.Snapshot, error) {
 	f, err := openNamed(name)
 	if err != nil {
 		return nil, localError(err)
 	}
 	defer func() { _ = f.Close() }()
-	s, err := snapshot.Read(localReader{f})
+	var l snapshot.Limits
+	if large {
+		file := snapshot.MaxFile
+		if strconv.IntSize == 32 {
+			file = snapshot.MaxFile32
+		}
+		l = snapshot.Limits{File: file, Variables: snapshot.MaxVariables, Types: snapshot.MaxTypes}
+	}
+	s, err := snapshot.ReadWithin(localReader{f}, l)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", name, err)
+		err = fmt.Errorf("%s: %w", name, err)
+		if !large && errors.Is(err, snapshot.ErrLimit) {
+			e := *errs.Classify(err)
+			e.Hint = "--large reads a larger snapshot, with more memory"
+			return nil, &e
+		}
+		return nil, err
 	}
 	return s, nil
+}
+
+// warnLarge says that a snapshot that was just written needs --large to be read.
+func (a *app) warnLarge(name string) {
+	if _, err := openSnapshot(name, false); errors.Is(err, snapshot.ErrLimit) {
+		a.warn("%s is a large snapshot: the commands that read it need --large", output.Safe(name))
+	}
 }
 
 // lasting is a snapshot or an archive.
@@ -133,7 +160,7 @@ type snapshotInfo struct {
 
 func newSnapshotInfo(s *snapshot.Snapshot) snapshotInfo {
 	return snapshotInfo{
-		NetID: s.Device.Address.NetID.String(), Port: s.Device.Address.Port, DeviceName: s.Device.Name, DeviceVersion: s.Device.Version,
+		NetID: s.Device.Addr.NetID.String(), Port: s.Device.Addr.Port, DeviceName: s.Device.Name, DeviceVersion: s.Device.Version,
 		Begin: s.Taken.Begin.Format(time.RFC3339Nano), End: s.Taken.End.Format(time.RFC3339Nano), By: s.Taken.By, Commands: s.Taken.Commands,
 		Changing: append([]string{}, s.Taken.Changing...), Variables: len(s.Variables), Complete: s.Complete(),
 	}
@@ -186,6 +213,7 @@ after a restart.`,
 				if err := keep(s, args[0], overwrite); err != nil {
 					return err
 				}
+				a.warnLarge(args[0])
 				missing, failed := []missingVariable{}, false
 				for _, v := range s.Variables {
 					if v.Missing == "" {
@@ -301,7 +329,8 @@ type savedVariable struct {
 }
 
 func newSnapshotInspectCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	var large bool
+	cmd := &cobra.Command{
 		Use:   "inspect <file> [pattern...]",
 		Short: "Print what is in a snapshot",
 		Long: `Print where a snapshot is from, and its variables, or those that a pattern names as a
@@ -310,7 +339,7 @@ warning and the exit code 7: name fewer variables then.`,
 		Example: `  adsctl snapshot inspect before.json 'Main.*'`,
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openSnapshot(args[0])
+			s, err := openSnapshot(args[0], large)
 			if err != nil {
 				return err
 			}
@@ -344,6 +373,8 @@ warning and the exit code 7: name fewer variables then.`,
 			return err
 		},
 	}
+	largeFlag(cmd, &large)
+	return cmd
 }
 
 // matches reports whether a pattern names a variable as a whole.
@@ -418,7 +449,8 @@ type snapshotDiff struct {
 }
 
 func newSnapshotDiffCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	var large bool
+	cmd := &cobra.Command{
 		Use:   "diff <old-file> <new-file>",
 		Short: "Compare two snapshots",
 		Long: `Compare two snapshots by the names of their variables, with their whole types. It needs no
@@ -426,11 +458,11 @@ device. The exit code is 1 when anything differs, and 0 when nothing does.`,
 		Example: `  adsctl snapshot diff before.json after.json`,
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			old, err := openSnapshot(args[0])
+			old, err := openSnapshot(args[0], large)
 			if err != nil {
 				return err
 			}
-			now, err := openSnapshot(args[1])
+			now, err := openSnapshot(args[1], large)
 			if err != nil {
 				return err
 			}
@@ -442,6 +474,8 @@ device. The exit code is 1 when anything differs, and 0 when nothing does.`,
 			return errs.ErrFindings
 		},
 	}
+	largeFlag(cmd, &large)
+	return cmd
 }
 
 // snapshotCheck is how a snapshot compares with a device.
@@ -464,7 +498,7 @@ func (a *app) checked(s *snapshot.Snapshot, p *snapshot.Plan, device ams.Addr) (
 	diff, text := a.comparison(p.Variables, values, newSide(values, s), newSide(values, s))
 	problems := len(p.Problems())
 	c := snapshotCheck{
-		State: p.State.ADS.String(), SameAddress: s.Device.Address == device, Detection: p.Program.OnlineChanges != nil,
+		State: p.State.ADS.String(), SameAddress: s.Device.Addr == device, Detection: p.Program.OnlineChanges != nil,
 		Compatible: problems == 0, StateSupported: p.State.ADS == adscodec.StateStop || p.State.ADS == adscodec.StateRun,
 		NeedsFlags: []string{}, NotChecked: []string{"handles", "overlapping_variables"}, snapshotDiff: diff,
 	}
@@ -474,7 +508,7 @@ func (a *app) checked(s *snapshot.Snapshot, p *snapshot.Plan, device ams.Addr) (
 		text += "\n" + why + ": a restore needs " + flag
 	}
 	if !c.SameAddress {
-		needs("--other-device", fmt.Sprintf("The snapshot is of another device, %s", s.Device.Address))
+		needs("--other-device", fmt.Sprintf("The snapshot is of another device, %s", s.Device.Addr))
 	}
 	if p.State.ADS == adscodec.StateRun {
 		needs("--while-running", "The PLC runs")
@@ -493,6 +527,7 @@ func (a *app) checked(s *snapshot.Snapshot, p *snapshot.Plan, device ams.Addr) (
 
 func newSnapshotValidateCmd(a *app) *cobra.Command {
 	var t target
+	var large bool
 	var except []string
 	cmd := &cobra.Command{
 		Use:   "validate <file>",
@@ -507,7 +542,7 @@ device gives handles is found out by the restore, before it writes.`,
 		Example: `  adsctl snapshot validate before.json -H 192.0.2.10 -t 192.0.2.10.1.1`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openSnapshot(args[0])
+			s, err := openSnapshot(args[0], large)
 			if err != nil {
 				return err
 			}
@@ -525,6 +560,7 @@ device gives handles is found out by the restore, before it writes.`,
 		},
 	}
 	t.flags(cmd)
+	largeFlag(cmd, &large)
 	excludeFlag(cmd, &except)
 	return cmd
 }
@@ -623,6 +659,7 @@ func (r snapshotRestore) end(failed error) error {
 
 func newSnapshotRestoreCmd(a *app) *cobra.Command {
 	var t target
+	var large bool
 	var yes bool
 	var backup string
 	var o snapshot.RestoreOptions
@@ -659,7 +696,7 @@ named, and adsctl does not look whether they differ.`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return change(func(sent *bool) error {
-				s, err := openSnapshot(args[0])
+				s, err := openSnapshot(args[0], large)
 				if err != nil {
 					return err
 				}
@@ -690,6 +727,7 @@ named, and adsctl does not look whether they differ.`,
 					if err := keep(before, backup, false); err != nil {
 						return err
 					}
+					a.warnLarge(backup)
 					saved = backup
 					return nil
 				}
@@ -715,6 +753,7 @@ named, and adsctl does not look whether they differ.`,
 		},
 	}
 	t.flags(cmd)
+	largeFlag(cmd, &large)
 	cmd.Flags().BoolVar(&yes, "yes", false, "Do it: without this flag adsctl only shows what a restore would write")
 	excludeFlag(cmd, &o.Except)
 	cmd.Flags().StringVar(&backup, "backup-file", "", "File for the values that are replaced. It must not exist")

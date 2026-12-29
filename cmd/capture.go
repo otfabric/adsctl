@@ -108,6 +108,7 @@ type captureQuality struct {
 	Malformed   int            `json:"malformed"`
 	Unknown     int            `json:"unknownSamples"`
 	LeftOut     int            `json:"leftOutItems"`
+	Dropped     int            `json:"droppedFrames"`
 }
 
 // notes are the lines about what is missing in a recording.
@@ -124,7 +125,8 @@ func (q captureQuality) notes() string {
 		{q.Unrequested, "answers have no request in the recording"},
 		{q.Unknown, "samples are from subscriptions that began before the recording"},
 		{q.Malformed, "messages are not as their command says"},
-		{q.LeftOut, "parts of sum commands were left out: there are too many"},
+		{q.LeftOut, "parts of sum commands, subscriptions or their samples were left out: there are too many"},
+		{q.Dropped, "frames were dropped by the recorder"},
 	} {
 		if n.count > 0 {
 			fmt.Fprintf(&b, "note: %d %s\n", n.count, n.text)
