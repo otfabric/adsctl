@@ -43,7 +43,7 @@ type foundFiles struct {
 func newFileFindCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "find <path>",
-		Short: "List a directory of a device with everything below it (experimental)",
+		Short: "List a directory of a device with everything below it",
 		Long: `List a file or directory, and everything below it, with whole paths. --max-depth 1 stops at
 what is directly in the directory, and --max-depth 0 only looks whether the path exists.
 End the path with a separator for the root of a drive, which has no entry itself: adsctl

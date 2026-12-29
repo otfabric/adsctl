@@ -23,7 +23,7 @@ import (
 const atRegistry = "the registry of Windows at AMS port 10000, the system service of TwinCAT"
 
 func newRegistryCmd(a *app) *cobra.Command {
-	cmd := group("registry", "Read and change the registry of Windows on a device (experimental)", `The registry of Windows on a TwinCAT device, through its system service at AMS port 10000.
+	cmd := group("registry", "Read and change the registry of Windows on a device", `The registry of Windows on a TwinCAT device, through its system service at AMS port 10000.
 
 A key begins with its root: HKLM, HKCU or HKCR, or the long name of one. Put it in quotes,
 because a shell changes backslashes. Only printable ASCII can be sent.`, `  adsctl registry list 'HKLM\SOFTWARE\Beckhoff\TwinCAT3'`)
@@ -91,7 +91,7 @@ func newRegistryValue(v adscodec.RegistryValue) registryValue {
 func newRegistryListCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:   "list <key>",
-		Short: "List the keys and values below a key (experimental)",
+		Short: "List the keys and values below a key",
 		Long: `List the keys below a key and its values. The name of the default value is empty. A key
 that does not exist looks like an empty one: the device gives the same answer. Each entry
 takes a request, so the registry can change in between.`,
@@ -126,7 +126,7 @@ takes a request, so the registry can change in between.`,
 func newRegistryReadCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:   "read <key> <name>",
-		Short: "Read the bytes of one value (experimental)",
+		Short: "Read the bytes of one value",
 		Long: `Read a value by its name, with one request. The device gives its bytes and not its type, so
 they are printed as hex: adsctl registry list has the type, and the default value of a key.`,
 		Example: `  adsctl registry read 'HKLM\SOFTWARE\Beckhoff\TwinCAT3' InstallDir -H 192.0.2.10 -t 192.0.2.10.1.1`,
@@ -205,7 +205,7 @@ func registryData(typ string, texts []string) (adscodec.RegistryValue, error) {
 func newRegistryWriteCmd(a *app) *cobra.Command {
 	return a.changes(&cobra.Command{
 		Use:   "write <key> <name> <type> <value>...",
-		Short: "Write a value, and make its key when there is none (experimental)",
+		Short: "Write a value, and make its key when there is none",
 		Long: `Write a value with a type of Windows: REG_SZ, REG_EXPAND_SZ, REG_MULTI_SZ with a text in
 each argument, REG_DWORD and REG_QWORD with a number, REG_BINARY and REG_NONE with hex.
 The value that was there is gone. Some values decide how the computer starts, or who may
@@ -239,7 +239,7 @@ use it. With an empty name it is the default value of the key.`,
 func newRegistryDeleteCmd(a *app) *cobra.Command {
 	return a.changes(&cobra.Command{
 		Use:   "delete <key>",
-		Short: "Delete a key with everything below it (experimental)",
+		Short: "Delete a key with everything below it",
 		Long: `Delete a key with all its values and keys. Nothing brings them back, and adsctl does not
 look at what is there: run adsctl registry list before. A key directly below a root is
 refused.`,

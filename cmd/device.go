@@ -51,7 +51,7 @@ const anyRouter = "default"
 func (t *target) flags(cmd *cobra.Command) {
 	f := cmd.PersistentFlags()
 	t.set = f
-	f.StringVar(&t.local, "local-router", "", "Use the AMS router of this machine (experimental), which needs no route, in place of --host and --source; an `address` other than the usual one goes after =, as IP:PORT or unix:PATH")
+	f.StringVar(&t.local, "local-router", "", "Use the AMS router of this machine, which needs no route, in place of --host and --source; an `address` other than the usual one goes after =, as IP:PORT or unix:PATH")
 	f.Lookup("local-router").NoOptDefVal = anyRouter
 	f.StringVarP(&t.host, "host", "H", env("ADSCTL_HOST", ""), "TCP `address` of the AMS router, with an optional port (env ADSCTL_HOST)")
 	usage := "AMS `address` of the device, NetID[:port]; port 851 by default (env ADSCTL_TARGET)"

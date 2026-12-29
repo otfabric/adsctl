@@ -31,14 +31,14 @@ import (
 )
 
 func newSnapshotCmd(a *app) *cobra.Command {
-	cmd := group("snapshot", "Save, compare and restore persistent variables (experimental)", `Keep the persistent variables of a PLC in a file, see what changed since, and write
+	cmd := group("snapshot", "Save, compare and restore persistent variables", `Keep the persistent variables of a PLC in a file, see what changed since, and write
 them back.
 
 A snapshot is not from one moment: adsctl reads the variables one command after the
 other, while the PLC goes on. It has no pointers, and it does not replace a backup of the
 project.
 
-This is experimental, and no TwinCAT device was tested. A file can have what is secret in a
+No TwinCAT device was tested. A file can have what is secret in a
 plant, such as recipes: adsctl makes it readable only for you.`, `  adsctl snapshot save before.json -H 192.0.2.10 -t 192.0.2.10.1.1`)
 	cmd.AddCommand(newSnapshotSaveCmd(a), newSnapshotInspectCmd(a), newSnapshotDiffCmd(a), newSnapshotValidateCmd(a), newSnapshotRestoreCmd(a))
 	return cmd
@@ -158,7 +158,7 @@ func newSnapshotSaveCmd(a *app) *cobra.Command {
 	var overwrite bool
 	cmd := &cobra.Command{
 		Use:   "save <file> [pattern...]",
-		Short: "Save the persistent variables of a PLC to a file (experimental)",
+		Short: "Save the persistent variables of a PLC to a file",
 		Long: `Save the persistent variables, or those that the patterns name, as in adsctl find. The
 file has the value, the bytes and the whole type of each.
 
@@ -303,7 +303,7 @@ type savedVariable struct {
 func newSnapshotInspectCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "inspect <file> [pattern...]",
-		Short: "Print what is in a snapshot (experimental)",
+		Short: "Print what is in a snapshot",
 		Long: `Print where a snapshot is from, and its variables, or those that a pattern names as a
 whole. It needs no device. When the values take too much space, some are left out, with a
 warning and the exit code 7: name fewer variables then.`,
@@ -420,7 +420,7 @@ type snapshotDiff struct {
 func newSnapshotDiffCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "diff <old-file> <new-file>",
-		Short: "Compare two snapshots (experimental)",
+		Short: "Compare two snapshots",
 		Long: `Compare two snapshots by the names of their variables, with their whole types. It needs no
 device. The exit code is 1 when anything differs, and 0 when nothing does.`,
 		Example: `  adsctl snapshot diff before.json after.json`,
@@ -496,7 +496,7 @@ func newSnapshotValidateCmd(a *app) *cobra.Command {
 	var except []string
 	cmd := &cobra.Command{
 		Use:   "validate <file>",
-		Short: "Compare a snapshot with a PLC, and write nothing (experimental)",
+		Short: "Compare a snapshot with a PLC, and write nothing",
 		Long: `Compare every variable of a snapshot with the device, and tell which ones a restore would
 write, and what it needs. Nothing is written.
 
@@ -628,7 +628,7 @@ func newSnapshotRestoreCmd(a *app) *cobra.Command {
 	var o snapshot.RestoreOptions
 	cmd := &cobra.Command{
 		Use:   "restore <file>",
-		Short: "Write the values of a snapshot back to a PLC (experimental)",
+		Short: "Write the values of a snapshot back to a PLC",
 		Long: `Write what differs from a snapshot. It changes a machine: look at adsctl snapshot validate
 first. Without --yes adsctl shows the same list and writes nothing.
 

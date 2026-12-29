@@ -227,7 +227,7 @@ func newRouteSwitchCmd(a *app, enable bool) *cobra.Command {
 	var topic string
 	cmd := &cobra.Command{
 		Use:   name + " <broker>",
-		Short: short + " a route over MQTT that a device has (experimental)",
+		Short: short + " a route over MQTT that a device has",
 		Long: short + ` a route over MQTT that is in the configuration of a device. The broker is the
 name that the route has there, or with --topic the address of the broker.
 

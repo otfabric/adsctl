@@ -22,7 +22,7 @@ import (
 )
 
 func newCaptureCmd(a *app) *cobra.Command {
-	cmd := group("capture", "Explain a recording of ADS traffic (experimental)", `What a file of Wireshark, tcpdump or Network Monitor has of ADS: who asked what, how long the
+	cmd := group("capture", "Explain a recording of ADS traffic", `What a file of Wireshark, tcpdump or Network Monitor has of ADS: who asked what, how long the
 answers took, and what failed. These commands need no device and no rights.`, "  adsctl capture summary problem.pcapng")
 	cmd.AddCommand(newCaptureSummaryCmd(a), newCaptureListCmd(a))
 	return cmd
@@ -139,7 +139,7 @@ func (q captureQuality) notes() string {
 func newCaptureSummaryCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "summary <file>",
-		Short: "Print who asked what, how long it took and what failed (experimental)",
+		Short: "Print who asked what, how long it took and what failed",
 		Long: `Print the requests of each client to each device with their number, errors and response
 times, the subscriptions, and what is missing in the recording.
 
@@ -298,7 +298,7 @@ func newCaptureListCmd(a *app) *cobra.Command {
 	var count uint64
 	cmd := &cobra.Command{
 		Use:   "list <file>",
-		Short: "Print each request with its answer (experimental)",
+		Short: "Print each request with its answer",
 		Long: `Print a line for each request of a recording: the number of its packet, as in Wireshark, the
 time, the client and the device, what it asked for, how long the answer took, and the error.
 A handle has the name of its variable, when the request for it is in the recording.

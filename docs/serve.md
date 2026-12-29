@@ -51,7 +51,7 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project Plc.tmc --project-writabl
 
 ## Secure ADS
 
-With `--tls-cert`, `serve` takes only ADS in TLS ([experimental](commands.md#secure-ads)), and answers nothing without it:
+With `--tls-cert`, `serve` takes only ADS in TLS ([Secure ADS](commands.md#secure-ads)), and answers nothing without it:
 
 ```sh
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5 \
@@ -66,7 +66,7 @@ adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5 \
 
 ## At an MQTT broker
 
-With `--mqtt`, the device is a station of an [ADS network at a broker](commands.md#ads-over-mqtt) ([experimental](commands.md#ads-over-mqtt)):
+With `--mqtt`, the device is a station of an [ADS network at a broker](commands.md#ads-over-mqtt):
 
 ```sh
 adsctl serve --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.pem --address 192.0.2.10.1.1:851 \
@@ -81,7 +81,7 @@ adsctl serve --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.pem --addre
 
 ## Devices on other machines
 
-`forward` in the configuration file makes `serve` a gate to a real device ([experimental](https://github.com/otfabric/go-ads/blob/main/SECURITY.md#forwarding)). Several clients share one connection to it, and a rule says what each may do:
+`forward` in the configuration file makes `serve` a gate to a real device ([what it guards](https://github.com/otfabric/go-ads/blob/main/SECURITY.md#forwarding)). Several clients share one connection to it, and a rule says what each may do:
 
 ```json
 {

@@ -24,7 +24,7 @@ import (
 const atNC = "an NC at AMS port 500, or an axis with this ID"
 
 func newAxisCmd(a *app) *cobra.Command {
-	cmd := group("axis", "Read, reset and stop the axes of the NC (experimental)", `The axes of the NC of a TwinCAT device, at AMS port 500. No command moves an axis. The requests
+	cmd := group("axis", "Read, reset and stop the axes of the NC", `The axes of the NC of a TwinCAT device, at AMS port 500. No command moves an axis. The requests
 are those that Beckhoff documents; no device was tested.`, "  adsctl axis list -H 192.0.2.10 -t 192.0.2.10.1.1")
 	cmd.AddCommand(newAxisListCmd(a), newAxisStatusCmd(a), newAxisWatchCmd(a), newAxisResetCmd(a), newAxisStopCmd(a))
 	return cmd
@@ -59,7 +59,7 @@ func newAxisInfo(i adscodec.AxisInfo) axisInfo {
 func newAxisListCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:     "list",
-		Short:   "List the axes with name, type, cycle time and unit (experimental)",
+		Short:   "List the axes with name, type, cycle time and unit",
 		Long:    `List the axes of the NC. The exit code is 7 when the device did not describe some of them.`,
 		Example: "  adsctl axis list -H 192.0.2.10 -t 192.0.2.10.1.1",
 		Args:    cobra.NoArgs,
@@ -168,7 +168,7 @@ func newAxisStatus(s adscodec.AxisStatus) axisStatus {
 func newAxisStatusCmd(a *app) *cobra.Command {
 	return a.asks(&cobra.Command{
 		Use:   "status <axis>",
-		Short: "Read where an axis is, its flags and its error (experimental)",
+		Short: "Read where an axis is, its flags and its error",
 		Long: `Read the position, velocity and lag of an axis, its flags and its error. These are several
 requests, so the values can be of different cycles.
 
@@ -238,7 +238,7 @@ func newAxisWatchCmd(a *app) *cobra.Command {
 	var duration, cycle time.Duration
 	cmd := &cobra.Command{
 		Use:   "watch <axis>",
-		Short: "Print the state of an axis as it changes over time (experimental)",
+		Short: "Print the state of an axis as it changes over time",
 		Long: `Print a line with the position, velocity, lag and error of an axis in every --cycle, until a
 signal ends it.
 
@@ -268,13 +268,13 @@ With --count, the exit code is 5 when --duration ends before.`,
 }
 
 func newAxisResetCmd(a *app) *cobra.Command {
-	return a.axisFunction("reset", "Reset the error of an axis (experimental)", `Reset an axis, which ends its error when the cause is gone. An error can be what keeps a
+	return a.axisFunction("reset", "Reset the error of an axis", `Reset an axis, which ends its error when the cause is gone. An error can be what keeps a
 machine still: look at the machine first. The answer of the device says that it took the
 request, and not that the axis is ready: read "axis status" after it.`, (*client.Axis).Reset)
 }
 
 func newAxisStopCmd(a *app) *cobra.Command {
-	return a.axisFunction("stop", "Stop an axis (experimental)", `Stop an axis, as the NC does it for a program. This is no emergency stop and no safety function: it comes late,
+	return a.axisFunction("stop", "Stop an axis", `Stop an axis, as the NC does it for a program. This is no emergency stop and no safety function: it comes late,
 or not at all when the connection fails. The answer of the device says that it took the
 request, and not that the axis stands still.`, (*client.Axis).Stop)
 }
