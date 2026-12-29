@@ -226,7 +226,7 @@ func TestExitCodesKeepOutcomes(t *testing.T) {
 			args = append(args, "-H", c.device, "-t", "127.0.0.1.1.1:"+c.port)
 		}
 		if answer.Load() == unanswered {
-			args = append(args, "--timeout", "1s")
+			args = append(args, "--timeout", "3s")
 		}
 		var out, errOut bytes.Buffer
 		ended := make(chan struct{})

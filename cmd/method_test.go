@@ -212,7 +212,7 @@ func changing(t *testing.T, s *server.Server, address string, n int) (*tap, *boo
 var start = []string{"call", "Main.pump#Start", "on=true", "speed=0.1", "mode=New", "id=5"}
 
 func TestCall(t *testing.T) {
-	t.Parallel()
+	computes(t)
 	s, address := counting(t)
 	calls := block(t, s)
 	with := func(id string) []string { return append(slices.Clone(start[:5]), "id="+id, "--yes") }
@@ -307,7 +307,7 @@ func TestCallNoAnswer(t *testing.T) {
 		}
 		return b
 	})
-	code, out, _ := run(t, append(append(to(p.address), start...), "--yes", "--timeout=1s", "--format=json")...)
+	code, out, _ := run(t, append(append(to(p.address), start...), "--yes", "--timeout=3s", "--format=json")...)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	sent := 0
@@ -518,7 +518,7 @@ func TestMethodsBounded(t *testing.T) {
 // The methods name the same large value again and again. That is not converted
 // for each of them.
 func TestMethodsLargeValues(t *testing.T) {
-	t.Parallel()
+	computes(t)
 	const elements = 400_000
 	member := func(name, typ string, id, size, offset uint32) adscodec.DataType {
 		return adscodec.DataType{Name: name, Type: typ, DataType: id, Size: size, Offset: offset}
@@ -579,7 +579,7 @@ func TestMethodsLargeValues(t *testing.T) {
 
 // Each output fits, but not all of them, and not when the JSON is indented.
 func TestCallResultTogether(t *testing.T) {
-	t.Parallel()
+	computes(t)
 	const elements = 30000
 	s, address := counting(t, server.WithHandlerTimeout(2*time.Minute), server.WithFrameTimeout(2*time.Minute))
 	block(t, s)

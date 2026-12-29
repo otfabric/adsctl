@@ -199,8 +199,8 @@ func TestWatchReconnectEnds(t *testing.T) {
 		code int
 		want string // the documents after the first sample
 	}{
-		"duration":           {[]string{"--duration", "1s"}, errs.ExitOK, "gap summary"},
-		"count and duration": {[]string{"--duration", "1s", "--count", "5"}, errs.ExitTimeout, "gap summary error:timeout"},
+		"duration":           {[]string{"--duration", "3s"}, errs.ExitOK, "gap summary"},
+		"count and duration": {[]string{"--duration", "3s", "--count", "5"}, errs.ExitTimeout, "gap summary error:timeout"},
 		"signal":             {nil, errs.ExitOK, "gap summary"},
 		"count and signal":   {[]string{"--count", "5"}, errs.ExitInterrupted, "gap summary error:interrupted"},
 		"gap":                {[]string{"--fail-on-gap"}, errs.ExitPartial, "gap summary error:gap"},
@@ -550,8 +550,8 @@ func TestWatchOverflowAndEnd(t *testing.T) {
 			args []string
 		}{
 			{"count", []string{"--count", "1"}},
-			{"duration", []string{"--duration", "1s"}},
-			{"count and duration", []string{"--count", "1000", "--duration", "1s"}},
+			{"duration", []string{"--duration", "3s"}},
+			{"count and duration", []string{"--count", "1000", "--duration", "3s"}},
 			{"signal", nil},
 			{"count and signal", []string{"--count", "1000"}},
 		} {

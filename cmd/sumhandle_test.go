@@ -245,7 +245,7 @@ func TestSumWriteByHandle(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s, address := refusing(t)
 			p := newTap(t, address, c.edit)
-			code, out, errOut := run(t, append(append([]string{"sum", "write"}, c.args...), "--yes", "--format=json", "--timeout", "1s", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+			code, out, errOut := run(t, append(append([]string{"sum", "write"}, c.args...), "--yes", "--format=json", "--timeout", "3s", "-H", p.address, "-t", "127.0.0.1.1.1")...)
 			for _, want := range c.want {
 				if !strings.Contains(out+errOut, want) {
 					t.Errorf("no %q", want)

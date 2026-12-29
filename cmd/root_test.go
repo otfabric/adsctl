@@ -26,6 +26,17 @@ type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
 
+var computing = make(chan struct{}, 2)
+
+// computes is t.Parallel for a test that keeps a processor busy for seconds. Two of these run
+// at once, so that the many tests that wait for an answer have the other processors.
+func computes(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	computing <- struct{}{}
+	t.Cleanup(func() { <-computing })
+}
+
 // patience is how long a test waits for what has to happen. It only ends a test that hangs:
 // nothing is concluded from it, so it is long enough for a machine that is very slow.
 const patience = 3 * time.Minute

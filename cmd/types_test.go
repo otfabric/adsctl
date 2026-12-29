@@ -292,7 +292,7 @@ func TestRender(t *testing.T) {
 
 // The limit holds for every part of the text: names, spaces and escapes.
 func TestRenderLimit(t *testing.T) {
-	t.Parallel()
+	computes(t)
 	types, err := adscodec.NewTypes([]adscodec.DataType{{Name: "A", Type: "STRING(9)", Size: 10, DataType: 30, Dimensions: []adscodec.Dimension{{Length: 1}}}}, adscodec.TypeLimits{})
 	if err != nil {
 		t.Fatal(err)
@@ -309,6 +309,9 @@ func TestRenderLimit(t *testing.T) {
 		{"\x01", (maxRendered - around) / 6, false, true}, {"\x01", maxRendered/6 + 1, false, false},
 		{"\u0085", (maxRendered - around) / 6, true, true}, {"\u0085", maxRendered/6 + 1, true, false},
 	} {
+		if withRace && c.char != "a" {
+			continue // the jobs without the race detector have the characters that take more room
+		}
 		got, ok := render(types, "A", []any{strings.Repeat(c.char, c.n)}, c.forPeople, maxRendered)
 		if ok != c.ok || len(got) > maxRendered || ok && !json.Valid([]byte(got)) {
 			t.Errorf("%d times %q: %v, %d bytes", c.n, c.char, ok, len(got))

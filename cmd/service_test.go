@@ -470,7 +470,7 @@ func TestServicesMissing(t *testing.T) {
 		}
 	}
 	silent := func(group uint32) []string {
-		return append([]string{"--timeout", "1s"}, to(newTap(t, c.address, drop(group)).address)...)
+		return append([]string{"--timeout", "3s"}, to(newTap(t, c.address, drop(group)).address)...)
 	}
 	for _, s := range []struct {
 		conn []string
@@ -496,7 +496,7 @@ func TestTaskFails(t *testing.T) {
 	c := newComputer(t)
 	load := []string{"realtime", "task", "350", "--cycle", "1ms", "--interval", "1ms"}
 	for n := 2; n <= 3; n++ {
-		conn := append([]string{"--timeout", "1s"}, to(newTap(t, c.address, dropNth(adscodec.GroupTask, n)).address)...)
+		conn := append([]string{"--timeout", "3s"}, to(newTap(t, c.address, dropNth(adscodec.GroupTask, n)).address)...)
 		tried{5, "timeout", load}.run(t, conn)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
@@ -525,7 +525,7 @@ func TestLogEnds(t *testing.T) {
 		}
 		return b
 	})
-	tried{0, "subscription not removed", []string{"log", "watch", "--duration", "10ms", "--timeout", "1s", "-v"}}.run(t, to(deaf.address))
+	tried{0, "subscription not removed", []string{"log", "watch", "--duration", "10ms", "--timeout", "3s", "-v"}}.run(t, to(deaf.address))
 	if e := errs.Classify(serviceError(adscodec.CodeInvalidSize, "x")); e.Hint != "" || e.ADSError == nil {
 		t.Errorf("%+v", e)
 	}

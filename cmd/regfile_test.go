@@ -128,7 +128,7 @@ func TestRegistryFile(t *testing.T) {
 
 // Names that could not be in a file, or would change what it says.
 func TestRegistryExportNames(t *testing.T) {
-	t.Parallel()
+	computes(t)
 	d := newRegistryDevice(t, writes)
 	d.set("A\\x\n[HKEY_LOCAL_MACHINE\\B]", adscodec.RegistryValue{Type: adscodec.RegistryBinary})
 	d.set("A", adscodec.RegistryValue{Name: "x\n\"y", Type: adscodec.RegistryBinary})
@@ -219,7 +219,7 @@ func TestRegistryExportFails(t *testing.T) {
 	d := newRegistryDevice(t, writes)
 	d.set("A", adscodec.RegistryValue{Name: "z", Type: adscodec.RegistryBinary})
 	for n := 1; n <= 3; n++ { // the value, that there is no other, and the first key
-		conn := append([]string{"--timeout", "1s"}, to(newTap(t, d.conn[1], dropNth(adscodec.RegistryLocalMachine.Group(), n)).address)...)
+		conn := append([]string{"--timeout", "3s"}, to(newTap(t, d.conn[1], dropNth(adscodec.RegistryLocalMachine.Group(), n)).address)...)
 		tried{5, "timeout", []string{"registry", "export", `HKLM\A`}}.run(t, conn)
 	}
 }
@@ -279,10 +279,14 @@ func TestParseRegTime(t *testing.T) {
 			}
 			return least
 		}
-		// 64 times as much text. Work that grows with the square of it takes 4096 times as long;
+		// 64 times as much text: work that grows with the square of it takes 4096 times as long;
 		// a small file can be some times faster for each byte, as it fits in the cache.
-		if small, large := took(64<<10), took(4<<20); large > 512*small {
-			t.Errorf("%s: %v for 64 KiB and %v for 4 MiB", name, small, large)
+		times := 64
+		if withRace {
+			times = 16 // it takes ten times as long there
+		}
+		if small, large := took(64<<10), took(times*64<<10); large > time.Duration(8*times)*small {
+			t.Errorf("%s: %v for 64 KiB and %v for %d times as much", name, small, large, times)
 		}
 	}
 }

@@ -115,7 +115,7 @@ func TestTextWithoutAnAnswer(t *testing.T) {
 			{0, "wrote Main.text = 0xe9", []string{"write", "Main.text", "e9000000000000000000", "--hex", "--yes"}},
 			{0, ": accepted", []string{"sum", "write", "Main.text=e9000000000000000000", "--hex", "--yes"}},
 			{6, "how the device stores a STRING", write}, {6, "outcome: not_sent", place}, {6, "outcome: not_sent", places}}},
-		{"silence", drop(adscodec.GroupUploadInfo2), []textCase{{5, "how the device stores a STRING", append(read, "--timeout", "1s")}}},
+		{"silence", drop(adscodec.GroupUploadInfo2), []textCase{{5, "how the device stores a STRING", append(read, "--timeout", "3s")}}},
 		{"malformed", swap(adscodec.GroupUploadInfo2, noVersion), []textCase{{0, "0xe9", read}, {6, "invalid_answer", append(write, "--format", "json")}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -157,8 +157,8 @@ func TestWatchState(t *testing.T) {
 		t.Errorf("exit %d, %q", code, seen)
 	}
 	check(t, address, []textCase{
-		{0, `"type":"state"`, []string{"state", "--watch", "--duration", "1s", "--format", "json"}},
-		{5, "1 of 2 states", []string{"state", "--watch", "--count", "2", "--duration", "1s"}},
+		{0, `"type":"state"`, []string{"state", "--watch", "--duration", "3s", "--format", "json"}},
+		{5, "1 of 2 states", []string{"state", "--watch", "--count", "2", "--duration", "3s"}},
 		{2, "--watch", []string{"state", "--count", "2"}},
 		{2, "negative", []string{"state", "--watch", "--duration", "-1s"}},
 	})

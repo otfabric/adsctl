@@ -29,7 +29,7 @@ func TestCompareState(t *testing.T) {
 		{0, "Run", []string{"state", "--is", "stop", "--is", "run", "--wait", "5s"}},
 		{errs.ExitFindings, "Run (device state 0)\n", []string{"state", "--is", "stop"}},
 		{errs.ExitFindings, `"adsStateName": "Run"`, []string{"state", "--is", "99", "--format", "json"}},
-		{errs.ExitTimeout, "not Stop or State(99) within 1s: the last state was Run", []string{"state", "--is", "stop,99", "--wait", "1s"}},
+		{errs.ExitTimeout, "not Stop or State(99) within 3s: the last state was Run", []string{"state", "--is", "stop,99", "--wait", "3s"}},
 		{2, "needs --is", []string{"state", "--wait", "1s"}},
 		{2, "negative", []string{"state", "--is", "run", "--wait", "-1s"}},
 		{2, "not both", []string{"state", "--is", "run", "--watch"}},

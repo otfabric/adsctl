@@ -79,7 +79,7 @@ func TestTypeTableAnsweredWithTimeout(t *testing.T) {
 		t.Errorf("Main.axis is % x, %v", b, err)
 	}
 	silent := to(newTap(t, address, drop(adscodec.GroupUploadInfo2)).address)
-	code, out, errOut = run(t, append([]string{"read", "Main.axis", "--timeout", "1s"}, silent...)...)
+	code, out, errOut = run(t, append([]string{"read", "Main.axis", "--timeout", "3s"}, silent...)...)
 	if code != errs.ExitTimeout || out != "" || strings.Contains(errOut, "usable type table") {
 		t.Errorf("exit %d, %q, %q", code, out, errOut)
 	}

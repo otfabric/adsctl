@@ -484,7 +484,7 @@ func TestSnapshotRestoreCut(t *testing.T) {
 // A snapshot above the default limits of the library is read with --large only, and the
 // command that writes one says so.
 func TestSnapshotLarge(t *testing.T) {
-	t.Parallel()
+	computes(t)
 	t.Run("variables", func(t *testing.T) {
 		if withRace {
 			t.Skip("with the race detector only the large file: this runs in the jobs without it")
