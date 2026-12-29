@@ -12,7 +12,7 @@ On go-ads v0.28.0, adsmqtt v0.2.0 and adsserial v0.2.0, the releases of their ha
 ### Breaking
 
 - **A snapshot of more than 8 MiB, 20,000 variables or 10,000 types and members needs `--large`** in `snapshot inspect`, `diff`, `validate` and `restore`. Without it the exit code is 8, `limit`, with a hint. It was read before, with much more memory. `snapshot save` and `snapshot restore` warn when they wrote such a file. On a 32-bit system a file has 32 MiB at most.
-- **`file list` of a directory that is not there is an error** when the device says so. It was an empty list.
+- **`file list` of a directory that does not exist is an error** with exit code 6. It was an empty list. The root of a drive is as before: a device gives the same answer for an empty one.
 - **`project` refuses paths with a device name of Windows**, such as `CON` or `LPT1.txt`, or with the form of a short name, such as `PROGRA~1`. `project save` names such a file as left out, and an archive with one is refused.
 - **A snapshot file or an archive with a member that the format does not have, or that is there twice or in other letters, is refused.** Files that adsctl wrote are read as before.
 

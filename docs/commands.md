@@ -560,7 +560,7 @@ Whoever has a route can read and change the device. `accepted` means that the de
 
 Beckhoff does not publish the bytes of these requests, and no TwinCAT device was tested.
 
-`adsctl file list 'C:\Recipes\*'` lists names, sizes and times (UTC). `*` stands for any characters and `?` for one, in the last part of the path only. The list is empty when nothing fits, and also when the directory does not exist: the device gives the same answer.
+`adsctl file list 'C:\Recipes\*'` lists names, sizes and times (UTC). `*` stands for any characters and `?` for one, in the last part of the path only. The list is empty when nothing fits. A directory that does not exist is an error with exit code 6, except for the root of a drive: the device gives the same answer for an empty one.
 
 For every `file` command:
 

@@ -118,8 +118,8 @@ func newFileListCmd(a *app) *cobra.Command {
 		Short: "List files and directories of a device",
 		Long: `List what fits a pattern, with * for any characters and ? for one in the last part of
 the path. A path without them lists the one file or directory with that name. The list is
-empty when nothing fits, and also when the directory does not exist: the device gives the
-same answer.`,
+empty when nothing fits. A directory that does not exist is an error, except for the root of
+a drive: the device gives the same answer for an empty one.`,
 		Example: `  adsctl file list 'C:\Recipes\*' -H 192.0.2.10 -t 192.0.2.10.1.1`,
 		Args:    cobra.ExactArgs(1),
 	}

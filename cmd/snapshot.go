@@ -60,6 +60,10 @@ func largeFlag(cmd *cobra.Command, large *bool) {
 	cmd.Flags().BoolVar(large, "large", false, "Read also a snapshot file of more than 8 MiB, 20,000 variables or 10,000 types and members. It takes more memory")
 }
 
+// mostSnapshot is the largest file that the library reads: MaxFile, or MaxFile32 where an
+// address has 32 bits.
+const mostSnapshot = snapshot.MaxFile32 + (snapshot.MaxFile-snapshot.MaxFile32)*(strconv.IntSize/64)
+
 // openSnapshot reads a file, with the default limits of the library or the most it has.
 func openSnapshot(name string, large bool) (*snapshot.Snapshot, error) {
 	f, err := openNamed(name)
@@ -69,11 +73,7 @@ func openSnapshot(name string, large bool) (*snapshot.Snapshot, error) {
 	defer func() { _ = f.Close() }()
 	var l snapshot.Limits
 	if large {
-		file := snapshot.MaxFile
-		if strconv.IntSize == 32 {
-			file = snapshot.MaxFile32
-		}
-		l = snapshot.Limits{File: file, Variables: snapshot.MaxVariables, Types: snapshot.MaxTypes}
+		l = snapshot.Limits{File: mostSnapshot, Variables: snapshot.MaxVariables, Types: snapshot.MaxTypes}
 	}
 	s, err := snapshot.ReadWithin(localReader{f}, l)
 	if err != nil {
