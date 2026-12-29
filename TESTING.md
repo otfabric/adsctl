@@ -43,7 +43,7 @@ The end-to-end tests of `cmd` run whole commands in the process, on a loopback p
 
 These are the only tests against implementations that the project did not write. They cover `info`, `state`, `control`, `symbols`, `read`, `write`, `watch`, `sum read`, `sum write`, `methods`, `call`, `request`, `discover`, `route list`, `route add-with-password`, the `file` commands, `system state`, `system description`, `snapshot save`, `snapshot validate`, `snapshot restore` and `serve`, with Secure ADS, ADS over MQTT and `--local-router`, as far as the paragraphs below say. Every other command is tested with simulated devices only.
 
-`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.13.0, pinned by digest in `interop/interop_test.go`. `ADS_INTEROP_<ADAPTER>_IMAGE` names another image. The pull request gate runs it on amd64 and arm64.
+`make interop` uses the images of [ads-interop](https://github.com/otfabric/ads-interop) v0.14.0, pinned by digest in `interop/interop_test.go`. `ADS_INTEROP_<ADAPTER>_IMAGE` names another image. The pull request gate runs it on amd64 and arm64.
 
 | Implementation | adsctl as client | `adsctl serve` |
 |---|---|---|

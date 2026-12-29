@@ -27,15 +27,15 @@ const subnet = "10.215.0."
 // The adapters of ads-interop.
 var adapters = []string{"beckhoff-dotnet", "adslib", "ads-rs", "ads-client", "ads-async", "plc4x", "pyads"}
 
-// The images of ads-interop v0.13.0, from the manifest.json of its release.
+// The images of ads-interop v0.14.0, from the manifest.json of its release.
 var images = map[string]string{
-	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:9a697d4637e70f24c7b37b707559a43ded85086dc1934a0d54927371a4fe6690",
-	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:38c85e1b4ba28ed8f26d5edd3cd86a728d38ea119e479b2d8521133bf6b5fc90",
-	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:2f6a1e5f0ea17c4ce8cdb816504d4e97f67d9ca5e7d985f871c0fd1e00bd13c7",
-	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:707c664640e605746fdec1e40007691c1b46ae49767cc8ad1bece64bf67cc6b4",
-	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:dc27fcec1c55642582304822b80169396ef6a344e7ac57b3170f6853677b1f52",
-	"plc4x":           "ghcr.io/otfabric/ads-interop-plc4x@sha256:d200098334938f24e51d023a15ccbe9ece49db6e0692ca35d83bdc86d264b076",
-	"pyads":           "ghcr.io/otfabric/ads-interop-pyads@sha256:62ddb4c0aa44bccc33c41b3146c31578bf12677160b8e66f09aceef44a27393e",
+	"beckhoff-dotnet": "ghcr.io/otfabric/ads-interop-beckhoff-dotnet@sha256:0fe9c04d2c111d17ce95526b95f826305242196fd5c4d5b760d8ef209de5a7b5",
+	"adslib":          "ghcr.io/otfabric/ads-interop-adslib@sha256:7118e9ee0447a02a3271c3f0ab3cbae21ecb0481661f7245d0811e0e9346db9a",
+	"ads-rs":          "ghcr.io/otfabric/ads-interop-ads-rs@sha256:7180a52633e22d9caa31c6b83d8ded61597c15ddd24dd2c1477dd3a8bc9018ba",
+	"ads-client":      "ghcr.io/otfabric/ads-interop-ads-client@sha256:37425f6057b8cd74c4fb9acf055145e8108ad4d04fc8955430134e174ecf461e",
+	"ads-async":       "ghcr.io/otfabric/ads-interop-ads-async@sha256:41cce50dd986235d98dc69768dd97813ca6a96b1ce63f9a7458bb5d19e9adc60",
+	"plc4x":           "ghcr.io/otfabric/ads-interop-plc4x@sha256:80f32c8c524d250f19e33c2e58e1f14d5300ecd82477bf730c1388d512f648df",
+	"pyads":           "ghcr.io/otfabric/ads-interop-pyads@sha256:f20fc4509f5448aa87b86f0861da11598c842856457ad355f356cd85446f35b4",
 }
 
 // image returns the image of an adapter: the pinned one, unless
