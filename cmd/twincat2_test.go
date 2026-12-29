@@ -70,7 +70,7 @@ func integers(t *testing.T, to string) string {
 // table. Clients have to go through integers.
 func twinCAT2(t *testing.T, types ...adscodec.DataType) *server.Server {
 	t.Helper()
-	s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
+	s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
 	if err != nil {
 		t.Fatal(err)
 	}

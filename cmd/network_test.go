@@ -61,7 +61,7 @@ func newBox(t *testing.T) *box {
 	}
 	go func() { _ = r.Serve(conn) }()
 	t.Cleanup(func() { _ = r.Close() })
-	s, err := server.New(addr, server.WithRoute(addr.NetID, netip.MustParseAddr("127.0.0.1")))
+	s, err := newServer(addr, server.WithRoute(addr.NetID, netip.MustParseAddr("127.0.0.1")))
 	if err != nil {
 		t.Fatal(err)
 	}

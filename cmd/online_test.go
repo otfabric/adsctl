@@ -32,7 +32,7 @@ func program(t *testing.T, value byte, before ...string) (*server.Server, string
 
 func programWith(t *testing.T, opts []server.Option, value byte, before ...string) (*server.Server, string) {
 	t.Helper()
-	s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}, append(opts, server.InsecureAllowAnyClient())...)
+	s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}, append(opts, server.InsecureAllowAnyClient())...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -288,7 +288,7 @@ func station(t *testing.T, s *server.Server) (string, func(*server.Server)) {
 // structure.
 func states(t *testing.T, one, encoding string) *server.Server {
 	t.Helper()
-	s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
+	s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
 	if err != nil {
 		t.Fatal(err)
 	}

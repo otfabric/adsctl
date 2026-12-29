@@ -70,7 +70,7 @@ func TestSum(t *testing.T) {
 
 // The outcomes of the items and of the whole command.
 func TestSumWriteOutcomes(t *testing.T) {
-	s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}, server.InsecureAllowAnyClient())
+	s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}, server.InsecureAllowAnyClient())
 	if err != nil {
 		t.Fatal(err)
 	}

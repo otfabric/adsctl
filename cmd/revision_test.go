@@ -23,8 +23,7 @@ const (
 // counting is refusing with a program that counts its online changes.
 func counting(t *testing.T, opts ...server.Option) (*server.Server, string) {
 	t.Helper()
-	// Handlers with much data take seconds on a slow machine.
-	s, address := refusing(t, append([]server.Option{server.WithHandlerTimeout(patience), server.WithFrameTimeout(patience)}, opts...)...)
+	s, address := refusing(t, append([]server.Option{server.WithFrameTimeout(patience)}, opts...)...)
 	if err := errors.Join(s.AddSymbol(server.Symbol{Name: counter, Type: "UDINT", Writable: true}), s.AddSymbol(server.Symbol{Name: compiled, Type: "DT", Size: 4})); err != nil {
 		t.Fatal(err)
 	}

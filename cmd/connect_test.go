@@ -45,11 +45,11 @@ func newMachine(t *testing.T, routes ...server.Option) *machine {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Close(); <-r.Done() })
-	plc, err := server.New(ams.Addr{NetID: machineID, Port: plcPort})
+	plc, err := newServer(ams.Addr{NetID: machineID, Port: plcPort})
 	if err != nil {
 		t.Fatal(err)
 	}
-	system, err := server.New(ams.Addr{NetID: machineID, Port: adscodec.PortSystemService})
+	system, err := newServer(ams.Addr{NetID: machineID, Port: adscodec.PortSystemService})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestDoctor(t *testing.T) {
 // A device with a PLC and no system service: the PLC is found all the same.
 func TestDoctorWithoutSystemService(t *testing.T) {
 	const us = "192.0.2.40.1.1"
-	plc, err := server.New(ams.Addr{NetID: machineID, Port: plcPort}, loopback(us))
+	plc, err := newServer(ams.Addr{NetID: machineID, Port: plcPort}, loopback(us))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func TestRouteAddSecure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, err := server.New(ams.Addr{NetID: machineID, Port: plcPort}, server.WithTLS(secure.Server{NetID: router, Certificate: own, Login: func(_ context.Context, r secure.LoginRequest) bool {
+		s, err := newServer(ams.Addr{NetID: machineID, Port: plcPort}, server.WithTLS(secure.Server{NetID: router, Certificate: own, Login: func(_ context.Context, r secure.LoginRequest) bool {
 			mu.Lock()
 			defer mu.Unlock()
 			seen = append(seen, r.Login.User())

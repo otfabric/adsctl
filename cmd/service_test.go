@@ -61,7 +61,7 @@ func newComputer(t *testing.T) *computer {
 	}
 	id, master, bare := ams.NetID{127, 0, 0, 1, 1, 1}, ams.NetID{127, 0, 0, 1, 2, 1}, ams.NetID{127, 0, 0, 1, 3, 1}
 	at := func(id ams.NetID, port uint16) *server.Server {
-		s, err := server.New(ams.Addr{NetID: id, Port: port})
+		s, err := newServer(ams.Addr{NetID: id, Port: port})
 		if err := errors.Join(err, r.Add(s)); err != nil {
 			t.Fatal(err)
 		}
@@ -666,7 +666,7 @@ func TestResetLatencies(t *testing.T) {
 		"no answer": {settings: adscodec.ProcessorSettings{Affinity: 0b11}, silent: true, code: 7, want: "unknown not_sent"},
 		"stopped":   {settings: adscodec.ProcessorSettings{Affinity: 0b11}, silent: true, code: 130, want: "unknown not_sent"},
 	} {
-		srv, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: adscodec.PortRealtime}, server.InsecureAllowAnyClient())
+		srv, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: adscodec.PortRealtime}, server.InsecureAllowAnyClient())
 		if err != nil {
 			t.Fatal(err)
 		}

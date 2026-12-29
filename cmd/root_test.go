@@ -19,6 +19,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/otfabric/go-ads/ams"
+	"github.com/otfabric/go-ads/server"
+
 	"github.com/otfabric/adsctl/internal/errs"
 )
 
@@ -40,6 +43,12 @@ func computes(t *testing.T) {
 // patience is how long a test waits for what has to happen. It only ends a test that hangs:
 // nothing is concluded from it, so it is long enough for a machine that is very slow.
 const patience = 3 * time.Minute
+
+// newServer is server.New for a device whose own time limits end nothing in a test: by default
+// it answers for a handler after 3 s, which is near what some tests give adsctl.
+func newServer(addr ams.Addr, opts ...server.Option) (*server.Server, error) {
+	return server.New(addr, append([]server.Option{server.WithHandlerTimeout(patience)}, opts...)...)
+}
 
 func run(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()

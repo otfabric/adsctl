@@ -128,7 +128,7 @@ func TestStructured(t *testing.T) {
 // plc is a server that the test can change while a client uses it.
 func plc(t *testing.T, opts ...server.Option) (*server.Server, string) {
 	t.Helper()
-	s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}, append(opts, server.InsecureAllowAnyClient())...)
+	s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}, append(opts, server.InsecureAllowAnyClient())...)
 	if err != nil {
 		t.Fatal(err)
 	}

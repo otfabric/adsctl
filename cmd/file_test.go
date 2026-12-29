@@ -53,7 +53,7 @@ func newFileDevice(t *testing.T, opts server.FileOptions, set ...func(*server.Se
 func systemDevice(t *testing.T, set ...func(*server.Server) error) []string {
 	t.Helper()
 	addr := ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: adscodec.PortSystemService}
-	s, err := server.New(addr, server.WithRoute(addr.NetID, netip.MustParseAddr("127.0.0.1")))
+	s, err := newServer(addr, server.WithRoute(addr.NetID, netip.MustParseAddr("127.0.0.1")))
 	if err != nil {
 		t.Fatal(err)
 	}

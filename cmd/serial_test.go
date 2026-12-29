@@ -57,7 +57,7 @@ func TestSerial(t *testing.T) {
 		}
 	}
 	id, peer := ams.NetID{192, 0, 2, 10, 1, 1}, ams.NetID{192, 0, 2, 30, 1, 1}
-	s, err := server.New(ams.Addr{NetID: id, Port: 851}, server.WithPeer(peer))
+	s, err := newServer(ams.Addr{NetID: id, Port: 851}, server.WithPeer(peer))
 	if err != nil {
 		t.Fatal(err)
 	}

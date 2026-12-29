@@ -308,7 +308,7 @@ func TestWatchOverflowAtTheEnd(t *testing.T) {
 // What the errors of a change say about the change.
 func TestOutcomes(t *testing.T) {
 	addr := ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}
-	s, err := server.New(addr, server.InsecureAllowAnyClient())
+	s, err := newServer(addr, server.InsecureAllowAnyClient())
 	if err != nil {
 		t.Fatal(err)
 	}
