@@ -260,7 +260,7 @@ func TestWatchStaleTypes(t *testing.T) {
 	s, address := plc(t)
 	out := &notify{do: func() { online(t, s, "Main.new") }}
 	var errOut bytes.Buffer
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), patience)
 	defer cancel()
 	code := Run(ctx, []string{"watch", "Main.state", "--cyclic", "--cycle", "50ms", "-H", address, "-t", "127.0.0.1.1.1", "--format=json"}, out, &errOut)
 	if code != errs.ExitProtocol || !strings.Contains(out.String(), `"type":"summary"`) || !strings.Contains(out.String(), `"code":"stale_types"`) {

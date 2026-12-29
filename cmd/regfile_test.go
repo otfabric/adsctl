@@ -219,7 +219,7 @@ func TestRegistryExportFails(t *testing.T) {
 	d := newRegistryDevice(t, writes)
 	d.set("A", adscodec.RegistryValue{Name: "z", Type: adscodec.RegistryBinary})
 	for n := 1; n <= 3; n++ { // the value, that there is no other, and the first key
-		conn := append([]string{"--timeout", "300ms"}, to(newTap(t, d.conn[1], dropNth(adscodec.RegistryLocalMachine.Group(), n)).address)...)
+		conn := append([]string{"--timeout", "1s"}, to(newTap(t, d.conn[1], dropNth(adscodec.RegistryLocalMachine.Group(), n)).address)...)
 		tried{5, "timeout", []string{"registry", "export", `HKLM\A`}}.run(t, conn)
 	}
 }
@@ -270,18 +270,19 @@ func TestParseRegTime(t *testing.T) {
 	} {
 		took := func(n int) time.Duration {
 			b, least := []byte(file(n)), time.Hour
-			for range 5 { // the machine has other work too
-				start := time.Now()
-				if all, _, err := parseReg(b); err != nil || len(all) == 0 {
-					t.Errorf("%s: %d changes, %v", name, len(all), err)
-					return 0
-				}
-				least = min(least, time.Since(start))
+			for range 3 {
+				least = min(least, cpu(func() {
+					if all, _, err := parseReg(b); err != nil || len(all) == 0 {
+						t.Errorf("%s: %d changes, %v", name, len(all), err)
+					}
+				}))
 			}
 			return least
 		}
-		if small, large := took(64<<10), took(512<<10); large > 24*small {
-			t.Errorf("%s: %v for 64 KiB and %v for 512 KiB", name, small, large)
+		// 64 times as much text. Work that grows with the square of it takes 4096 times as long;
+		// a small file can be some times faster for each byte, as it fits in the cache.
+		if small, large := took(64<<10), took(4<<20); large > 512*small {
+			t.Errorf("%s: %v for 64 KiB and %v for 4 MiB", name, small, large)
 		}
 	}
 }

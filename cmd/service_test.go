@@ -470,7 +470,7 @@ func TestServicesMissing(t *testing.T) {
 		}
 	}
 	silent := func(group uint32) []string {
-		return append([]string{"--timeout", "300ms"}, to(newTap(t, c.address, drop(group)).address)...)
+		return append([]string{"--timeout", "1s"}, to(newTap(t, c.address, drop(group)).address)...)
 	}
 	for _, s := range []struct {
 		conn []string
@@ -496,7 +496,7 @@ func TestTaskFails(t *testing.T) {
 	c := newComputer(t)
 	load := []string{"realtime", "task", "350", "--cycle", "1ms", "--interval", "1ms"}
 	for n := 2; n <= 3; n++ {
-		conn := append([]string{"--timeout", "300ms"}, to(newTap(t, c.address, dropNth(adscodec.GroupTask, n)).address)...)
+		conn := append([]string{"--timeout", "1s"}, to(newTap(t, c.address, dropNth(adscodec.GroupTask, n)).address)...)
 		tried{5, "timeout", load}.run(t, conn)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
@@ -525,7 +525,7 @@ func TestLogEnds(t *testing.T) {
 		}
 		return b
 	})
-	tried{0, "subscription not removed", []string{"log", "watch", "--duration", "10ms", "--timeout", "300ms", "-v"}}.run(t, to(deaf.address))
+	tried{0, "subscription not removed", []string{"log", "watch", "--duration", "10ms", "--timeout", "1s", "-v"}}.run(t, to(deaf.address))
 	if e := errs.Classify(serviceError(adscodec.CodeInvalidSize, "x")); e.Hint != "" || e.ADSError == nil {
 		t.Errorf("%+v", e)
 	}
@@ -604,7 +604,7 @@ func TestLog(t *testing.T) {
 	tried{5, "0 of 1 messages in 1ms", []string{"log", "watch", "-n", "1", "--duration", "1ms"}}.run(t, c.conn)
 	tried{2, "not_sent", []string{"log", "write", "hello"}}.run(t, c.conn)
 	tried{0, `"outcome": "unknown"`, []string{"log", "write", "hello", "--kind", "warning", "--message-box", "--sender", "me", "--yes", "--format=json"}}.run(t, c.conn)
-	for begin := time.Now(); len(c.changes()) == 0 && time.Since(begin) < 20*time.Second; {
+	for begin := time.Now(); len(c.changes()) == 0 && time.Since(begin) < patience; {
 		time.Sleep(5 * time.Millisecond)
 	}
 	if got := c.changes(); !slices.Equal(got, []string{"log 0xb2 me: hello"}) {
@@ -692,7 +692,7 @@ func TestResetLatencies(t *testing.T) {
 		}
 		go func() { _ = srv.Serve(ln) }()
 		var out, errOut bytes.Buffer
-		code := Run(ctx, slices.Concat(all, to(ln.Addr().String()), []string{"--yes", "--format=json", "--timeout=300ms"}), &out, &errOut)
+		code := Run(ctx, slices.Concat(all, to(ln.Addr().String()), []string{"--yes", "--format=json", "--timeout=1s"}), &out, &errOut)
 		var doc struct {
 			Result struct{ Cores []struct{ Outcome string } }
 		}

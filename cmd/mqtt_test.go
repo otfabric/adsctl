@@ -58,7 +58,7 @@ func TestMQTT(t *testing.T) {
 	want(0, "Main.x = 8", b.client("watch", "Main.x", "--count", "1", "--reconnect")...)
 	want(0, "Router         "+b.ln.Addr().String(), b.client("info")...)
 	eventually(t, "--timeout", growing, func(code int, out, _ string) bool { return code == 0 && strings.Contains(out, mqttDevice) }, b.flags("discover")...)
-	want(5, "is the device on the network Line1", b.flags("state", "--source", "192.0.2.77.1.1", "-t", mqttDevice, "--timeout", "300ms")...)
+	want(5, "is the device on the network Line1", b.flags("state", "--source", "192.0.2.77.1.1", "-t", mqttDevice, "--timeout", "1s")...)
 	b.serveNothing(t)
 	want(4, "no connection to the MQTT broker", "state", "--mqtt", "127.0.0.1:1", "--mqtt-network", "n", "--mqtt-insecure-plain", "--source", mqttClient, "-t", mqttDevice)
 	want(4, "no connection to the MQTT broker", "discover", "--mqtt", "127.0.0.1:1", "--mqtt-network", "n", "--mqtt-insecure-plain")
@@ -68,14 +68,14 @@ func TestMQTT(t *testing.T) {
 // serveNothing has a network on which nobody is.
 func (b *broker) serveNothing(t *testing.T) {
 	t.Helper()
-	code, out, _ := run(t, "discover", "--mqtt", b.ln.Addr().String(), "--mqtt-network", "Empty", "--mqtt-insecure-plain", "--timeout", "50ms", "--format", "json")
+	code, out, _ := run(t, "discover", "--mqtt", b.ln.Addr().String(), "--mqtt-network", "Empty", "--mqtt-insecure-plain", "--timeout", "1s", "--format", "json")
 	var doc struct {
 		Result struct{ Stations []mqttStation }
 	}
 	if err := json.Unmarshal([]byte(out), &doc); code != 0 || err != nil || doc.Result.Stations == nil || len(doc.Result.Stations) != 0 {
 		t.Errorf("%d %s %v", code, out, err)
 	}
-	if code, out, _ := run(t, "discover", "--mqtt", b.ln.Addr().String(), "--mqtt-network", "Empty", "--mqtt-insecure-plain", "--timeout", "50ms"); code != 0 || !strings.Contains(out, "no station") {
+	if code, out, _ := run(t, "discover", "--mqtt", b.ln.Addr().String(), "--mqtt-network", "Empty", "--mqtt-insecure-plain", "--timeout", "1s"); code != 0 || !strings.Contains(out, "no station") {
 		t.Error(code, out)
 	}
 }
@@ -175,8 +175,8 @@ func TestServeBothWays(t *testing.T) {
 		t.Error(code, out, stderr)
 	}
 	b.cut()
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if code, _, _ := run(t, append(b.client("state"), "--timeout", "300ms")...); code == 0 {
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if code, _, _ := run(t, append(b.client("state"), "--timeout", "1s")...); code == 0 {
 			break
 		}
 		if time.Now().After(end) {
@@ -219,7 +219,7 @@ func TestServeCannotPrint(t *testing.T) {
 		if code != errs.ExitInternal {
 			t.Error(code)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Error("it goes on")
 	}
 }
@@ -242,7 +242,7 @@ func TestServeCannotPrintEvent(t *testing.T) {
 		if code != errs.ExitInternal {
 			t.Error(code)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Error("it goes on")
 	}
 }

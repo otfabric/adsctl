@@ -4,6 +4,7 @@
 |---|---|
 | `make check` | Everything the pull request gate runs, except the release platforms and the interoperability tests |
 | `make test` | Tests with the race detector, `e2e` among them |
+| `make test-slow` | The tests on a quarter of a processor (`SLOW_CPUS`), in Docker. A test does not depend on how fast the machine is: it waits for a signal and not for a time, a step that has to succeed has 30 s or more or is tried again with more time, and work is measured in time of the processor and not by the clock. |
 | `make vet` | `go vet` for this machine, for 32-bit Linux (`GOARCH=arm`) and for Windows |
 | `make e2e` | Builds the binary with the race detector and tests processes, signals, blocked and closed pipes, and exit codes |
 | `make fuzz` | Runs the fuzz targets for 10 s each (`FUZZTIME`) |

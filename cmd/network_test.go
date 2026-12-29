@@ -350,9 +350,9 @@ func TestPromptInterrupted(t *testing.T) {
 	b := newBox(t)
 	block := make(chan struct{})
 	defer close(block)
-	f := &fakeTerminal{read: func() (string, error) { <-block; return secret, nil }}
 	ctx, cancel := context.WithCancel(t.Context())
-	time.AfterFunc(50*time.Millisecond, cancel)
+	defer cancel()
+	f := &fakeTerminal{read: func() (string, error) { cancel(); <-block; return secret, nil }}
 	var out, errOut bytes.Buffer
 	args := []string{"route", "add-with-password", b.udp, "--user", "admin", "--yes", "--" + optIn}
 	if code := runWith(ctx, args, nil, f, &out, &errOut); code != errs.ExitInterrupted || !f.restored.Load() || b.requests.Load() != 0 || !strings.Contains(errOut.String(), "outcome: not_sent") {
@@ -415,7 +415,7 @@ func TestAddWithPasswordUnknown(t *testing.T) {
 	} {
 		udp, got := answering(t, c.do)
 		var out, errOut bytes.Buffer
-		args := []string{"route", "add-with-password", udp, "--user", "admin", "--yes", "--" + optIn, "--password-file", "-", "--timeout", "200ms", "--format=json"}
+		args := []string{"route", "add-with-password", udp, "--user", "admin", "--yes", "--" + optIn, "--password-file", "-", "--timeout", "1s", "--format=json"}
 		exit := runWith(t.Context(), args, strings.NewReader(secret), nil, &out, &errOut)
 		var doc failure
 		decode(t, out.String(), &doc)

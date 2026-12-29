@@ -98,7 +98,7 @@ func content(name, dir string) string {
 // run runs adsctl with stdin.
 func (d fileDevice) run(stdin string, args ...string) (int, string, string) {
 	d.t.Helper()
-	ctx, cancel := context.WithTimeout(d.t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(d.t.Context(), patience)
 	defer cancel()
 	var out, errOut bytes.Buffer
 	code := runWith(ctx, append(args, d.conn...), strings.NewReader(stdin), nil, &out, &errOut)

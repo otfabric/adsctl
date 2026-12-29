@@ -26,9 +26,13 @@ type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
 
+// patience is how long a test waits for what has to happen. It only ends a test that hangs:
+// nothing is concluded from it, so it is long enough for a machine that is very slow.
+const patience = 3 * time.Minute
+
 func run(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
-	return runFor(t, 20*time.Second, args...)
+	return runFor(t, patience, args...)
 }
 
 func runFor(t *testing.T, limit time.Duration, args ...string) (code int, stdout, stderr string) {

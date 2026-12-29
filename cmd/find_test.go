@@ -79,7 +79,7 @@ func TestFileFind(t *testing.T) {
 		t.Errorf("exit %d, %s\n%s", code, out, errOut)
 	}
 	// Each entry takes a request, and so does the end of a list: Boot, a, deep, the end, and then what is in deep.
-	quick := []string{"--timeout", "300ms"}
+	quick := []string{"--timeout", "1s"}
 	if got, r := ask(append(quick, to(newTap(t, d.conn[1], dropNth(adscodec.GroupFileFind, 7)).address)...), errs.ExitPartial, "Boot"); got != `Boot Boot\a Boot\deep` || r.Incomplete[0].Path != `Boot\deep` || r.Incomplete[0].Error.Kind != errs.Timeout {
 		t.Errorf("%s, %+v", got, r.Incomplete)
 	}

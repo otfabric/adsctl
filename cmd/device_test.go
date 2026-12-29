@@ -155,7 +155,7 @@ func silent(t *testing.T) string {
 
 func TestNoAnswer(t *testing.T) {
 	t.Parallel()
-	conn := []string{"-H", silent(t), "-t", "127.0.0.1.1.1", "--timeout", "100ms", "--format=json"}
+	conn := []string{"-H", silent(t), "-t", "127.0.0.1.1.1", "--timeout", "1s", "--format=json"}
 	for _, c := range []struct {
 		outcome string
 		args    []string
@@ -189,14 +189,13 @@ func TestWatchEnds(t *testing.T) {
 		args []string
 	}{{errs.ExitOK, nil}, {errs.ExitInterrupted, []string{"--count", "100"}}} {
 		ctx, cancel := context.WithCancel(t.Context())
-		time.AfterFunc(200*time.Millisecond, cancel)
-		var out, errOut bytes.Buffer
-		if code := Run(ctx, append(append([]string{"watch", "Main.x"}, conn...), c.args...), &out, &errOut); code != c.code || !strings.Contains(out.String(), "Main.x = 5") {
-			t.Errorf("%v: exit %d, %q, %q", c.args, code, &out, &errOut)
+		out, errOut := &script{steps: []step{{"Main.x = 5", cancel}}}, new(bytes.Buffer)
+		if code := Run(ctx, append(append([]string{"watch", "Main.x"}, conn...), c.args...), out, errOut); code != c.code || !strings.Contains(out.String(), "Main.x = 5") {
+			t.Errorf("%v: exit %d, %q, %q", c.args, code, out, errOut)
 		}
 	}
-	time.AfterFunc(200*time.Millisecond, func() { stop() })
-	if code, _, errOut := run(t, append([]string{"watch", "Main.x"}, conn...)...); code != errs.ExitTransport {
+	out, errOut := &script{steps: []step{{"Main.x = 5", func() { stop() }}}}, new(bytes.Buffer)
+	if code := Run(t.Context(), append([]string{"watch", "Main.x"}, conn...), out, errOut); code != errs.ExitTransport {
 		t.Errorf("connection lost: exit %d, %q", code, errOut)
 	}
 }
@@ -215,7 +214,7 @@ func (w *slowWriter) Write(b []byte) (int, error) {
 	// that the device sends.
 	start := time.Now()
 	for !w.done && w.s.Stats().Notifications < 258 {
-		if time.Since(start) > 90*time.Second {
+		if time.Since(start) > patience {
 			w.t.Error("too few samples")
 			break
 		}
@@ -410,7 +409,7 @@ func TestServeEventsDropped(t *testing.T) {
 	t.Parallel()
 	out, in := io.Pipe()
 	var errOut bytes.Buffer
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), patience)
 	defer cancel()
 	ended := make(chan int, 1)
 	go func() {

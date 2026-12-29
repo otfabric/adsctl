@@ -140,7 +140,7 @@ func TestRevisionUnknown(t *testing.T) {
 		for _, args := range [][]string{{"write", "Main.x", "5"}, {"sum", "write", "Main.x=5"}} {
 			s, address := counting(t)
 			p := newTap(t, address, edit())
-			code, out, errOut := run(t, append(args, "--yes", "--format=json", "--timeout", "300ms", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+			code, out, errOut := run(t, append(args, "--yes", "--format=json", "--timeout", "1s", "-H", p.address, "-t", "127.0.0.1.1.1")...)
 			if x, _ := s.Value("Main.x"); code == 0 || x[0] != 1 || !strings.Contains(out, "not_sent") {
 				t.Errorf("%s, %v: exit %d, Main.x %v: %s%s", name, args, code, x, out, errOut)
 			}

@@ -110,7 +110,7 @@ func TestSumWriteOutcomes(t *testing.T) {
 			t.Errorf("the output fails, %s: exit %d, %q", want, code, &errOut)
 		}
 	}
-	code, out, _ = run(t, "sum", "write", "1:0:INT=1", "1:2:INT=1", "--yes", "-H", silent(t), "-t", "127.0.0.1.1.1", "--timeout", "100ms", "--format=json")
+	code, out, _ = run(t, "sum", "write", "1:0:INT=1", "1:2:INT=1", "--yes", "-H", silent(t), "-t", "127.0.0.1.1.1", "--timeout", "1s", "--format=json")
 	var f failure
 	decode(t, out, &f)
 	if code != errs.ExitTimeout || f.Error.Outcome != errs.Unknown || !strings.HasPrefix(f.Error.Message, "all 2 items: ") {

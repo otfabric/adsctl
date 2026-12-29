@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/ams"
@@ -199,7 +198,7 @@ func TestLocalRouterSilent(t *testing.T) {
 		_, _ = conn.Read(make([]byte, 1000))
 		_, _ = conn.Read(make([]byte, 1000))
 	}()
-	code, _, stderr := run(t, "state", "--timeout", "300ms", "-t", machineID.String(), "--local-router="+ln.Addr().String())
+	code, _, stderr := run(t, "state", "--timeout", "1s", "-t", machineID.String(), "--local-router="+ln.Addr().String())
 	if code != errs.ExitTimeout || !strings.Contains(stderr, "the router of this machine gave adsctl an address") {
 		t.Errorf("exit %d, %s", code, stderr)
 	}
@@ -243,8 +242,8 @@ func TestDoctor(t *testing.T) {
 	}{
 		"no route":            {errs.ExitTransport, "adsctl route add-with-password " + m.udp, []string{m.udp, "-H", m.tcp, "--source", "192.0.2.41.1.1"}},
 		"no router":           {errs.ExitTransport, "check a firewall on TCP port 48898", []string{m.udp, "-H", "127.0.0.1:1"}},
-		"no answer on UDP":    {errs.ExitTimeout, "no answer on UDP", []string{nobody, "-H", m.tcp, "--timeout", "300ms"}},
-		"with the NetID":      {0, "the device does not say who it is", []string{nobody, "-H", m.tcp, "--timeout", "300ms", "--source", us, "-t", machineID.String()}},
+		"no answer on UDP":    {errs.ExitTimeout, "no answer on UDP", []string{nobody, "-H", m.tcp, "--timeout", "1s"}},
+		"with the NetID":      {0, "the device does not say who it is", []string{nobody, "-H", m.tcp, "--timeout", "1s", "--source", us, "-t", machineID.String()}},
 		"another device":      {errs.ExitProtocol, "says it is " + machineID.String(), []string{m.udp, "-H", m.tcp, "-t", "192.0.2.11.1.1"}},
 		"its own port":        {errs.ExitTransport, "check a firewall", []string{m.udp, "-H", "127.0.0.1:1", "-t", machineID.String()}},
 		"a target":            {errs.ExitInvalidInput, "--target", []string{m.udp, "-t", "1.2"}},
@@ -389,7 +388,7 @@ func TestDoctorPorts(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			code, out, stderr := run(t, "doctor", "127.0.0.1:1", "-H", scripted(t, c.does), "-t", machineID.String(), "--source", "192.0.2.40.1.1", "--timeout", "500ms", "--format", "json")
+			code, out, stderr := run(t, "doctor", "127.0.0.1:1", "-H", scripted(t, c.does), "-t", machineID.String(), "--source", "192.0.2.40.1.1", "--timeout", "1s", "--format", "json")
 			var doc struct {
 				Result struct {
 					Runtimes []struct {
@@ -500,7 +499,7 @@ func TestRouteAddSecure(t *testing.T) {
 	pinned := []string{"--tls-cert", ours.both, "--tls-fingerprint", theirs.print, "--source", secureClient}
 	add := func(password, address string, args ...string) (int, string, string) {
 		t.Helper()
-		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), patience)
 		defer cancel()
 		var out, stderr bytes.Buffer
 		args = append([]string{"route", "add-secure", address, "--password-file", "-", "-t", machineID.String()}, args...)

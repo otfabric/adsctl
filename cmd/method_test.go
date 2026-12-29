@@ -307,7 +307,7 @@ func TestCallNoAnswer(t *testing.T) {
 		}
 		return b
 	})
-	code, out, _ := run(t, append(append(to(p.address), start...), "--yes", "--timeout=300ms", "--format=json")...)
+	code, out, _ := run(t, append(append(to(p.address), start...), "--yes", "--timeout=1s", "--format=json")...)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	sent := 0

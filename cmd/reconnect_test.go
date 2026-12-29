@@ -142,7 +142,7 @@ type watched struct {
 // watching runs adsctl watch with quick attempts to connect again.
 func watching(t *testing.T, ctx context.Context, address string, out io.Writer, args ...string) (int, string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	var errOut bytes.Buffer
 	code := Run(ctx, append(append([]string{"watch"}, args...), to(address)...), out, &errOut)
@@ -372,7 +372,7 @@ func TestWatchReconnectNoMoreSamples(t *testing.T) {
 	if code != errs.ExitProtocol || types != "sample summary error:stale_types" || end.Samples != 1 || end.Unverified != 1 {
 		t.Errorf("exit %d, %s, %+v, %s", code, types, end, errOut)
 	}
-	if took := time.Since(changed); took < 2*time.Second || took > 30*time.Second {
+	if took := time.Since(changed); took < 2*time.Second || took > patience {
 		t.Errorf("ended after %v", took)
 	}
 }
@@ -389,7 +389,7 @@ func TestWatchReconnectLost(t *testing.T) {
 			stop := func() {
 				limit := s.Stats().Notifications + uint64(300*len(symbols))
 				for start := time.Now(); s.Stats().Notifications < limit; time.Sleep(10 * time.Millisecond) {
-					if time.Since(start) > 40*time.Second {
+					if time.Since(start) > patience {
 						t.Error("too few samples")
 						return
 					}
@@ -568,7 +568,7 @@ func TestWatchOverflowAndEnd(t *testing.T) {
 						return slices.ContainsFunc(s.Clients(), func(c server.ClientInfo) bool { return c.Subscriptions > 0 })
 					}
 					for begin := time.Now(); s.Stats().Notifications < 259 || subscribed(); time.Sleep(5 * time.Millisecond) {
-						if time.Since(begin) > 40*time.Second {
+						if time.Since(begin) > patience {
 							t.Error("the subscription did not overflow and end")
 							break
 						}
