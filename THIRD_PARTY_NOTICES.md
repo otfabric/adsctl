@@ -10,8 +10,8 @@ The list is the output of `go version -m` for the binaries of all platforms of a
 | `github.com/gorilla/websocket` | v1.5.3 | BSD-2-Clause | Copyright (c) 2013 The Gorilla WebSocket Authors | LICENSE | all |
 | `github.com/inconshreveable/mousetrap` | v1.1.0 | Apache-2.0 | Copyright 2022 Alan Shreve (@inconshreveable) | LICENSE | Windows only |
 | `github.com/otfabric/go-ads` | v0.28.0 | MIT | Copyright (c) 2026 OT Fabric | LICENSE | all |
-| `github.com/otfabric/go-ads/adsmqtt` | v0.1.0 | MIT | Copyright (c) 2026 OT Fabric | LICENSE | all |
-| `github.com/otfabric/go-ads/adsserial` | v0.1.0 | MIT | Copyright (c) 2026 OT Fabric | LICENSE | all |
+| `github.com/otfabric/go-ads/adsmqtt` | v0.2.0 | MIT | Copyright (c) 2026 OT Fabric | LICENSE | all |
+| `github.com/otfabric/go-ads/adsserial` | v0.2.0 | MIT | Copyright (c) 2026 OT Fabric | LICENSE | all |
 | `github.com/otfabric/go-serial` | v0.7.0 | MIT | Copyright (c) 2026 OT Fabric | LICENSE | all |
 | `github.com/spf13/cobra` | v1.10.2 | Apache-2.0 | none in the file | LICENSE.txt | all |
 | `github.com/spf13/pflag` | v1.0.9 | BSD-3-Clause | Copyright (c) 2012 Alex Ogier; Copyright (c) 2012 The Go Authors | LICENSE | all |
