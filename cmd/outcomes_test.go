@@ -121,6 +121,7 @@ var keptOutcomes = map[string]map[uint32]string{
 // device counts the changes that reach it, and what it has afterwards is read
 // from it.
 func TestExitCodesKeepOutcomes(t *testing.T) {
+	t.Parallel()
 	var answer, calls atomic.Uint32
 	var gone atomic.Pointer[chan struct{}] // closed when adsctl has ended
 	answered := func(ctx context.Context) error {

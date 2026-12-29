@@ -53,6 +53,7 @@ func TestCompareState(t *testing.T) {
 // TestWaitForRestart has a device that is away at first, then a router without a PLC, and
 // then the PLC.
 func TestWaitForRestart(t *testing.T) {
+	t.Parallel()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

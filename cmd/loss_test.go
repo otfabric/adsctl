@@ -17,6 +17,7 @@ import (
 // counted as lost, and the subscription of the new connection is the one that
 // gets the next change of the device.
 func TestWatchReconnectByTransport(t *testing.T) {
+	t.Parallel()
 	for name, set := range map[string]func(t *testing.T) (watch, direct []string, cut func()){
 		"Secure ADS": func(t *testing.T) ([]string, []string, func()) {
 			ours, theirs := newIdentity(t, nil, nil), newIdentity(t, nil, nil)

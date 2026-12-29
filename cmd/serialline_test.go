@@ -99,6 +99,7 @@ func serialDevice(t *testing.T) (*server.Server, []string) {
 // Whole commands over a serial port of the system: what they print, how they
 // end, and what the device has afterwards.
 func TestSerialLine(t *testing.T) {
+	t.Parallel()
 	s, conn := serialDevice(t)
 	value := func(name string, want int16) {
 		t.Helper()
@@ -164,6 +165,7 @@ func TestSerialLine(t *testing.T) {
 
 // A serial port that opens, with nobody at the other end of the line.
 func TestSerialLineSilent(t *testing.T) {
+	t.Parallel()
 	master, path, err := openPTY()
 	if err != nil {
 		t.Fatal(err)

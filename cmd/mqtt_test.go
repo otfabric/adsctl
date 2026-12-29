@@ -43,6 +43,7 @@ func (b *broker) serveDevice(t *testing.T, args ...string) (string, func() strin
 }
 
 func TestMQTT(t *testing.T) {
+	t.Parallel()
 	b := startBroker(t)
 	b.serveDevice(t)
 	want := func(wanted int, text string, args ...string) {
@@ -164,6 +165,7 @@ func TestMQTTWrong(t *testing.T) {
 
 // The simulator on TCP and at a broker at the same time, and a broker that is lost.
 func TestServeBothWays(t *testing.T) {
+	t.Parallel()
 	b := startBroker(t)
 	address, stop := b.serveDevice(t, "--listen", "127.0.0.1:0", "--route", "127.0.0.1.1.1=127.0.0.1")
 	if code, out, stderr := run(t, "read", "Main.x", "-H", address, "-t", mqttDevice, "--source", "127.0.0.1.1.1"); code != 0 || !strings.Contains(out, "= 7") {
@@ -188,6 +190,7 @@ func TestServeBothWays(t *testing.T) {
 
 // The others hear that the simulator goes, also when it ends in an orderly way.
 func TestServeSaysGoodbye(t *testing.T) {
+	t.Parallel()
 	b := startBroker(t)
 	_, stop := b.serveDevice(t)
 	for _, online := range []string{"yes", "no"} {
