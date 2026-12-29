@@ -14,9 +14,9 @@ The list is the output of `go version -m` for the binaries of all platforms of a
 | `github.com/otfabric/go-ads/adsserial` | v0.2.0 | MIT | Copyright (c) 2026 OT Fabric | LICENSE | all |
 | `github.com/otfabric/go-serial` | v0.7.0 | MIT | Copyright (c) 2026 OT Fabric | LICENSE | all |
 | `github.com/spf13/cobra` | v1.10.2 | Apache-2.0 | none in the file | LICENSE.txt | all |
-| `github.com/spf13/pflag` | v1.0.9 | BSD-3-Clause | Copyright (c) 2012 Alex Ogier; Copyright (c) 2012 The Go Authors | LICENSE | all |
+| `github.com/spf13/pflag` | v1.1.0 | BSD-3-Clause | Copyright (c) 2012 Alex Ogier; Copyright (c) 2012 The Go Authors | LICENSE | all |
 | `golang.org/x/net` | v0.65.0 | BSD-3-Clause | Copyright 2009 The Go Authors | LICENSE, PATENTS | all |
-| `golang.org/x/sync` | v0.19.0 | BSD-3-Clause | Copyright 2009 The Go Authors | LICENSE, PATENTS | all |
+| `golang.org/x/sync` | v0.25.0 | BSD-3-Clause | Copyright 2009 The Go Authors | LICENSE, PATENTS | all |
 | `golang.org/x/sys` | v0.51.0 | BSD-3-Clause | Copyright 2009 The Go Authors | LICENSE, PATENTS | all |
 | `golang.org/x/term` | v0.49.0 | BSD-3-Clause | Copyright 2009 The Go Authors | LICENSE, PATENTS | all |
 | Go standard library and runtime | the Go version of the release | BSD-3-Clause | Copyright 2009 The Go Authors | LICENSE, PATENTS | all |
