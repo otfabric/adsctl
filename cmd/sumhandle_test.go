@@ -245,7 +245,7 @@ func TestSumWriteByHandle(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s, address := refusing(t)
 			p := newTap(t, address, c.edit)
-			code, out, errOut := run(t, append(append([]string{"sum", "write"}, c.args...), "--yes", "--format=json", "--timeout", "500ms", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+			code, out, errOut := run(t, append(append([]string{"sum", "write"}, c.args...), "--yes", "--format=json", "--timeout", "3s", "-H", p.address, "-t", "127.0.0.1.1.1")...)
 			for _, want := range c.want {
 				if !strings.Contains(out+errOut, want) {
 					t.Errorf("no %q", want)
@@ -339,8 +339,8 @@ func TestSumWriteCancelled(t *testing.T) {
 			})
 			var out, errOut bytes.Buffer
 			start := time.Now()
-			code := Run(ctx, []string{"sum", "write", "Main.x=5", "Main.state=Set", "--yes", "--allow-unverified-addresses", "--timeout", "10s", "-H", p.address, "-t", "127.0.0.1.1.1"}, &out, &errOut)
-			if code != errs.ExitInterrupted || !strings.Contains(errOut.String(), "outcome: "+c.outcome) || time.Since(start) > 5*time.Second {
+			code := Run(ctx, []string{"sum", "write", "Main.x=5", "Main.state=Set", "--yes", "--allow-unverified-addresses", "--timeout", "2m", "-H", p.address, "-t", "127.0.0.1.1.1"}, &out, &errOut)
+			if code != errs.ExitInterrupted || !strings.Contains(errOut.String(), "outcome: "+c.outcome) || time.Since(start) > time.Minute {
 				t.Errorf("exit %d after %v: %s", code, time.Since(start), &errOut)
 			}
 			writes := p.count(value, sumWrite) + p.count(symbols, sumWrite)
@@ -357,7 +357,7 @@ func TestSumWriteCancelled(t *testing.T) {
 // Explicit places are addresses, also when nothing comes back.
 func TestSumWriteAccessOfPlaces(t *testing.T) {
 	for _, args := range [][]string{{"-H", silent(t)}, {"-H", "127.0.0.1:1"}} {
-		code, out, _ := run(t, append([]string{"sum", "write", "1:0:INT=1", "--yes", "-t", "127.0.0.1.1.1", "--timeout", "100ms", "--format=json"}, args...)...)
+		code, out, _ := run(t, append([]string{"sum", "write", "1:0:INT=1", "--yes", "-t", "127.0.0.1.1.1", "--timeout", "1s", "--format=json"}, args...)...)
 		var f failure
 		decode(t, out, &f)
 		if code == 0 || f.Error.Access != accessAddress || f.Error.Outcome == "" {
@@ -400,23 +400,31 @@ func TestHandleBeforeEntry(t *testing.T) {
 	}
 }
 
-// The end does not wait for each handle of a device that no longer answers.
+// The end does not wait for each handle of a device that no longer answers: after the first
+// request without an answer it sends no other.
 func TestSumWriteRelease(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		edit   func([]byte) []byte
-		closes int
+		edit             func([]byte) []byte
+		closes, requests int
 	}{
-		"no answer":              {drop(adscodec.GroupReleaseHandle), 5},
-		"one at a time":          {all(swap(adscodec.GroupSumReadWrite, r701), drop(adscodec.GroupReleaseHandle)), 1},
-		"one at a time, refused": {all(swap(adscodec.GroupSumReadWrite, r701), swap(adscodec.GroupReleaseHandle, r702)), 5},
+		"no answer":              {drop(adscodec.GroupReleaseHandle), 5, 1},
+		"one at a time":          {all(swap(adscodec.GroupSumReadWrite, r701), drop(adscodec.GroupReleaseHandle)), 1, 1},
+		"one at a time, refused": {all(swap(adscodec.GroupSumReadWrite, r701), swap(adscodec.GroupReleaseHandle, r702)), 5, 5},
 	} {
 		_, address := refusing(t)
 		p := newTap(t, address, c.edit)
-		start := time.Now()
-		code, out, errOut := run(t, "sum", "write", "Main.x=1", "Main.x=2", "Main.x=3", "Main.x=4", "Main.x=5", "--yes", "-v", "--timeout", "500ms", "-H", p.address, "-t", "127.0.0.1.1.1")
-		if n := p.count(adscodec.GroupReleaseHandle); code != 0 || !strings.Contains(out, "5 accepted") || !strings.Contains(errOut, "symbol handles not released") || n != c.closes || time.Since(start) > 2*time.Second {
-			t.Errorf("%s: exit %d after %v, %d closed: %s%s", name, code, time.Since(start), n, out, errOut)
+		code, out, errOut := run(t, "sum", "write", "Main.x=1", "Main.x=2", "Main.x=3", "Main.x=4", "Main.x=5", "--yes", "-v", "--timeout", "3s", "-H", p.address, "-t", "127.0.0.1.1.1")
+		requests := 0
+		p.mu.Lock()
+		for _, b := range p.sent {
+			if bytes.Contains(b, le(adscodec.GroupReleaseHandle)) {
+				requests++
+			}
+		}
+		p.mu.Unlock()
+		if n := p.count(adscodec.GroupReleaseHandle); code != 0 || !strings.Contains(out, "5 accepted") || !strings.Contains(errOut, "symbol handles not released") || n != c.closes || requests != c.requests {
+			t.Errorf("%s: exit %d, %d closed with %d requests: %s%s", name, code, n, requests, out, errOut)
 		}
 	}
 }

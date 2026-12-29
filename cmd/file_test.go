@@ -53,7 +53,7 @@ func newFileDevice(t *testing.T, opts server.FileOptions, set ...func(*server.Se
 func systemDevice(t *testing.T, set ...func(*server.Server) error) []string {
 	t.Helper()
 	addr := ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: adscodec.PortSystemService}
-	s, err := server.New(addr, server.WithRoute(addr.NetID, netip.MustParseAddr("127.0.0.1")))
+	s, err := newServer(addr, server.WithRoute(addr.NetID, netip.MustParseAddr("127.0.0.1")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func content(name, dir string) string {
 // run runs adsctl with stdin.
 func (d fileDevice) run(stdin string, args ...string) (int, string, string) {
 	d.t.Helper()
-	ctx, cancel := context.WithTimeout(d.t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(d.t.Context(), patience)
 	defer cancel()
 	var out, errOut bytes.Buffer
 	code := runWith(ctx, append(args, d.conn...), strings.NewReader(stdin), nil, &out, &errOut)

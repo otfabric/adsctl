@@ -32,7 +32,7 @@ func program(t *testing.T, value byte, before ...string) (*server.Server, string
 
 func programWith(t *testing.T, opts []server.Option, value byte, before ...string) (*server.Server, string) {
 	t.Helper()
-	s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}, append(opts, server.InsecureAllowAnyClient())...)
+	s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}, append(opts, server.InsecureAllowAnyClient())...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestOnlineChange(t *testing.T) {
 // A few bytes of a device can stand for far more JSON: the name of a member
 // comes with every element.
 func TestLargeJSON(t *testing.T) {
-	t.Parallel()
+	computes(t)
 	member := strings.Repeat("m", 10_000)
 	config, err := json.Marshal(map[string]any{
 		"routes":  []serveRoute{{"127.0.0.1.1.1", "127.0.0.1"}},
@@ -189,8 +189,7 @@ func TestLargeJSON(t *testing.T) {
 // GHSA-p2qr-66gp-386x: a device chooses how long the names of its types are.
 // go-ads v0.3.0 worked through the name for every element of an array, so this
 // took most of a minute, and neither --timeout nor a signal ended it.
-func TestLongTypeName(t *testing.T) {
-	t.Parallel()
+func TestLongTypeName(t *testing.T) { // not parallel: it measures the work of the process
 	long := strings.Repeat("b", 65_000)
 	config, err := json.Marshal(map[string]any{
 		"routes":  []serveRoute{{"127.0.0.1.1.1", "127.0.0.1"}},
@@ -205,9 +204,10 @@ func TestLongTypeName(t *testing.T) {
 		t.Fatal(err)
 	}
 	address, _ := serve(t, "--config", name)
-	start := time.Now()
-	code, out, errOut := run(t, "read", "Main.list", "-H", address, "-t", "127.0.0.1.1.1")
-	if took := time.Since(start); code != 0 || !strings.HasPrefix(out, "Main.list = [0, 0, ") || took > 10*time.Second {
+	var code int
+	var out, errOut string
+	took := cpu(func() { code, out, errOut = run(t, "read", "Main.list", "-H", address, "-t", "127.0.0.1.1.1") })
+	if code != 0 || !strings.HasPrefix(out, "Main.list = [0, 0, ") || took > 10*time.Second {
 		t.Errorf("exit %d after %v, %.60q, %.200q", code, took, out, errOut)
 	}
 }

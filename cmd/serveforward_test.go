@@ -195,7 +195,7 @@ func TestForwardSecure(t *testing.T) {
 
 // A property has no bytes in the structure, and nothing to read.
 func TestVariantOfProperty(t *testing.T) {
-	s, err := server.New(ams.Addr{NetID: ams.NetID{192, 0, 2, 1, 1, 1}, Port: 851})
+	s, err := newServer(ams.Addr{NetID: ams.NetID{192, 0, 2, 1, 1, 1}, Port: 851})
 	if err != nil {
 		t.Fatal(err)
 	}

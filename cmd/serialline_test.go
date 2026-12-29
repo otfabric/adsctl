@@ -62,7 +62,7 @@ func serialDevice(t *testing.T) (*server.Server, []string) {
 		t.Fatal(err)
 	}
 	device, peer := ams.NetID{192, 0, 2, 10, 1, 1}, ams.NetID{192, 0, 2, 30, 1, 1}
-	s, err := server.New(ams.Addr{NetID: device, Port: 851}, server.WithPeer(peer))
+	s, err := newServer(ams.Addr{NetID: device, Port: 851}, server.WithPeer(peer))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestSerialLineSilent(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = master.Close() })
-	conn := []string{"--serial", path, "-t", "192.0.2.10.1.1", "--source", "192.0.2.30.1.1", "--timeout", "300ms"}
+	conn := []string{"--serial", path, "-t", "192.0.2.10.1.1", "--source", "192.0.2.30.1.1", "--timeout", "300ms"} // less than the wait for an acknowledgement, 1 s
 	code, out, stderr := run(t, append([]string{"state"}, conn...)...)
 	if code != errs.ExitTimeout || out != "" || !strings.Contains(stderr, "hint: opened the serial port, and there was no answer at all: does the device speak ADS on this line") {
 		t.Errorf("state: exit %d, %q, stderr %q", code, out, stderr)

@@ -28,7 +28,7 @@ import (
 // kept is a PLC with persistent variables, in Stop. It tells about online changes.
 func kept(t *testing.T, port uint16, more ...server.Symbol) (*server.Server, string) {
 	t.Helper()
-	s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: port}, server.InsecureAllowAnyClient())
+	s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: port}, server.InsecureAllowAnyClient())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +484,7 @@ func TestSnapshotRestoreCut(t *testing.T) {
 // A snapshot above the default limits of the library is read with --large only, and the
 // command that writes one says so.
 func TestSnapshotLarge(t *testing.T) {
-	t.Parallel()
+	computes(t)
 	t.Run("variables", func(t *testing.T) {
 		if withRace {
 			t.Skip("with the race detector only the large file: this runs in the jobs without it")

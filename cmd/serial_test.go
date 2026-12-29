@@ -22,7 +22,7 @@ import (
 func TestSerialFlags(t *testing.T) {
 	missing := t.TempDir() + "/none"
 	on := func(args ...string) []string {
-		return append([]string{"state", "-t", "192.0.2.10.1.1", "--source", "192.0.2.30.1.1", "--timeout", "300ms"}, args...)
+		return append([]string{"state", "-t", "192.0.2.10.1.1", "--source", "192.0.2.30.1.1", "--timeout", "1s"}, args...)
 	}
 	for _, s := range []tried{
 		{2, "--serial-baud needs --serial", on("--serial-baud", "19200")},
@@ -57,7 +57,7 @@ func TestSerial(t *testing.T) {
 		}
 	}
 	id, peer := ams.NetID{192, 0, 2, 10, 1, 1}, ams.NetID{192, 0, 2, 30, 1, 1}
-	s, err := server.New(ams.Addr{NetID: id, Port: 851}, server.WithPeer(peer))
+	s, err := newServer(ams.Addr{NetID: id, Port: 851}, server.WithPeer(peer))
 	if err != nil {
 		t.Fatal(err)
 	}

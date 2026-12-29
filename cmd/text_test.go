@@ -6,10 +6,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/otfabric/go-ads/adscodec"
 	"github.com/otfabric/go-ads/client"
@@ -115,7 +115,7 @@ func TestTextWithoutAnAnswer(t *testing.T) {
 			{0, "wrote Main.text = 0xe9", []string{"write", "Main.text", "e9000000000000000000", "--hex", "--yes"}},
 			{0, ": accepted", []string{"sum", "write", "Main.text=e9000000000000000000", "--hex", "--yes"}},
 			{6, "how the device stores a STRING", write}, {6, "outcome: not_sent", place}, {6, "outcome: not_sent", places}}},
-		{"silence", drop(adscodec.GroupUploadInfo2), []textCase{{5, "how the device stores a STRING", append(read, "--timeout", "300ms")}}},
+		{"silence", drop(adscodec.GroupUploadInfo2), []textCase{{5, "how the device stores a STRING", append(read, "--timeout", "3s")}}},
 		{"malformed", swap(adscodec.GroupUploadInfo2, noVersion), []textCase{{0, "0xe9", read}, {6, "invalid_answer", append(write, "--format", "json")}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -152,11 +152,13 @@ func TestPatternsAndRanges(t *testing.T) {
 func TestWatchState(t *testing.T) {
 	t.Parallel()
 	s, address := plc(t)
-	time.AfterFunc(300*time.Millisecond, func() { s.SetState(adscodec.DeviceState{ADS: adscodec.StateStop, Device: 3}) })
+	seen := &script{steps: []step{{"Run", func() { s.SetState(adscodec.DeviceState{ADS: adscodec.StateStop, Device: 3}) }}}}
+	if code := Run(t.Context(), append([]string{"state", "--watch", "--count", "2"}, to(address)...), seen, io.Discard); code != 0 || !strings.Contains(seen.String(), " Stop (device state 3)") {
+		t.Errorf("exit %d, %q", code, seen)
+	}
 	check(t, address, []textCase{
-		{0, " Stop (device state 3)", []string{"state", "--watch", "--count", "2"}},
-		{0, `"type":"state"`, []string{"state", "--watch", "--duration", "200ms", "--format", "json"}},
-		{5, "1 of 2 states", []string{"state", "--watch", "--count", "2", "--duration", "200ms"}},
+		{0, `"type":"state"`, []string{"state", "--watch", "--duration", "3s", "--format", "json"}},
+		{5, "1 of 2 states", []string{"state", "--watch", "--count", "2", "--duration", "3s"}},
 		{2, "--watch", []string{"state", "--count", "2"}},
 		{2, "negative", []string{"state", "--watch", "--duration", "-1s"}},
 	})
@@ -165,10 +167,9 @@ func TestWatchState(t *testing.T) {
 		args []string
 	}{{0, nil}, {130, []string{"--count", "9"}}} {
 		ctx, cancel := context.WithCancel(t.Context())
-		time.AfterFunc(200*time.Millisecond, cancel)
-		var out, errOut bytes.Buffer
-		if code := Run(ctx, append(append([]string{"state", "--watch"}, to(address)...), c.args...), &out, &errOut); code != c.code || !strings.Contains(out.String(), "Stop") {
-			t.Errorf("%v: exit %d, %q, %q", c.args, code, &out, &errOut)
+		out, errOut := &script{steps: []step{{"Stop", cancel}}}, new(bytes.Buffer)
+		if code := Run(ctx, append(append([]string{"state", "--watch"}, to(address)...), c.args...), out, errOut); code != c.code || !strings.Contains(out.String(), "Stop") {
+			t.Errorf("%v: exit %d, %q, %q", c.args, code, out, errOut)
 		}
 	}
 }
@@ -183,8 +184,10 @@ func TestWatchStateEnds(t *testing.T) {
 	if code := Run(t.Context(), append([]string{"state", "--watch"}, to(address)...), failingWriter{}, &errOut); code == 0 || !strings.Contains(errOut.String(), "disk full") {
 		t.Errorf("exit %d, %q", code, &errOut)
 	}
-	time.AfterFunc(200*time.Millisecond, func() { _ = s.Close() })
-	check(t, address, []textCase{{4, "Run", []string{"state", "--watch"}}})
+	out := &script{steps: []step{{"Run", func() { _ = s.Close() }}}}
+	if code := Run(t.Context(), append([]string{"state", "--watch"}, to(address)...), out, io.Discard); code != errs.ExitTransport || !strings.Contains(out.String(), "Run") {
+		t.Errorf("exit %d, %q", code, out)
+	}
 	if got := (stateRecord{"now", newState(adscodec.DeviceState{ADS: adscodec.StateRun}), 2}).line(); got != "now Run (device state 0) [2 lost]" {
 		t.Error(got)
 	}

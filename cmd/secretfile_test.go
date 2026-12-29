@@ -108,7 +108,7 @@ func TestPasswordFileSecure(t *testing.T) {
 		t.Fatal(err)
 	}
 	logins := make(chan bool, 10)
-	s, err := server.New(ams.Addr{NetID: machineID, Port: plcPort}, server.WithTLS(secure.Server{NetID: machineID, Certificate: own, Login: func(_ context.Context, r secure.LoginRequest) bool {
+	s, err := newServer(ams.Addr{NetID: machineID, Port: plcPort}, server.WithTLS(secure.Server{NetID: machineID, Certificate: own, Login: func(_ context.Context, r secure.LoginRequest) bool {
 		ok := r.Login.Is("admin", secret)
 		logins <- ok
 		return ok

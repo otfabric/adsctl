@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"strings"
 	"testing"
@@ -29,7 +31,7 @@ func TestCompareState(t *testing.T) {
 		{0, "Run", []string{"state", "--is", "stop", "--is", "run", "--wait", "5s"}},
 		{errs.ExitFindings, "Run (device state 0)\n", []string{"state", "--is", "stop"}},
 		{errs.ExitFindings, `"adsStateName": "Run"`, []string{"state", "--is", "99", "--format", "json"}},
-		{errs.ExitTimeout, "not Stop or State(99) within 50ms: the last state was Run", []string{"state", "--is", "stop,99", "--wait", "50ms"}},
+		{errs.ExitTimeout, "not Stop or State(99) within 3s: the last state was Run", []string{"state", "--is", "stop,99", "--wait", "3s"}},
 		{2, "needs --is", []string{"state", "--wait", "1s"}},
 		{2, "negative", []string{"state", "--is", "run", "--wait", "-1s"}},
 		{2, "not both", []string{"state", "--is", "run", "--watch"}},
@@ -54,13 +56,19 @@ func TestCompareState(t *testing.T) {
 // then the PLC.
 func TestWaitForRestart(t *testing.T) {
 	t.Parallel()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
+	// Not a port that the system gives, which another test could get while the device is away.
+	// Linux gives those from 32768 on, and the other systems from 49152 on.
+	var address string
+	for range 100 {
+		ln, err := net.Listen("tcp", fmt.Sprint("127.0.0.1:", 20_000+rand.IntN(12_000)))
+		if err != nil {
+			continue
+		}
+		address = ln.Addr().String()
+		if err := ln.Close(); err != nil {
+			t.Fatal(err)
+		}
+		break
 	}
 	check(t, address, []textCase{
 		{errs.ExitTransport, "", []string{"state", "--is", "run"}},
@@ -79,10 +87,10 @@ func TestWaitForRestart(t *testing.T) {
 		}
 		go func() { _ = r.Serve(ln) }()
 		// The PLC comes once the router has answered that it has none.
-		for begin := time.Now(); r.Stats().Requests == 0 && time.Since(begin) < 20*time.Second; {
+		for begin := time.Now(); r.Stats().Requests == 0 && time.Since(begin) < patience; {
 			time.Sleep(5 * time.Millisecond)
 		}
-		s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
+		s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
 		if err == nil {
 			err = r.Add(s)
 		}

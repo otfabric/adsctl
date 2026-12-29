@@ -5,6 +5,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -105,6 +106,16 @@ func checkGoroutines(t *testing.T, what string, before map[string]string) {
 // TestMain fails the tests when a goroutine of adsctl or go-ads is left after
 // all of them: every command of every test has ended then.
 func TestMain(m *testing.M) {
+	// The tests wait for connections and timeouts most of the time, so more of them run at
+	// once than there are processors.
+	if err := flag.Set("test.parallel", "16"); err != nil {
+		panic(err)
+	}
+	// What a test does not expect to time out has the time that a slow machine needs. The
+	// manifest for the documents has the real default.
+	if os.Getenv("DOCSYNC_MANIFEST") == "" {
+		defaultTimeout = time.Minute
+	}
 	code := m.Run()
 	if stacks := left(nil, 10*time.Second); len(stacks) > 0 && code == 0 {
 		fmt.Fprintf(os.Stderr, "%d goroutines left after the tests:\n%s\n", len(stacks), strings.Join(stacks, "\n\n"))

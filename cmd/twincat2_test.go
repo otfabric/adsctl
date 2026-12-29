@@ -70,7 +70,7 @@ func integers(t *testing.T, to string) string {
 // table. Clients have to go through integers.
 func twinCAT2(t *testing.T, types ...adscodec.DataType) *server.Server {
 	t.Helper()
-	s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
+	s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestWatchIntOfTwinCAT2(t *testing.T) {
 	two := twinCAT2(t, adscodec.DataType{Name: "INT16", Type: "UINT", DataType: 18, Size: 2, Flags: adscodec.TypeFlagDataType})
 	address, move := station(t, one)
 	out := &script{steps: []step{{`"type":"sample"`, func() { move(two) }}}}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), patience)
 	defer cancel()
 	code, errOut := watching(t, ctx, integers(t, address), out, append(again, "Main.n", "--count", "2")...)
 	if code != errs.ExitProtocol || strings.Count(out.String(), `"type":"sample"`) != 1 || !strings.Contains(out.String(), `"type":"INT","value":-5`) {

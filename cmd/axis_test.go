@@ -25,7 +25,7 @@ func newNC(t *testing.T, axes ...server.NCAxis) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: adscodec.PortNC})
+	s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: adscodec.PortNC})
 	if err := errors.Join(err, r.Add(s), s.ServeNC(server.NCService{SAF: 2 * time.Millisecond, SVB: 10 * time.Millisecond, Axes: axes})); err != nil {
 		t.Fatal(err)
 	}

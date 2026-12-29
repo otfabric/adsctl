@@ -92,10 +92,11 @@ func TestPipes(t *testing.T) {
 		}
 	}
 
-	server = startUnread(t, append([]string{"serve", "--listen", address}, symbols...)...)
-	if _, err := bufio.NewReader(server.stdout).ReadString('\n'); err != nil {
+	server = startUnread(t, append([]string{"serve", "--listen", "127.0.0.1:0"}, symbols...)...)
+	if line, err = bufio.NewReader(server.stdout).ReadString('\n'); err != nil {
 		t.Fatal(err)
 	}
+	conn[1] = strings.Fields(line)[2] // another port: the first one can belong to somebody else by now
 	closed := startUnread(t, append([]string{"write", "Main.x", "5", "--yes"}, conn...)...)
 	_ = closed.stdout.Close() // before the write is done: adsctl first has to connect
 	if code, stderr := closed.wait(); code != 10 || !strings.Contains(stderr, "outcome: accepted: the device accepted the request, so do not repeat it\n") {

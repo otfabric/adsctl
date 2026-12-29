@@ -298,7 +298,7 @@ func TestIncompleteTLSIsNoPlaintext(t *testing.T) {
 	}
 	peer := "192.0.2.30.1.1=" + own.print
 	for _, c := range append(slices.Clone(incomplete), of(nil, "--tls-peer="), of(nil, "--tls-cert", own.both, "--tls-ca=", "--tls-peer", peer), of(nil, "--tls-cert=", "--tls-peer", peer)) {
-		code, out, stderr := runFor(t, 5*time.Second, append([]string{"serve", "--listen", "127.0.0.1:0", "--insecure-allow-any-client"}, c.args...)...)
+		code, out, stderr := runFor(t, patience, append([]string{"serve", "--listen", "127.0.0.1:0", "--insecure-allow-any-client"}, c.args...)...)
 		if code != 2 || strings.Contains(out, "listening") {
 			t.Errorf("serve %v: exit %d, %s%s", c.args, code, out, stderr)
 		}

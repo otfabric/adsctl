@@ -23,7 +23,7 @@ const (
 // counting is refusing with a program that counts its online changes.
 func counting(t *testing.T, opts ...server.Option) (*server.Server, string) {
 	t.Helper()
-	s, address := refusing(t, opts...)
+	s, address := refusing(t, append([]server.Option{server.WithFrameTimeout(patience)}, opts...)...)
 	if err := errors.Join(s.AddSymbol(server.Symbol{Name: counter, Type: "UDINT", Writable: true}), s.AddSymbol(server.Symbol{Name: compiled, Type: "DT", Size: 4})); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestRevisionUnknown(t *testing.T) {
 		for _, args := range [][]string{{"write", "Main.x", "5"}, {"sum", "write", "Main.x=5"}} {
 			s, address := counting(t)
 			p := newTap(t, address, edit())
-			code, out, errOut := run(t, append(args, "--yes", "--format=json", "--timeout", "300ms", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+			code, out, errOut := run(t, append(args, "--yes", "--format=json", "--timeout", "3s", "-H", p.address, "-t", "127.0.0.1.1.1")...)
 			if x, _ := s.Value("Main.x"); code == 0 || x[0] != 1 || !strings.Contains(out, "not_sent") {
 				t.Errorf("%s, %v: exit %d, Main.x %v: %s%s", name, args, code, x, out, errOut)
 			}
@@ -347,9 +347,9 @@ func TestPreliminaryRelease(t *testing.T) {
 						continue // it takes a second
 					}
 					s, address := counting(t)
-					refused := swap(release, code)
+					refused, limit := swap(release, code), "1m"
 					if code == 0 {
-						refused = drop(release)
+						refused, limit = drop(release), "3s" // all of it passes
 					}
 					refused = from(at, once(refused, release), release)
 					p := newTap(t, address, func(b []byte) []byte {
@@ -362,7 +362,7 @@ func TestPreliminaryRelease(t *testing.T) {
 					if strict {
 						args = append(args, require)
 					}
-					exit, out, errOut := run(t, append(args, "--yes", "--format=json", "--timeout", "1s", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+					exit, out, errOut := run(t, append(args, "--yes", "--format=json", "--timeout", limit, "-H", p.address, "-t", "127.0.0.1.1.1")...)
 					x, _ := s.Value("Main.x")
 					state, _ := s.Value("Main.state")
 					what := fmt.Sprintf("%s, release %d, 0x%x, strict %v: exit %d, %v %v: %s%s", name, at, 0x700+code-refuse, strict, exit, x, state, out, errOut)
@@ -402,12 +402,12 @@ func TestPreliminaryReleaseOfRead(t *testing.T) {
 	} {
 		for _, code := range []uint32{r701, r702, r704, r711, 0} {
 			_, address := c.device(t)
-			refused := swap(release, code)
+			refused, limit := swap(release, code), "1m"
 			if code == 0 {
-				refused = drop(release)
+				refused, limit = drop(release), "3s" // all of it passes
 			}
 			p := newTap(t, address, from(c.first, once(refused, release), release))
-			exit, out, errOut := run(t, append(append([]string{}, c.args...), "--format=json", "--timeout", "1s", "-H", p.address, "-t", "127.0.0.1.1.1")...)
+			exit, out, errOut := run(t, append(append([]string{}, c.args...), "--format=json", "--timeout", limit, "-H", p.address, "-t", "127.0.0.1.1.1")...)
 			what := fmt.Sprintf("%s, 0x%x: exit %d: %s%s", name, 0x700+code-refuse, exit, out, errOut)
 			ads := fmt.Sprintf(`"adsError":%d`, 0x700+code-refuse) // watch prints no spaces
 			all := strings.ReplaceAll(out+errOut, `": `, `":`)

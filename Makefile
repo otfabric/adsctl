@@ -1,7 +1,7 @@
 # Makefile of adsctl (otfabric/engineering GO-006, GO-013, TEST-012).
 # Local binaries go in root bin/, cross-compiled packaging in root release/ (GO-013).
 .DEFAULT_GOAL := help
-.PHONY: help check build build-all install fmt fmt-check vet lint lint-ci vuln test coverage coverage-pkg-check clean docs-check fuzz e2e interop
+.PHONY: help check build build-all install fmt fmt-check vet lint lint-ci vuln test test-slow coverage coverage-pkg-check clean docs-check fuzz e2e interop
 
 export GOWORK := off
 BIN := adsctl
@@ -49,6 +49,11 @@ vuln: ## govulncheck
 	@govulncheck ./...
 test: ## Tests (race), including cmd/
 	@go test -count=1 -race ./...
+# These keep a processor busy for seconds: on a quarter of one they only take longer.
+COMPUTING := ^(TestCallResultTogether|TestLargeJSON|TestMethodsLargeValues|TestRegistryExportNames|TestRenderLimit|TestSnapshotLarge)$$
+
+test-slow: ## Tests on a quarter of a processor, to find those that need a fast machine (Docker)
+	@SLOW_ROOT=$(CURDIR) SLOW_MODCACHE=$$(go env GOMODCACHE) GOOS=linux CGO_ENABLED=0 go test -count=1 -p 8 -exec $(CURDIR)/internal/slow/exec.sh -parallel 4 -skip '$(COMPUTING)' ./cmd ./internal/...
 fuzz: ## Run every Fuzz target for FUZZTIME (targets discovered, never listed)
 	@for pkg in $$(go list ./...); do \
 		for t in $$(go test -list '^Fuzz' $$pkg | grep '^Fuzz'); do \

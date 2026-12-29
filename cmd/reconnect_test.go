@@ -142,7 +142,7 @@ type watched struct {
 // watching runs adsctl watch with quick attempts to connect again.
 func watching(t *testing.T, ctx context.Context, address string, out io.Writer, args ...string) (int, string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	var errOut bytes.Buffer
 	code := Run(ctx, append(append([]string{"watch"}, args...), to(address)...), out, &errOut)
@@ -199,8 +199,8 @@ func TestWatchReconnectEnds(t *testing.T) {
 		code int
 		want string // the documents after the first sample
 	}{
-		"duration":           {[]string{"--duration", "1s"}, errs.ExitOK, "gap summary"},
-		"count and duration": {[]string{"--duration", "1s", "--count", "5"}, errs.ExitTimeout, "gap summary error:timeout"},
+		"duration":           {[]string{"--duration", "3s"}, errs.ExitOK, "gap summary"},
+		"count and duration": {[]string{"--duration", "3s", "--count", "5"}, errs.ExitTimeout, "gap summary error:timeout"},
 		"signal":             {nil, errs.ExitOK, "gap summary"},
 		"count and signal":   {[]string{"--count", "5"}, errs.ExitInterrupted, "gap summary error:interrupted"},
 		"gap":                {[]string{"--fail-on-gap"}, errs.ExitPartial, "gap summary error:gap"},
@@ -288,7 +288,7 @@ func station(t *testing.T, s *server.Server) (string, func(*server.Server)) {
 // structure.
 func states(t *testing.T, one, encoding string) *server.Server {
 	t.Helper()
-	s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
+	s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func TestWatchReconnectNoMoreSamples(t *testing.T) {
 	if code != errs.ExitProtocol || types != "sample summary error:stale_types" || end.Samples != 1 || end.Unverified != 1 {
 		t.Errorf("exit %d, %s, %+v, %s", code, types, end, errOut)
 	}
-	if took := time.Since(changed); took < 2*time.Second || took > 30*time.Second {
+	if took := time.Since(changed); took < 2*time.Second || took > patience {
 		t.Errorf("ended after %v", took)
 	}
 }
@@ -389,7 +389,7 @@ func TestWatchReconnectLost(t *testing.T) {
 			stop := func() {
 				limit := s.Stats().Notifications + uint64(300*len(symbols))
 				for start := time.Now(); s.Stats().Notifications < limit; time.Sleep(10 * time.Millisecond) {
-					if time.Since(start) > 40*time.Second {
+					if time.Since(start) > patience {
 						t.Error("too few samples")
 						return
 					}
@@ -550,8 +550,8 @@ func TestWatchOverflowAndEnd(t *testing.T) {
 			args []string
 		}{
 			{"count", []string{"--count", "1"}},
-			{"duration", []string{"--duration", "1s"}},
-			{"count and duration", []string{"--count", "1000", "--duration", "1s"}},
+			{"duration", []string{"--duration", "3s"}},
+			{"count and duration", []string{"--count", "1000", "--duration", "3s"}},
 			{"signal", nil},
 			{"count and signal", []string{"--count", "1000"}},
 		} {
@@ -568,7 +568,7 @@ func TestWatchOverflowAndEnd(t *testing.T) {
 						return slices.ContainsFunc(s.Clients(), func(c server.ClientInfo) bool { return c.Subscriptions > 0 })
 					}
 					for begin := time.Now(); s.Stats().Notifications < 259 || subscribed(); time.Sleep(5 * time.Millisecond) {
-						if time.Since(begin) > 40*time.Second {
+						if time.Since(begin) > patience {
 							t.Error("the subscription did not overflow and end")
 							break
 						}

@@ -70,7 +70,7 @@ func TestSum(t *testing.T) {
 
 // The outcomes of the items and of the whole command.
 func TestSumWriteOutcomes(t *testing.T) {
-	s, err := server.New(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}, server.InsecureAllowAnyClient())
+	s, err := newServer(ams.Addr{NetID: ams.NetID{127, 0, 0, 1, 1, 1}, Port: 851}, server.InsecureAllowAnyClient())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestSumWriteOutcomes(t *testing.T) {
 			t.Errorf("the output fails, %s: exit %d, %q", want, code, &errOut)
 		}
 	}
-	code, out, _ = run(t, "sum", "write", "1:0:INT=1", "1:2:INT=1", "--yes", "-H", silent(t), "-t", "127.0.0.1.1.1", "--timeout", "100ms", "--format=json")
+	code, out, _ = run(t, "sum", "write", "1:0:INT=1", "1:2:INT=1", "--yes", "-H", silent(t), "-t", "127.0.0.1.1.1", "--timeout", "1s", "--format=json")
 	var f failure
 	decode(t, out, &f)
 	if code != errs.ExitTimeout || f.Error.Outcome != errs.Unknown || !strings.HasPrefix(f.Error.Message, "all 2 items: ") {

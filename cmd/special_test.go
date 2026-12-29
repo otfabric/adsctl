@@ -112,7 +112,7 @@ func TestMemory(t *testing.T) {
 	none := newTap(t, address, swap(adscodec.GroupMemorySize, r702))
 	tried{6, "hint: this ADS port does not have the index group", []string{"memory"}}.run(t, to(none.address))
 	silent := newTap(t, address, drop(adscodec.GroupInputSize))
-	tried{5, "timeout", []string{"memory", "--timeout", "200ms"}}.run(t, to(silent.address))
+	tried{5, "timeout", []string{"memory", "--timeout", "3s"}}.run(t, to(silent.address))
 	var errOut bytes.Buffer
 	if code := Run(t.Context(), append([]string{"memory"}, conn...), failingWriter{}, &errOut); code != errs.ExitInternal {
 		t.Errorf("the output fails: exit %d, %s", code, &errOut)
@@ -235,7 +235,7 @@ func TestSpecialNotSent(t *testing.T) {
 	if err := s.AddTypes(adscodec.DataType{Name: "ST", DataType: 65, Size: 2, Members: []adscodec.DataType{{Name: "a", Type: "INT", DataType: 2, Size: 2}}}); err != nil {
 		t.Fatal(err)
 	}
-	write := []string{"write", "Main.x", "1", "--pointer", "--yes", "--timeout", "300ms"}
+	write := []string{"write", "Main.x", "1", "--pointer", "--yes", "--timeout", "3s"}
 	tried{8, "INT is no pointer", write}.run(t, to(address))
 	for _, edit := range []func([]byte) []byte{drop(adscodec.GroupSymbolVersion), drop(adscodec.GroupUploadInfo2)} {
 		tried{5, "outcome: not_sent", write}.run(t, to(newTap(t, address, edit).address))
@@ -269,7 +269,7 @@ func TestInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	tried{8, "1001 elements in use", []string{"read", "Main.list.items[]"}}.run(t, conn)
-	tried{5, "timeout", []string{"read", "Main.list.items[]", "--timeout", "200ms"}}.run(t, to(newTap(t, address, drop(adscodec.GroupUploadInfo2)).address))
+	tried{5, "timeout", []string{"read", "Main.list.items[]", "--timeout", "3s"}}.run(t, to(newTap(t, address, drop(adscodec.GroupUploadInfo2)).address))
 }
 
 func TestCallArguments(t *testing.T) {
@@ -319,13 +319,13 @@ func TestSingleRequests(t *testing.T) {
 	tried{8, "use --single-requests", []string{"write", "Main.x", "5", "--members", "--yes"}}.run(t, tap(noSum))
 
 	// It stops at the first item without an answer, and tells what became of each.
-	three := []string{"sum", "write", "Main.x=5", "Main.x=6", "Main.x=7", "--yes", "--timeout", "300ms"}
+	three := []string{"sum", "write", "Main.x=5", "Main.x=6", "Main.x=7", "--yes", "--timeout", "3s"}
 	const value = adscodec.GroupValueByHandle
 	for want, n := range map[string]int{"0 accepted, 0 refused, 1 unknown, 2 not sent\n": 1, "1 accepted, 0 refused, 1 unknown, 1 not sent\n": 2, "Main.x = 6 (INT): unknown: ": 2, "Main.x = 7 (INT): not_sent: ": 2, "2 accepted, 0 refused, 1 unknown\n": 3} {
 		tried{7, want, three}.run(t, tap(dropNth(value, n), single))
 	}
 	tried{7, `"code": "skipped"`, three}.run(t, tap(dropNth(value, 2), single, "--format=json"))
-	tried{5, "outcome: unknown", []string{"sum", "write", "Main.x=5", "--yes", "--timeout", "300ms"}}.run(t, tap(dropNth(value, 1), single))
+	tried{5, "outcome: unknown", []string{"sum", "write", "Main.x=5", "--yes", "--timeout", "3s"}}.run(t, tap(dropNth(value, 1), single))
 	// The bytes of the others can be for an old layout after a change of the program.
 	tried{7, "0 accepted, 1 refused, 0 unknown, 2 not sent\n", three}.run(t, tap(once(swap(value, r711), value), single))
 	for n := range 3 {
@@ -443,7 +443,7 @@ func TestVariantReadFails(t *testing.T) {
 		s.SetVariant("Main.vv", adscodec.Variant{Type: "STRING(9000)", Value: "h\u00e9"})); err != nil {
 		t.Fatal(err)
 	}
-	read := []string{"read", "Main.vv", "--timeout", "500ms"}
+	read := []string{"read", "Main.vv", "--timeout", "3s"}
 	tried{0, "Main.vv = \"h\u00e9\" (VARIANT of STRING(9000))", read}.run(t, to(address))
 	value := func(n int, then func()) func([]byte) []byte {
 		return func(b []byte) []byte {
@@ -550,7 +550,7 @@ func TestSpecialUnknown(t *testing.T) {
 	tried{0, "the value of the VARIANT cannot be shown", []string{"read", "Main.vv"}}.run(t, through(func(b []byte) []byte {
 		return bytes.ReplaceAll(b, []byte("Main.vv$"), []byte("Main.raw"))
 	}))
-	tried{5, "timeout", []string{"read", "Main.vv", "--timeout", "300ms"}}.run(t, through(func(b []byte) []byte {
+	tried{5, "timeout", []string{"read", "Main.vv", "--timeout", "3s"}}.run(t, through(func(b []byte) []byte {
 		if bytes.Contains(b, []byte("Main.vv$")) {
 			return nil
 		}
