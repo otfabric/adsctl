@@ -6,6 +6,10 @@ You need Go 1.26 or later, [golangci-lint](https://golangci-lint.run/) and [govu
 2. Run `make check`.
 3. Open a pull request against `main` that says what changed, why, and how it was tested.
 
+## Features
+
+The feature set is frozen since v0.24.0. A new command begins with somebody who needs it: open an issue that says what you want to do, with which device or software, and what you do today without it. Repairs, security fixes and corrections of the documentation go on, and need no such issue. What waits for demand in the library is in the [backlog of go-ads](https://github.com/otfabric/go-ads/blob/main/docs/ROADMAP.md#backlog).
+
 ## Rules
 
 - Start every Go file with `// SPDX-License-Identifier: MIT`.
