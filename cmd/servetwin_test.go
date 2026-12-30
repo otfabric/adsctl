@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -120,22 +121,23 @@ func TestServeScenarioErrors(t *testing.T) {
 		want string
 		args []string
 	}{
-		"no project":            {errs.ExitUsage, "--scenario needs a project", []string{"--scenario", empty}},
-		"none in the file":      {errs.ExitInvalidInput, "a scenario needs a project", []string{"--config", config(`"name":"x"`)}},
-		"no file":               {errs.ExitInvalidInput, "scenario: open", []string{"--project", tank, "--scenario", empty + "x"}},
-		"a directory":           {errs.ExitInvalidInput, "scenario: ", []string{"--project", tank, "--scenario", filepath.Dir(empty)}},
-		"not a scenario":        {errs.ExitInvalidInput, "no.json", []string{"--project", tank, "--scenario", write(t, "no.json", "{}")}},
-		"another project":       {errs.ExitInvalidInput, "Main.none", []string{"--project", tank, "--scenario", write(t, "other.json", `{"version":1,"values":{"Main.none":1}}`)}},
-		"no such project":       {errs.ExitInvalidInput, "project: open", []string{"--project", tank + "x", "--scenario", empty}},
-		"other symbols":         {errs.ExitInvalidInput, `under "values"`, []string{"--project", tank, "--scenario", empty, "--symbol", "Main.x:INT"}},
-		"a wrong area":          {errs.ExitInvalidInput, "area", []string{"--config", config(project + `,"areas":[{"area":"X","size":4}]`)}},
-		"a wrong address":       {errs.ExitInvalidInput, "address", []string{"--project", tank, "--scenario", empty, "--address", "x"}},
-		"several devices":       {errs.ExitUsage, "--project is for one device", []string{"--project", tank, "--scenario", empty, "--config", write(t, "two.json", `{"devices":[{"address":"127.0.0.1.1.1:851"}]}`)}},
-		"check, no port":        {errs.ExitUsage, "needs the port", []string{"--check", "--listen", "127.0.0.1:0"}},
-		"check, no address":     {errs.ExitInvalidInput, "--listen", []string{"--check", "--listen", "x"}},
-		"check, nobody is up":   {errs.ExitTransport, "refused", []string{"--check", "--listen", "0.0.0.0:1", "--timeout", "100ms"}},
-		"check, nobody, IPv6":   {errs.ExitTransport, "[::1]:1", []string{"--check", "--listen", "[::]:1", "--timeout", "1ms"}},
-		"check, without a host": {errs.ExitTransport, "127.0.0.1:1", []string{"--check", "--listen", ":1", "--timeout", "1ms"}},
+		"no project":             {errs.ExitUsage, "--scenario needs a project", []string{"--scenario", empty}},
+		"none in the file":       {errs.ExitInvalidInput, "a scenario needs a project", []string{"--config", config(`"name":"x"`)}},
+		"no file":                {errs.ExitInvalidInput, "scenario: open", []string{"--project", tank, "--scenario", empty + "x"}},
+		"a directory":            {errs.ExitInvalidInput, "scenario: ", []string{"--project", tank, "--scenario", filepath.Dir(empty)}},
+		"not a scenario":         {errs.ExitInvalidInput, "no.json", []string{"--project", tank, "--scenario", write(t, "no.json", "{}")}},
+		"another project":        {errs.ExitInvalidInput, "Main.none", []string{"--project", tank, "--scenario", write(t, "other.json", `{"version":1,"values":{"Main.none":1}}`)}},
+		"no such project":        {errs.ExitInvalidInput, "project: open", []string{"--project", tank + "x", "--scenario", empty}},
+		"other symbols":          {errs.ExitInvalidInput, `under "values"`, []string{"--project", tank, "--scenario", empty, "--symbol", "Main.x:INT"}},
+		"a wrong area":           {errs.ExitInvalidInput, "area", []string{"--config", config(project + `,"areas":[{"area":"X","size":4}]`)}},
+		"a wrong second address": {errs.ExitInvalidInput, "address", []string{"--config", write(t, "second.json", `{"devices":[{"address":"192.0.2.1.1.1:851"},{"address":"x",`+project+`,"scenario":"s.json"}]}`)}},
+		"a wrong address":        {errs.ExitInvalidInput, "address", []string{"--project", tank, "--scenario", empty, "--address", "x"}},
+		"several devices":        {errs.ExitUsage, "--project is for one device", []string{"--project", tank, "--scenario", empty, "--config", write(t, "two.json", `{"devices":[{"address":"127.0.0.1.1.1:851"}]}`)}},
+		"check, no port":         {errs.ExitUsage, "needs the port", []string{"--check", "--listen", "127.0.0.1:0"}},
+		"check, no address":      {errs.ExitInvalidInput, "--listen", []string{"--check", "--listen", "x"}},
+		"check, nobody is up":    {errs.ExitTransport, "refused", []string{"--check", "--listen", "0.0.0.0:1", "--timeout", "100ms"}},
+		"check, nobody, IPv6":    {errs.ExitTransport, "[::1]:1", []string{"--check", "--listen", "[::]:1", "--timeout", "1ms"}},
+		"check, without a host":  {errs.ExitTransport, "127.0.0.1:1", []string{"--check", "--listen", ":1", "--timeout", "1ms"}},
 	} {
 		if code, _, errOut := run(t, append([]string{"serve", "--route", route}, c.args...)...); code != c.code || !strings.Contains(errOut, c.want) {
 			t.Errorf("%s: exit %d, %s", name, code, errOut)
@@ -147,6 +149,23 @@ func TestTwinEvent(t *testing.T) {
 	r, text := newTwinEvent(time.Date(2026, 12, 30, 1, 0, 0, 0, time.UTC), ams.Addr{Port: 851}, twin.Event{Time: 2 * time.Second, Kind: twin.TaskFailed, Task: "scenario", Err: errors.New("why\x1b")})
 	if text != `2026-12-30T01:00:00Z TaskFailed: 0.0.0.0.0.0:851 at 2s: why\x1b` || r.Reason != "why\x1b" {
 		t.Errorf("%q %+v", text, r)
+	}
+}
+
+func TestTwinEnded(t *testing.T) {
+	var errOut bytes.Buffer
+	a := &app{errOut: &errOut}
+	a.twinEnded(nil, 0)
+	if a.twinEnded(errors.New("late"), 3); errOut.String() != "warning: a device did not end: late\nwarning: 3 events of a scenario were not printed\n" {
+		t.Error(errOut.String())
+	}
+}
+
+// A few bytes can ask for start values that take very much memory.
+func TestServeLargeStart(t *testing.T) {
+	large := strings.Replace(projectFile, "</DataArea>", `<Symbol><Name>Main.large</Name><BitSize>4000000000</BitSize><BaseType>BYTE</BaseType><ArrayInfo><LBound>1</LBound><Elements>500000000</Elements></ArrayInfo><Default><SubItem><Name>[1]</Name><Value>1</Value></SubItem></Default></Symbol></DataArea>`, 1)
+	if code, _, errOut := run(t, "serve", "--route", route, "--project", write(t, "Plc.tmc", large)); code != errs.ExitInvalidInput || !strings.Contains(errOut, "limit") {
+		t.Errorf("exit %d, %s", code, errOut)
 	}
 }
 
@@ -186,6 +205,14 @@ func TestGenerateGo(t *testing.T) {
 	}
 	if code, _, errOut := generate(); code != errs.ExitInvalidInput || !strings.Contains(errOut, "--overwrite") {
 		t.Error(code, errOut)
+	}
+	if os.Geteuid() > 0 { // root reads every file, and Windows has no such rights
+		if err := os.Chmod(file, 0); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, errOut := generate(); code != errs.ExitInvalidInput || !strings.Contains(errOut, "permission") {
+			t.Error(code, errOut)
+		}
 	}
 	if code, _, errOut := generate("--overwrite"); code != 0 {
 		t.Error(code, errOut)

@@ -100,6 +100,16 @@ func closeTwin(t *twin.Twin) error {
 	return t.Close(ctx)
 }
 
+// twinEnded warns about what the output does not have.
+func (a *app) twinEnded(err error, dropped uint64) {
+	if err != nil {
+		a.warn("a device did not end: %v", err)
+	}
+	if dropped > 0 {
+		a.warn("%d events of a scenario were not printed", dropped)
+	}
+}
+
 // twinRecord is something that happened because of a scenario.
 type twinRecord struct {
 	Time    string `json:"time"`

@@ -127,8 +127,8 @@ func writeGenerated(name string, code []byte, overwrite bool) error {
 		return err
 	}
 	defer local.discard()
-	if _, err := local.file.Write(code); err != nil {
-		return localError(err)
+	if _, err = local.file.Write(code); err == nil {
+		err = local.finish()
 	}
-	return local.finish()
+	return written(err)
 }

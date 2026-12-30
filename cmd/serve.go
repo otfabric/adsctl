@@ -448,10 +448,11 @@ func (d serveDevice) described(ctx context.Context, opts []server.Option) (*serv
 	var whole []adscodec.Symbol
 	if p != nil {
 		whole = append(whole, p.symbols...)
-		if err := s.AddSymbols(p.symbols, d.Project.Writable); err != nil {
-			return nil, nil, errs.Invalid("project: %w", err)
+		err := s.AddSymbols(p.symbols, d.Project.Writable)
+		if err == nil {
+			err = s.SetValues(p.values...)
 		}
-		if err := s.SetValues(p.values...); err != nil {
+		if err != nil {
 			return nil, nil, errs.Invalid("project: %w", err)
 		}
 	}
@@ -597,11 +598,14 @@ func (a *app) serve(ctx context.Context, r served) error {
 	failed := make(chan error, 1)
 	var once sync.Once
 	fail := func(err error) { once.Do(func() { failed <- err }) }
-	router, err := server.NewRouter(append(shared, server.WithEvents(func(e server.Event) {
-		r, text := newEvent(e)
+	event := func(text string, r any) {
 		if err := a.record("event", text, r); err != nil {
 			fail(err)
 		}
+	}
+	router, err := server.NewRouter(append(shared, server.WithEvents(func(e server.Event) {
+		r, text := newEvent(e)
+		event(text, r)
 	}))...)
 	if err != nil {
 		return errs.Invalid("%w", err)
@@ -614,12 +618,7 @@ func (a *app) serve(ctx context.Context, r served) error {
 	var twins []*twin.Twin
 	defer func() {
 		for _, t := range twins {
-			if err := closeTwin(t); err != nil {
-				a.warn("a device did not end: %v", err)
-			}
-			if n := t.EventsDropped(); n > 0 {
-				a.warn("%d events of a scenario were not printed", n)
-			}
+			a.twinEnded(closeTwin(t), t.EventsDropped())
 		}
 	}()
 	for i, d := range devices {
@@ -635,9 +634,7 @@ func (a *app) serve(ctx context.Context, r served) error {
 			var p *project
 			if t, p, err = d.twin(r.opts, r.control, func(target ams.Addr, e twin.Event) {
 				r, text := newTwinEvent(time.Now(), target, e)
-				if err := a.record("event", text, r); err != nil {
-					fail(err)
-				}
+				event(text, r)
 			}); err == nil {
 				twins = append(twins, t)
 				s, n = t.Server(), len(p.symbols)
