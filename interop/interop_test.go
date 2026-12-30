@@ -122,6 +122,7 @@ func TestInterop(t *testing.T) {
 	t.Run("types", func(t *testing.T) { t.Parallel(); testTypes(t, net) })
 	t.Run("pyads", func(t *testing.T) { t.Parallel(); testPyads(t, net) })
 	t.Run("files", func(t *testing.T) { t.Parallel(); testFiles(t, net) })
+	t.Run("twin", func(t *testing.T) { t.Parallel(); testTwin(t, net) })
 	t.Run("snapshot", func(t *testing.T) { t.Parallel(); testSnapshot(t, net) })
 	t.Run("local router", func(t *testing.T) { t.Parallel(); testLocalRouter(t, net) })
 	t.Run("secure client", func(t *testing.T) { t.Parallel(); testSecureClient(t, net) })
