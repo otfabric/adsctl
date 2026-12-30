@@ -2,6 +2,18 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.24.1
+
+**Status:** draft
+
+**Previous release:** v0.24.0
+
+### Changed
+
+- On go-ads v1.0.0. No command, option or output changed.
+
+---
+
 ## v0.24.0
 
 **Date:** 2026-12-30
