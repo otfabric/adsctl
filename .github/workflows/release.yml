@@ -124,5 +124,5 @@ jobs:
         run: |
           set -euo pipefail
           gh release view "$TAG" --json body --jq .body > notes.md
-          printf '\n### Container image\n\n`%s:%s@%s`, for linux/amd64 and linux/arm64.\n' "$IMAGE" "$VERSION" "$DIGEST" >> notes.md
+          { echo; echo "### Container image"; echo; echo "\`$IMAGE:$VERSION@$DIGEST\`, for linux/amd64 and linux/arm64."; } >> notes.md
           gh release edit "$TAG" --notes-file notes.md
