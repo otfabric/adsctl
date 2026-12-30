@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -135,7 +136,7 @@ func TestServeScenarioErrors(t *testing.T) {
 		"several devices":        {errs.ExitUsage, "--project is for one device", []string{"--project", tank, "--scenario", empty, "--config", write(t, "two.json", `{"devices":[{"address":"127.0.0.1.1.1:851"}]}`)}},
 		"check, no port":         {errs.ExitUsage, "needs the port", []string{"--check", "--listen", "127.0.0.1:0"}},
 		"check, no address":      {errs.ExitInvalidInput, "--listen", []string{"--check", "--listen", "x"}},
-		"check, nobody is up":    {errs.ExitTransport, "refused", []string{"--check", "--listen", "0.0.0.0:1", "--timeout", "100ms"}},
+		"check, nobody is up":    {errs.ExitTransport, "nothing accepts connections at 127.0.0.1:1 within 100ms", []string{"--check", "--listen", "0.0.0.0:1", "--timeout", "100ms"}},
 		"check, nobody, IPv6":    {errs.ExitTransport, "[::1]:1", []string{"--check", "--listen", "[::]:1", "--timeout", "1ms"}},
 		"check, without a host":  {errs.ExitTransport, "127.0.0.1:1", []string{"--check", "--listen", ":1", "--timeout", "1ms"}},
 	} {
@@ -240,5 +241,14 @@ func TestGenerateGo(t *testing.T) {
 	left := strings.Replace(projectFile, "</DataArea>", `<Symbol><Name>Main.g</Name><BitSize>128</BitSize><BaseType>GUID</BaseType></Symbol></DataArea>`, 1)
 	if code, _, errOut := run(t, "generate", "go", "--project", write(t, "Plc.tmc", left)); code != 0 || !strings.Contains(errOut, "warning: no code for Main.") {
 		t.Error(code, errOut)
+	}
+}
+
+// Ctrl+C ends the wait, and is no answer about the simulator.
+func TestCheckInterrupted(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := (&app{timeout: time.Hour}).checkServe(ctx, "127.0.0.1:1"); !errors.Is(err, context.Canceled) {
+		t.Error(err)
 	}
 }

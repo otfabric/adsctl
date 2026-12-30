@@ -4,7 +4,7 @@ Each release gets a section here before it is made: a heading with the version, 
 
 ## v0.24.0
 
-**Status:** draft
+**Date:** 2026-12-30
 
 **Previous release:** v0.23.1
 

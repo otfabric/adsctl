@@ -151,18 +151,22 @@ func (a *app) checkServe(ctx context.Context, listen string) error {
 			host = "::1"
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, a.timeout)
+	limited, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
 	address := net.JoinHostPort(host, port)
 	for {
-		conn, err := new(net.Dialer).DialContext(ctx, "tcp", address)
+		conn, err := new(net.Dialer).DialContext(limited, "tcp", address)
 		if err == nil {
 			_ = conn.Close()
 			break
 		}
 		select {
-		case <-ctx.Done():
-			return err
+		case <-limited.Done():
+			if ctx.Err() != nil { // interrupted
+				return ctx.Err()
+			}
+			// The same exit code whether the last try was refused or had no time left.
+			return errs.New(errs.Transport, "network", "nothing accepts connections at %s within %v: %v", address, a.timeout, err)
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
