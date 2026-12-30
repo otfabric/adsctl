@@ -25,6 +25,7 @@
 - [axis list](#axis-list), [axis status](#axis-status), [axis watch](#axis-watch), [axis reset](#axis-reset), [axis stop](#axis-stop)
 - [request](#request)
 - [serve](#serve)
+- [generate go](#generate-go)
 - [version](#version), [completion](#completion)
 - [Where each command is shown](#where-each-command-is-shown)
 - [Recipes](#recipes)
@@ -1058,7 +1059,30 @@ With several of `--failed`, `--unanswered` and `--slower`, a request that fits o
 
 ## serve
 
-`adsctl serve` simulates a device, or several behind one address, with symbols of your own or [those of a TwinCAT project](serve.md#a-twincat-project). It listens on the loopback address, and warns on stderr at the start when `--listen` names another one: other machines can reach it then. See [serve.md](serve.md).
+`adsctl serve` simulates a device, or several behind one address, with symbols of your own or [those of a TwinCAT project](serve.md#a-twincat-project). It listens on the loopback address, and warns on stderr at the start when `--listen` names another one: other machines can reach it then. With `--check` it only waits until such a simulator accepts connections. See [serve.md](serve.md), and [container.md](container.md) for the image that runs it.
+
+## generate go
+
+`adsctl generate go` writes Go code from the `.tmc` file of a TwinCAT project, for programs that use [go-ads](https://github.com/otfabric/go-ads): a struct for each structure, a type with constants for each enumeration, and a typed name for each symbol. A name or a type that the project does not have then does not compile. It needs no device.
+
+```sh
+adsctl generate go --project Plc.tmc --out plc/plc.go
+adsctl generate go --project Plc.tmc --symbol 'Main.*' --rename ST_Motor=Motor --package motor
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--project` | | The `.tmc` file |
+| `--out`, `-o` | `-` | The Go file; `-` is stdout. The directory has to exist |
+| `--package` | `plc` | Name of the package |
+| `--symbol` | all | Only these symbols and the types they need: a name, or a [pattern](#symbols) such as `Main.*`; repeatable |
+| `--rename` | | `plc-name=GoName`, for a type, a member such as `ST_Motor.bOn`, or a symbol; repeatable. Needed where two names of the PLC are one in Go |
+| `--overwrite` | off | Replace the file also when it was not generated |
+
+- The same project gives the same code. A file with the same content is not written again.
+- A file that was generated is replaced without a flag, so that `go generate` can run it. Another one needs `--overwrite`.
+- What has no code, such as an interface, is a warning on stderr, and in `omitted` with `--format json`. The exit code is 0.
+- The code says which types it was made for. A device with others is refused before a value is read or written: [the guide](https://github.com/otfabric/go-ads/blob/main/docs/guides/generate-go-code.md) says what that is worth.
 
 ## version
 
@@ -1114,6 +1138,7 @@ Every command, the section that has an example of it, and the recipes that use i
 | `file rename` | [file rename](#file-rename) |  |
 | `file write` | [file write](#file-write) | [Exchange a recipe, and keep the old one](#exchange-a-recipe-and-keep-the-old-one) |
 | `fingerprint` | [fingerprint](#fingerprint) |  |
+| `generate go` | [generate go](#generate-go) | [Use a project in a Go program](#use-a-project-in-a-go-program) |
 | `info` | [info](#info) | [Use Secure ADS](#use-secure-ads), [Reach a device over a serial line](#reach-a-device-over-a-serial-line), [Add the first route with Secure ADS](#add-the-first-route-with-secure-ads), [Reach a device for the first time](#reach-a-device-for-the-first-time) |
 | `license list` | [license list](#license-list) | [Look at the health of a device](#look-at-the-health-of-a-device) |
 | `license system` | [license system](#license-system) |  |
@@ -1189,13 +1214,33 @@ adsctl read Main.counter Main.name
 
 ### Try it with your own project
 
-TwinCAT writes a `.tmc` file when it builds a PLC project. `serve` plays a device with its symbols, all zero at first:
+TwinCAT writes a `.tmc` file when it builds a PLC project. `serve` plays a device with its symbols and their start values:
 
 ```sh
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project Plc.tmc --project-writable
 ```
 
-[serve.md](serve.md#a-twincat-project) says what it does not have.
+With `--scenario`, the values change by themselves, and things go wrong when you say so. This is an example that is there already:
+
+```sh
+adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project docs/example/Tank.tmc --scenario docs/example/scenario.json
+```
+
+[serve.md](serve.md#a-scenario) has the form of a scenario, and says what a project does not have. The same runs [in a container](container.md), for the CI of a program in any language.
+
+### Use a project in a Go program
+
+Let `go generate` make the code, with this line in a Go file of the program:
+
+```go
+//go:generate adsctl generate go --project Plc.tmc --out plc/plc.go
+```
+
+```sh
+adsctl generate go --project Plc.tmc --out plc/plc.go
+```
+
+Then `plc.MainMotorSpeed.Read(ctx, types)` is a value of the right type. In CI, run `go generate` and then `git diff --exit-code`, so that code from an old project does not stay unnoticed.
 
 ### Keep persistent variables over a download
 

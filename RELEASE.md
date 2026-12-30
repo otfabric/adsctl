@@ -2,6 +2,28 @@
 
 Each release gets a section here before it is made: a heading with the version, what changed for users, and a closing `---` line. The Release workflow publishes that section as the notes of the GitHub release, and stops when it is missing. The release carries the binaries for every supported platform and their checksums.
 
+## v0.24.0
+
+**Date:** 2026-12-30
+
+**Previous release:** v0.23.1
+
+On go-ads v0.30.0. A simulated PLC from a TwinCAT project whose values change and that fails on demand, as a command and as a container image. Nothing here was validated on a TwinCAT device.
+
+### Breaking
+
+- **`serve --project` begins with the start values of the project**, where every value was zero. A start value in a form that adsctl does not know is zero, and a warning says how many there are.
+- A function block of a project with a method that clients may call cannot be written as a whole. Write its members one by one.
+
+### Added
+
+- `serve --scenario`: values that change over time, results of methods, requests that are refused, late or not answered, connections that end, and restarts, from a JSON file. [docs/serve.md](docs/serve.md#a-scenario) has the form, and [docs/example](docs/example/README.md) a project and a scenario to begin with.
+- `serve --check` waits until a simulator accepts connections.
+- **The container image `ghcr.io/otfabric/adsctl`**, for Linux on amd64 and arm64: [docs/container.md](docs/container.md). It runs without root, needs no file that it can write, and lets nobody in unless you say who. A version is never replaced, and its digest is at the end of the notes of the release.
+- `generate go` writes Go types and typed symbols from a `.tmc` file, for programs that use go-ads.
+
+---
+
 ## v0.23.1
 
 **Date:** 2026-12-30

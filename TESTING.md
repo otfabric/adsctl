@@ -61,6 +61,8 @@ Secure ADS: `info`, `state`, `read`, `write` and `watch` run against Beckhoff's 
 
 ADS over MQTT: with the broker Mosquitto, `state`, `read`, `write` and `watch` run against the MQTT server of Beckhoff's .NET packages. The .NET client and aioads read and write symbols of `adsctl serve --mqtt`, are refused a write to a read-only one, and get no answer without `--mqtt-peer`. The network has no TLS there: TLS and rights at the broker are tested in go-ads.
 
+`serve --project --scenario`: the seven clients read start values of [docs/example](docs/example/README.md) and a value that a scenario sets, get samples of one that changes by itself, and see a refused request, a connection that ends and a write without an answer. The .NET client and ads-client call the method. After a restart they read a persistent value and one that is not. They decode what `adsctl serve` sends. That a PLC behaves so is not shown.
+
 `forward`: the clients of .NET, AdsLib, ads-client and pyads read and write a symbol of the .NET server through `adsctl serve`, and one that may only observe is refused the write. The gate between them is always adsctl, so this shows nothing about a router of TwinCAT.
 
 The server of ads keeps no route: the test of `route add-with-password` shows that the messages are right and that a wrong password is refused, not that a TwinCAT device installs a route.

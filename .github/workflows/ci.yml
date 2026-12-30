@@ -40,6 +40,19 @@ jobs:
           go-version-file: go.mod
       - run: make coverage-pkg-check build-all
 
+  # What the container image promises. The release workflow does the same with its image
+  # before that gets a tag.
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make image-test
+
   # A test that needs a fast machine fails here, and not at random in another job.
   slow:
     name: Tests on a slow machine

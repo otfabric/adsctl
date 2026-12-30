@@ -3,7 +3,6 @@
 package cmd
 
 import (
-	"fmt"
 	"io"
 	"strings"
 
@@ -28,7 +27,10 @@ type serveProject struct {
 type project struct {
 	types   []adscodec.DataType
 	symbols []adscodec.Symbol
-	left    int // symbols that the file gives no size
+	values  []server.Value // the start values
+	left    int            // symbols that the file gives no size
+	unread  int            // start values that were not understood
+	file    *tmc.File
 }
 
 func readProject(name string) (*project, error) {
@@ -45,14 +47,26 @@ func readProject(name string) (*project, error) {
 	if err != nil {
 		return nil, errs.Invalid("project %s: %w", name, err)
 	}
-	p := &project{types: file.Types}
+	p := &project{types: file.Types, file: file}
+	without := map[string]bool{}
 	for _, m := range file.Modules {
 		for _, s := range m.Symbols {
 			if s.Size == 0 {
 				p.left++
+				without[s.Name] = true
 				continue
 			}
 			p.symbols = append(p.symbols, s)
+		}
+	}
+	starts, unused, err := file.StartValues(0)
+	if err != nil {
+		return nil, errs.Invalid("project %s: %w", name, err)
+	}
+	p.unread = len(unused)
+	for _, v := range starts {
+		if !without[v.Name] {
+			p.values = append(p.values, server.Value{Name: v.Name, Data: v.Data})
 		}
 	}
 	return p, nil
@@ -98,6 +112,12 @@ func (p *project) setValue(s *server.Server, types *adscodec.Types, v serveSymbo
 	return errs.Invalid("symbol %q: no type, and the project has no symbol with this name", v.Name)
 }
 
-func (p *project) note() string {
-	return fmt.Sprintf("the project has %d symbols without a size, which are left out", p.left)
+// warn says what of the project the device does not have.
+func (p *project) warn(a *app) {
+	if p.left > 0 {
+		a.warn("the project has %d symbols without a size, which are left out", p.left)
+	}
+	if p.unread > 0 {
+		a.warn("the project has %d start values in a form that adsctl does not know: zeros are there", p.unread)
+	}
 }

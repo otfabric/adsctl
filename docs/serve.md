@@ -1,6 +1,6 @@
 # The simulator
 
-`adsctl serve` is an ADS device with virtual symbols, or [several of them](#several-devices), for development and tests. It runs no PLC program: a value changes only when a client writes it. It prints its connections and the changes clients make, until Ctrl-C or SIGTERM.
+`adsctl serve` is an ADS device with virtual symbols, or [several of them](#several-devices), for development and tests. It runs no PLC program: a value changes when a client writes it, or as a [scenario](#a-scenario) says. It prints its connections and the changes clients make, until Ctrl-C or SIGTERM.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -9,8 +9,10 @@
 | `--address` | `127.0.0.1.1.1:851` | AMS address of the device |
 | `--name` | `adsctl` | Name of the device, at most 16 bytes |
 | `--symbol` | | `name:type[:rw][=value]`, repeatable |
-| `--project` | | [`.tmc` file of a TwinCAT project](#a-twincat-project), whose types and symbols the device has |
+| `--project` | | [`.tmc` file of a TwinCAT project](#a-twincat-project), whose types, symbols and start values the device has |
 | `--project-writable` | off | Clients can write the symbols of the project |
+| `--scenario` | | JSON file: [what the values of the project do, and what goes wrong](#a-scenario) |
+| `--check` | off | Serve nothing: wait until `adsctl serve` accepts connections at `--listen`, for at most `--timeout`. The exit code is 0 then, and 4 otherwise. For a health check, or a job that waits |
 | `--route` | | `netid=ip`, a client to let in, repeatable |
 | `--config` | | JSON file |
 | `--allow-control` | off | Clients can change the ADS state |
@@ -43,11 +45,59 @@ TwinCAT writes a `.tmc` file when it builds a PLC project. With it, `serve` has 
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project Plc.tmc --project-writable
 ```
 
-- **Every value begins with zero.** The start values of the project are in the file in a form that adsctl does not read. The [configuration file](#configuration-file) can give values: an entry in `symbols` without a `type` is for a symbol of the project.
-- **No program runs**: methods cannot be called, and nothing changes by itself.
+- **Every value is the start value of the project**, or zero. One in a form that adsctl does not know is zero too, and a warning says how many. The [configuration file](#configuration-file) can give others: an entry in `symbols` without a `type` is for a symbol of the project.
+- **No program runs.** Without a [scenario](#a-scenario), methods cannot be called, and nothing changes by itself.
 - `--project-writable` holds for all symbols of the project. The file does not say which ones a PLC protects.
 - A symbol without a size, such as an empty function block, is left out with a warning.
 - `--symbol` and `symbols` can add more, with the types of the project too.
+
+## A scenario
+
+With `--scenario`, the values of a project change over time, methods answer, and things go wrong:
+
+```sh
+adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project docs/example/Tank.tmc --scenario docs/example/scenario.json
+```
+
+Both files are in [docs/example](example/README.md), and in the [container image](container.md). A scenario is JSON:
+
+```json
+{
+  "version": 1,
+  "cycle": "100ms",
+  "values": {"Main.stSettings.sName": "Demo tank"},
+  "persistent": ["Main.nBatches"],
+  "signals": [
+    {"symbol": "Main.fbTank.fLevel", "form": "sine", "min": 20, "max": 80, "period": "60s"}
+  ],
+  "methods": [
+    {"symbol": "Main.fbTank", "method": "Drain", "return": true}
+  ],
+  "faults": [
+    {"name": "tank busy", "kind": "refuse", "code": "0x708", "symbols": ["Main.fbTank#Drain"], "from": "20s", "until": "30s"},
+    {"name": "lost", "kind": "lose answer", "operations": ["write"], "after": 5, "times": 1},
+    {"name": "power cut", "kind": "restart", "from": "5m"}
+  ]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `cycle` | How often the signals are set; `100ms` when it is left out |
+| `values` | Set once, over the start values |
+| `persistent` | Names and patterns of the symbols that keep their value in a `restart`. The project does not say which are |
+| `signals` | `form` is `constant`, `steps`, `ramp`, `sine`, `toggle`, `counter` or `noise`. A signal is set in each cycle, over what a client wrote. Noise is the same in every run |
+| `methods` | What a method answers, always: `return`, and `outputs` by name. A method without an entry is refused |
+| `faults` | `refuse`, `delay`, `silence`, `lose answer`, `disconnect`, `cut answer`: what happens to requests, for `symbols`, `operations`, a time (`from`, `until`) and a number of requests of each client (`after`, `times`). `stop` and `restart` happen to the PLC |
+
+The documentation of package [twin](https://pkg.go.dev/github.com/otfabric/go-ads/twin#Scenario) has every field, and [Test connection failures and recovery](https://github.com/otfabric/go-ads/blob/main/docs/guides/test-failures-and-recovery.md) says what a client can learn from each fault.
+
+- A name or a value that does not fit the project is an error, and `serve` does not start.
+- The time begins at zero when `serve` starts, and again with each `restart`: one at `5m` comes every five minutes. A restart ends the connections, and gives all but the persistent symbols their start values.
+- Each fault, `stop` and `restart` is a line of the output, such as `FaultHappened`.
+- With `--allow-control`, a client that puts the device in Stop also stops the signals, until it is in Run again.
+- A scenario goes with the symbols of the project alone. With `--symbol`, or with `symbols` or `types` in the configuration file, `serve` does not start: they would be gone after a restart.
+- In the configuration file it is `"scenario": "scenario.json"` beside `project`. The path counts from the directory of that file.
 
 ## Secure ADS
 

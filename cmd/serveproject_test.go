@@ -127,10 +127,11 @@ func TestServeProjectLeftOut(t *testing.T) {
 	var errOut bytes.Buffer
 	a := &app{errOut: &errOut}
 	p := filepath.Join(t.TempDir(), "Plc.tmc")
-	if err := os.WriteFile(p, []byte(projectFile), 0o600); err != nil {
+	strange := strings.Replace(projectFile, "<BaseType>INT</BaseType><ArrayInfo>", "<BaseType>INT</BaseType><Default><Strange>1</Strange></Default><ArrayInfo>", 1)
+	if err := os.WriteFile(p, []byte(strange), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, n, err := a.device(t.Context(), serveDevice{Address: "127.0.0.1.1.1:851", Project: &serveProject{File: p}}, nil, false); err != nil || n != 2 || !strings.Contains(errOut.String(), "1 symbols without a size") {
+	if _, n, err := a.device(t.Context(), serveDevice{Address: "127.0.0.1.1.1:851", Project: &serveProject{File: p}}, nil, false); err != nil || n != 2 || !strings.Contains(errOut.String(), "1 symbols without a size") || !strings.Contains(errOut.String(), "1 start values") {
 		t.Errorf("%d symbols, %v, %s", n, err, errOut.String())
 	}
 }
