@@ -5,8 +5,8 @@ github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aN
 github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
-github.com/otfabric/go-ads v0.30.0 h1:TqeDOU1dVTnn/nA2zXuXfMyTwL6d9zCUggJN/aBQXyI=
-github.com/otfabric/go-ads v0.30.0/go.mod h1:aTGNpf5j7dWtdsHRq7efjv+5Mpfj5tflgjNWApMwkwg=
+github.com/otfabric/go-ads v1.0.0 h1:/tiZAT+0eMVZmMORCck4rmhkeDcIuBx4hJT+yYQnMgE=
+github.com/otfabric/go-ads v1.0.0/go.mod h1:aTGNpf5j7dWtdsHRq7efjv+5Mpfj5tflgjNWApMwkwg=
 github.com/otfabric/go-ads/adsmqtt v0.2.1 h1:P7zSuAi/GtHAN7v/BXGXUUVR5dDuDeKmUpbcr9Mxe+0=
 github.com/otfabric/go-ads/adsmqtt v0.2.1/go.mod h1:YYNaWzrDbmvO95VwoF7dIg1NU6kPnldhsV5Y126mz/g=
 github.com/otfabric/go-ads/adsserial v0.2.1 h1:IkSEFkqtPatWwmuapzWsrDTAbZ8Xrr199vpdfl+Q/s8=
