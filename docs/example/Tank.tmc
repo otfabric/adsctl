@@ -1,0 +1,51 @@
+<?xml version="1.0"?>
+<!-- Written by hand for go-ads. TwinCAT did not make this file: see README.md. Anybody may use and change it (MIT). -->
+<TcModuleClass>
+  <DataTypes>
+    <DataType>
+      <Name>E_TankState</Name><BitSize>16</BitSize><BaseType>INT</BaseType>
+      <EnumInfo><Text>Idle</Text><Enum>0</Enum></EnumInfo>
+      <EnumInfo><Text>Filling</Text><Enum>1</Enum></EnumInfo>
+      <EnumInfo><Text>Draining</Text><Enum>2</Enum></EnumInfo>
+      <EnumInfo><Text>Fault</Text><Enum>3</Enum></EnumInfo>
+    </DataType>
+    <DataType>
+      <Name>ST_TankSettings</Name><BitSize>320</BitSize>
+      <SubItem><Name>fLow</Name><Type>LREAL</Type><Comment>Fill below this level, in percent</Comment><BitSize>64</BitSize><BitOffs>0</BitOffs><Default><Value>20</Value></Default></SubItem>
+      <SubItem><Name>fHigh</Name><Type>LREAL</Type><Comment>Stop filling at this level, in percent</Comment><BitSize>64</BitSize><BitOffs>64</BitOffs><Default><Value>80</Value></Default></SubItem>
+      <SubItem><Name>tTimeout</Name><Type>TIME</Type><BitSize>32</BitSize><BitOffs>128</BitOffs></SubItem>
+      <SubItem><Name>sName</Name><Type>STRING(19)</Type><BitSize>160</BitSize><BitOffs>160</BitOffs><Default><String>Tank 1</String></Default></SubItem>
+    </DataType>
+    <DataType>
+      <Name>FB_Tank</Name><BitSize>192</BitSize>
+      <SubItem><Name>fLevel</Name><Type>LREAL</Type><Comment>In percent</Comment><BitSize>64</BitSize><BitOffs>64</BitOffs></SubItem>
+      <SubItem><Name>eState</Name><Type>E_TankState</Type><BitSize>16</BitSize><BitOffs>128</BitOffs></SubItem>
+      <SubItem><Name>bPump</Name><Type>BOOL</Type><BitSize>8</BitSize><BitOffs>144</BitOffs></SubItem>
+      <Method>
+        <Name RpcEnable="plc" VTableIndex="0">Drain</Name><ReturnType>BOOL</ReturnType><ReturnBitSize>8</ReturnBitSize>
+        <Parameter><Name>fDownTo</Name><Type RpcDirection="in">LREAL</Type><BitSize>64</BitSize></Parameter>
+      </Method>
+    </DataType>
+    <DataType>
+      <Name>PlcAppSystemInfo</Name><BitSize>64</BitSize>
+      <SubItem><Name>OnlineChangeCnt</Name><Type>UDINT</Type><BitSize>32</BitSize><BitOffs>0</BitOffs></SubItem>
+      <SubItem><Name>AppTimestamp</Name><Type>DT</Type><BitSize>32</BitSize><BitOffs>32</BitOffs></SubItem>
+    </DataType>
+  </DataTypes>
+  <Modules>
+    <Module>
+      <Name>Tank</Name>
+      <DataAreas>
+        <DataArea>
+          <AreaNo AreaType="Internal" CreateSymbols="true">3</AreaNo><Name>PlcTask Internal</Name>
+          <Symbol><Name>TwinCAT_SystemInfoVarList._AppInfo</Name><BitSize>64</BitSize><BaseType>PlcAppSystemInfo</BaseType></Symbol>
+          <Symbol><Name>Main.fbTank</Name><BitSize>192</BitSize><BaseType>FB_Tank</BaseType></Symbol>
+          <Symbol><Name>Main.stSettings</Name><BitSize>320</BitSize><BaseType>ST_TankSettings</BaseType><Default><SubItem><Name>.tTimeout</Name><DateTime>T#30S</DateTime></SubItem></Default></Symbol>
+          <Symbol><Name>Main.aTemperatures</Name><Comment>At the bottom, in the middle and at the top, in degrees Celsius</Comment><BitSize>96</BitSize><BaseType>REAL</BaseType><ArrayInfo><LBound>1</LBound><Elements>3</Elements></ArrayInfo></Symbol>
+          <Symbol><Name>Main.bEnabled</Name><BitSize>8</BitSize><BaseType>BOOL</BaseType><Default><Bool>true</Bool></Default></Symbol>
+          <Symbol><Name>Main.nBatches</Name><Comment>Persistent</Comment><BitSize>32</BitSize><BaseType>UDINT</BaseType><Default><Value>100</Value></Default></Symbol>
+        </DataArea>
+      </DataAreas>
+    </Module>
+  </Modules>
+</TcModuleClass>

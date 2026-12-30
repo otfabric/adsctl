@@ -1,7 +1,7 @@
 # Makefile of adsctl (otfabric/engineering GO-006, GO-013, TEST-012).
 # Local binaries go in root bin/, cross-compiled packaging in root release/ (GO-013).
 .DEFAULT_GOAL := help
-.PHONY: help check build build-all install fmt fmt-check vet lint lint-ci vuln test test-slow coverage coverage-pkg-check clean docs-check fuzz e2e interop
+.PHONY: help check build build-all install fmt fmt-check vet lint lint-ci vuln test test-slow coverage coverage-pkg-check clean docs-check fuzz e2e interop image image-test
 
 export GOWORK := off
 BIN := adsctl
@@ -64,6 +64,14 @@ fuzz: ## Run every Fuzz target for FUZZTIME (targets discovered, never listed)
 e2e: ## The binary itself: processes, signals, exit codes
 	@go test -count=1 ./e2e
 # Against the reference images of otfabric/ads-interop, pinned in interop/interop_test.go.
+image: ## Build the container image for this machine as adsctl:local (Docker)
+	@arch=$$(docker version -f '{{.Server.Arch}}'); ctx=$(RELEASE_DIR)/image; rm -rf $$ctx; mkdir -p $$ctx/$$arch; \
+		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" -o $$ctx/$$arch/$(BIN) . && \
+		packaging/context.sh $$ctx && docker build -q -f packaging/Dockerfile -t adsctl:local $$ctx
+
+image-test: build image ## Test what the image promises (Docker)
+	@packaging/test-image.sh adsctl:local $(BIN_DIR)/$(BIN)
+
 interop: ## Interoperability tests (Docker)
 	@INTEROP_REQUIRED=1 go test -tags interop -count=1 -timeout 5m ./interop
 coverage-pkg-check: coverage ## Fail when a package is below COVER_PKG_MIN

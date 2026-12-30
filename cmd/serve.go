@@ -25,6 +25,7 @@ import (
 	"github.com/otfabric/go-ads/discovery"
 	"github.com/otfabric/go-ads/secure"
 	"github.com/otfabric/go-ads/server"
+	"github.com/otfabric/go-ads/twin"
 
 	"github.com/otfabric/adsctl/internal/errs"
 	"github.com/otfabric/adsctl/internal/output"
@@ -45,17 +46,18 @@ type serveConfig struct {
 }
 
 type serveDevice struct {
-	Address string        `json:"address"`
-	Name    string        `json:"name"`
-	Types   []serveType   `json:"types"`
-	Symbols []serveSymbol `json:"symbols"`
-	Areas   []serveArea   `json:"areas"`
-	Version *serveVersion `json:"version"`
-	Project *serveProject `json:"project"`
+	Address  string        `json:"address"`
+	Name     string        `json:"name"`
+	Types    []serveType   `json:"types"`
+	Symbols  []serveSymbol `json:"symbols"`
+	Areas    []serveArea   `json:"areas"`
+	Version  *serveVersion `json:"version"`
+	Project  *serveProject `json:"project"`
+	Scenario string        `json:"scenario"`
 }
 
 func (d serveDevice) empty() bool {
-	return d.Address == "" && d.Name == "" && d.Types == nil && d.Symbols == nil && d.Areas == nil && d.Version == nil && d.Project == nil
+	return d.Address == "" && d.Name == "" && d.Types == nil && d.Symbols == nil && d.Areas == nil && d.Version == nil && d.Project == nil && d.Scenario == ""
 }
 
 // defaultName is that of a device without another one.
@@ -172,11 +174,14 @@ func readConfig(name string) (c serveConfig, err error) {
 	return c, nil
 }
 
-// beside looks for the project next to the configuration file, and not in the directory
+// beside looks for the project and the scenario next to the configuration file, and not in the directory
 // that adsctl was started in.
 func (d *serveDevice) beside(config string) {
 	if d.Project != nil && !filepath.IsAbs(d.Project.File) {
 		d.Project.File = filepath.Join(filepath.Dir(config), d.Project.File)
+	}
+	if d.Scenario != "" && !filepath.IsAbs(d.Scenario) {
+		d.Scenario = filepath.Join(filepath.Dir(config), d.Scenario)
 	}
 }
 
@@ -227,11 +232,11 @@ func newEvent(e server.Event) (eventRecord, string) {
 }
 
 func newServeCmd(a *app) *cobra.Command {
-	var listen, discover, address, name, config, tmcFile string
+	var listen, discover, address, name, config, tmcFile, scenario string
 	var symbols, routes, compat, peers []string
 	var protect serverTLS
 	var mqtt mqttFlags
-	var anyClient, allowControl, writable bool
+	var anyClient, allowControl, writable, check bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Play an ADS device with virtual symbols",
@@ -244,10 +249,17 @@ change the ADS state with --allow-control only.
 
 Symbols come from --symbol name:type[:rw][=value], from the .tmc file of a TwinCAT
 project with --project, or from the JSON file of --config, which can also declare
-structures and enumerations, and several devices behind one address (docs/serve.md).`,
+structures and enumerations, and several devices behind one address (docs/serve.md).
+The values of a project are its start values. They change by themselves, methods answer,
+and faults and restarts happen, as a --scenario says.
+
+With --check it serves nothing, and waits for at most --timeout until another adsctl
+serve accepts connections at --listen: for a health check, or for a job.`,
 		Example: `  adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5
   adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project Plc.tmc --project-writable
-  adsctl serve --config device.json --listen 192.0.2.10:48898`,
+  adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project Plc.tmc --scenario scenario.json
+  adsctl serve --config device.json --listen 192.0.2.10:48898
+  adsctl serve --check`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c := serveConfig{}
@@ -263,6 +275,9 @@ structures and enumerations, and several devices behind one address (docs/serve.
 				c.Listen = listen
 			case c.Listen == "":
 				c.Listen = server.DefaultSecureAddress
+			}
+			if check {
+				return a.checkServe(cmd.Context(), c.Listen)
 			}
 			described := !c.empty() || len(c.Devices) > 0 || slices.ContainsFunc([]string{"address", "name", "symbol", "project"}, cmd.Flags().Changed)
 			broker, err := mqtt.wanted()
@@ -283,7 +298,7 @@ structures and enumerations, and several devices behind one address (docs/serve.
 				if !c.empty() {
 					return errs.Invalid("--config %s: devices, or one device next to the routes, not both", config)
 				}
-				for _, n := range []string{"address", "name", "symbol", "project"} {
+				for _, n := range []string{"address", "name", "symbol", "project", "scenario"} {
 					if cmd.Flags().Changed(n) {
 						return errs.New(errs.Usage, "usage", "--%s is for one device, and the file has a list of devices", n)
 					}
@@ -297,6 +312,12 @@ structures and enumerations, and several devices behind one address (docs/serve.
 			}
 			if cmd.Flags().Changed("project") {
 				c.Project = &serveProject{File: tmcFile}
+			}
+			if cmd.Flags().Changed("scenario") {
+				if c.Project == nil {
+					return errs.New(errs.Usage, "usage", "--scenario needs a project")
+				}
+				c.Scenario = scenario
 			}
 			if writable {
 				if c.Project == nil {
@@ -348,6 +369,8 @@ structures and enumerations, and several devices behind one address (docs/serve.
 	f.StringVar(&name, "name", defaultName, "Name of the device, at most 16 bytes")
 	f.StringVar(&config, "config", "", "JSON `file` with the device, or with several")
 	f.StringVar(&tmcFile, "project", "", "Types and symbols of a TwinCAT project, from its .tmc `file`")
+	f.StringVar(&scenario, "scenario", "", "What the values of the project do and what goes wrong, from a JSON `file`")
+	f.BoolVar(&check, "check", false, "Serve nothing: wait until adsctl serve accepts connections at --listen, for at most --timeout")
 	f.BoolVar(&writable, "project-writable", false, "Let clients write the symbols of the project")
 	f.StringArrayVar(&symbols, "symbol", nil, "Symbol `name:type[:rw][=value]`; repeatable")
 	f.StringArrayVar(&routes, "route", nil, "Client to let in, `netid=ip`; repeatable")
@@ -356,6 +379,7 @@ structures and enumerations, and several devices behind one address (docs/serve.
 	f.BoolVar(&allowControl, "allow-control", false, "Let clients change the ADS state")
 	_ = cmd.RegisterFlagCompletionFunc("compat", cobra.FixedCompletions([]string{"dotnet-add-notification"}, cobra.ShellCompDirectiveNoFileComp))
 	_ = cmd.RegisterFlagCompletionFunc("config", cobra.FixedCompletions([]string{"json"}, cobra.ShellCompDirectiveFilterFileExt))
+	_ = cmd.RegisterFlagCompletionFunc("scenario", cobra.FixedCompletions([]string{"json"}, cobra.ShellCompDirectiveFilterFileExt))
 	_ = cmd.RegisterFlagCompletionFunc("project", cobra.FixedCompletions([]string{"tmc"}, cobra.ShellCompDirectiveFilterFileExt))
 	for _, n := range []string{"listen", "discovery", "address", "name", "symbol", "route", "mqtt-peer"} {
 		_ = cmd.RegisterFlagCompletionFunc(n, cobra.NoFileCompletions)
@@ -372,9 +396,7 @@ func (a *app) device(ctx context.Context, d serveDevice, opts []server.Option, c
 	n := len(d.Symbols)
 	if p != nil {
 		n += len(p.symbols)
-		if p.left != 0 {
-			a.warn("%s", p.note())
-		}
+		p.warn(a)
 	}
 	for _, v := range d.Symbols {
 		if v.Type == "" { // a value for one of the project, or for a part of one
@@ -427,6 +449,9 @@ func (d serveDevice) described(ctx context.Context, opts []server.Option) (*serv
 	if p != nil {
 		whole = append(whole, p.symbols...)
 		if err := s.AddSymbols(p.symbols, d.Project.Writable); err != nil {
+			return nil, nil, errs.Invalid("project: %w", err)
+		}
+		if err := s.SetValues(p.values...); err != nil {
 			return nil, nil, errs.Invalid("project: %w", err)
 		}
 	}
@@ -586,12 +611,41 @@ func (a *app) serve(ctx context.Context, r served) error {
 	list := []servedDevice{}
 	var names []string
 	symbols := 0
+	var twins []*twin.Twin
+	defer func() {
+		for _, t := range twins {
+			if err := closeTwin(t); err != nil {
+				a.warn("a device did not end: %v", err)
+			}
+			if n := t.EventsDropped(); n > 0 {
+				a.warn("%d events of a scenario were not printed", n)
+			}
+		}
+	}()
 	for i, d := range devices {
 		d.Name = cmp.Or(d.Name, defaultName)
 		if d.Address == "" { // --address is the default of a single one
 			return errs.Invalid("device %d of the file has no address", i+1)
 		}
-		s, n, err := a.device(ctx, d, r.opts, r.control)
+		var s *server.Server
+		var n int
+		var err error
+		if d.Scenario != "" {
+			var t *twin.Twin
+			var p *project
+			if t, p, err = d.twin(r.opts, r.control, func(target ams.Addr, e twin.Event) {
+				r, text := newTwinEvent(time.Now(), target, e)
+				if err := a.record("event", text, r); err != nil {
+					fail(err)
+				}
+			}); err == nil {
+				twins = append(twins, t)
+				s, n = t.Server(), len(p.symbols)
+				p.warn(a)
+			}
+		} else {
+			s, n, err = a.device(ctx, d, r.opts, r.control)
+		}
 		if err == nil {
 			err = router.Add(s)
 		}

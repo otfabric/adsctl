@@ -33,6 +33,8 @@ adsctl project backup machine.zip             # the boot project, to compare and
 adsctl info --mqtt broker.example --mqtt-network Line1 --mqtt-ca ca.pem --source 192.0.2.30.1.1 -t 192.0.2.10.1.1  # through an MQTT broker
 adsctl state --serial /dev/ttyUSB0 --source 192.0.2.30.1.1 -t 192.0.2.10.1.1  # over a serial line
 adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --symbol Main.counter:INT:rw=5   # a simulated device
+adsctl serve --route 127.0.0.1.1.1=127.0.0.1 --project Plc.tmc --scenario scenario.json   # one from a TwinCAT project, whose values change
+adsctl generate go --project Plc.tmc --out plc/plc.go   # Go types and typed symbols of a project
 ```
 
 ## Install
@@ -46,6 +48,8 @@ irm https://get.otfabric.io/adsctl.ps1 | iex
 ```
 
 Linux (amd64, arm64, armv7), macOS (Intel, Apple silicon) and Windows (amd64, arm64). The installer verifies the release's SHA-256 checksum, installs per user without `sudo` (`~/.local/bin`, Windows `%LOCALAPPDATA%\OTFabric\bin`), and upgrades in place when run again. Pin a version with `OTF_VERSION=x.y.z`; for CI, containers and device images use `OTF_UNMANAGED_INSTALL=<dir>`; all options: [otfabric/install](https://github.com/otfabric/install#options). For offline machines, the archives and checksums are on [Releases](https://github.com/otfabric/adsctl/releases).
+
+As a container, for Linux on amd64 and arm64: `ghcr.io/otfabric/adsctl:<version>`, see [docs/container.md](docs/container.md).
 
 From source (Go 1.26+): `go install github.com/otfabric/adsctl@latest`
 
@@ -166,7 +170,8 @@ adsctl completion powershell | Out-String | Invoke-Expression
 | `adsctl axis reset id` | Resets the error of an axis | **yes**, a machine can start again |
 | `adsctl axis stop id` | Asks the NC to stop an axis; no emergency stop, no safety function | **yes** |
 | `adsctl request` | One ADS ReadWrite request with your own bytes | **yes**, it depends on the index group |
-| `adsctl serve` | Simulates a device, or several behind one address, on TCP or at an MQTT broker, and passes requests on to real ones by rules | its own symbols, or those of a TwinCAT project |
+| `adsctl serve` | Simulates a device, or several behind one address, on TCP or at an MQTT broker, and passes requests on to real ones by rules | its own symbols, or those of a TwinCAT project, with values that change and faults |
+| `adsctl generate go` | Writes Go code for the types and symbols of a TwinCAT project | no device |
 | `adsctl version` | Prints the version | |
 | `adsctl completion` | Generates a shell completion script | |
 
@@ -182,7 +187,8 @@ A command that can change a device sends nothing without `--yes`, and no passwor
 |---|---|
 | [docs/commands.md](docs/commands.md) | Every command and flag, with recipes and a [table of where each command is shown](docs/commands.md#where-each-command-is-shown) |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | From "no answer" to a value, step by step |
-| [docs/serve.md](docs/serve.md) | The simulator and its configuration file |
+| [docs/serve.md](docs/serve.md) | The simulator, its configuration file and its scenarios |
+| [docs/container.md](docs/container.md) | The container image: a simulated PLC for the CI of any program |
 | [docs/exitcodes.md](docs/exitcodes.md) | Exit codes and errors, and [what changed in v0.22.0](docs/exitcodes.md#changes-in-v0220) |
 | [docs/json-output.md](docs/json-output.md) | JSON documents |
 | [docs/adstool.md](docs/adstool.md) | Each command of Beckhoff's adstool, and the one of adsctl |

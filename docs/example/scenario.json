@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "cycle": "100ms",
+  "values": {"Main.stSettings.sName": "Demo tank"},
+  "persistent": ["Main.nBatches"],
+  "signals": [
+    {"symbol": "Main.fbTank.fLevel", "form": "sine", "min": 20, "max": 80, "period": "60s"},
+    {"symbol": "Main.fbTank.eState", "form": "steps", "repeat": "60s", "points": [
+      {"at": "0s", "value": "Filling"}, {"at": "15s", "value": "Draining"}, {"at": "45s", "value": "Filling"}]},
+    {"symbol": "Main.aTemperatures[1]", "form": "noise", "min": 18, "max": 22, "every": "1s", "seed": 1},
+    {"symbol": "Main.aTemperatures[3]", "form": "ramp", "from": 20, "to": 35, "over": "10m"}
+  ],
+  "methods": [
+    {"symbol": "Main.fbTank", "method": "Drain", "return": true}
+  ],
+  "faults": [
+    {"name": "tank busy", "kind": "refuse", "code": "0x708", "symbols": ["Main.fbTank#Drain"], "from": "20s", "until": "30s"},
+    {"name": "slow network", "kind": "delay", "delay": "2s", "operations": ["read"], "from": "40s", "until": "50s"},
+    {"name": "service", "kind": "stop", "from": "2m", "until": "130s"},
+    {"name": "power cut", "kind": "restart", "from": "5m"}
+  ]
+}

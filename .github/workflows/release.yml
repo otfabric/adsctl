@@ -29,3 +29,100 @@ jobs:
       ldflags: "-s -w -X main.version=${VERSION} -X main.tag=${TAG} -X main.commit=${COMMIT} -X main.buildDate=${BUILD_DATE}"
       run-tests: true
     secrets: inherit
+
+  # ghcr.io/otfabric/adsctl:<version>, with the binaries of the release above. A tag that is
+  # there is never replaced: a run for a version that has its image does nothing here.
+  image:
+    name: Container image
+    needs: release-adsctl-binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/otfabric/adsctl
+      VERSION: ${{ needs.release-adsctl-binary.outputs.version }}
+      TAG: ${{ needs.release-adsctl-binary.outputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-adsctl-binary.outputs.tag }}
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Look for the tag
+        id: there
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "::notice::$IMAGE:$VERSION exists and stays as it is"
+            echo "there=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Take the binaries of the release
+        if: steps.there.outputs.there != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p assets context
+          gh release download "$TAG" -D assets -p "adsctl-$VERSION-linux-a*64.tar.gz" -p "adsctl-$VERSION-checksums.txt"
+          ( cd assets && sha256sum --check --strict --ignore-missing "adsctl-$VERSION-checksums.txt" )
+          for arch in amd64 arm64; do
+            mkdir -p "context/$arch"
+            tar -xzOf "assets/adsctl-$VERSION-linux-$arch.tar.gz" "adsctl-$VERSION-linux-$arch" > "context/$arch/adsctl"
+            test -s "context/$arch/adsctl"
+          done
+          packaging/context.sh context
+      - name: Build and push without a tag
+        if: steps.there.outputs.there != 'true'
+        id: push
+        run: |
+          set -euo pipefail
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          docker buildx build -f packaging/Dockerfile --platform linux/amd64,linux/arm64 \
+            --annotation "index:org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.description=Command-line tool for Beckhoff ADS, with a simulated PLC" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --provenance=false --metadata-file metadata.json \
+            --output "type=image,name=$IMAGE,push-by-digest=true,push=true,rewrite-timestamp=true" context
+          echo "digest=$(jq -r '."containerimage.digest"' metadata.json)" >> "$GITHUB_OUTPUT"
+      - name: Test it
+        if: steps.there.outputs.there != 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker pull -q "$IMAGE@$DIGEST"
+          packaging/test-image.sh "$IMAGE@$DIGEST" context/amd64/adsctl
+      - name: Give it its tag
+        if: steps.there.outputs.there != 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+          test "$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)" = "$DIGEST"
+      - uses: actions/attest-build-provenance@v4
+        if: steps.there.outputs.there != 'true'
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Name the digest in the notes of the release
+        if: steps.there.outputs.there != 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json body --jq .body > notes.md
+          printf '\n### Container image\n\n`%s:%s@%s`, for linux/amd64 and linux/arm64.\n' "$IMAGE" "$VERSION" "$DIGEST" >> notes.md
+          gh release edit "$TAG" --notes-file notes.md

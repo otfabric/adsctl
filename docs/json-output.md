@@ -63,6 +63,7 @@ A command that ends by itself writes one document:
 | `system state` | The keys of `state`, `version` (of TwinCAT), `restartIndex`, `platform`, `os`, `flags`, and `flagNames`, of the flags that are known |
 | `system restart` | `device`, the keys of `state` and `restartIndex` after the restart, `seconds`, `outcome` |
 | `system description` | `description`: the XML text |
+| `generate go` | `file`, `package`, `symbols` (how many have a name in the code), and `omitted`: a list of `name` and `reason` |
 | `system info` | `hostName`, `platform`, `project`, `version`, `time` (UTC) and `localTime` (without a time zone); `errors`, by these names, for those that the device refused |
 | `system set-time` | `time`, `local`, `outcome` |
 | `system shared-cores` | `cores` or `reset`, `outcome` |
@@ -194,6 +195,10 @@ With `--reconnect` or `--fail-on-gap`, all of these are sums over every connecti
 For `broker`, the `event` is `BrokerConnected`, `BrokerLost`, `BrokerLimited`, `StationGone` or `MessageDropped`.
 
 For `event`, it is `ConnectionAccepted`, `ConnectionRefused`, `ConnectionClosed`, `ChangeDone` or `ChangeRefused`, and with `forward` also `DeviceConnected`, `DeviceLost`, `ForwardRefused` or `ChangeUnknown`. The first two of these have `target`, the NetID of the device, and `source`, that of the router that proved itself with Secure ADS. `ForwardRefused` has `source`, `target`, `command` and `adsError`. `ChangeDone`, `ChangeRefused` and `ChangeUnknown` are about a request that writes, and also have `source` (the AMS address of the client), `target` (that of the device), `command` (the ADS command), `indexGroup`, `indexOffset` and, when refused, `adsError`.
+
+With `--scenario`, `event` is also `FaultHappened`, `DeviceStopped`, `DeviceStarted`, `DeviceRestarted` or `TaskFailed`. Such a record has `time`, `event`, `target` (the AMS address of the device), `elapsed` (the time since the start of the scenario, such as `20.1s`), `fault` and `source` (the client) for a fault, and `reason` when there is one, and no `connection`.
+
+`serve --check` writes no stream but one result with `address`.
 
 ## Errors
 
